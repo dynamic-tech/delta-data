@@ -1,0 +1,381 @@
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport, type UIMessage } from "ai";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Card } from "@/components/ui/card";
+import { Markdown } from "@/components/Markdown";
+import { toast } from "sonner";
+import { Paperclip, Send, Loader2, Wrench, ChevronDown, ChevronRight } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+
+export function ChatWindow({
+  threadId,
+  initialMessages,
+  onDatasetUploaded,
+}: {
+  threadId: string;
+  initialMessages: UIMessage[];
+  onDatasetUploaded?: () => void;
+}) {
+  const [token, setToken] = useState<string | null>(null);
+  const [input, setInput] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setToken(data.session?.access_token ?? null));
+  }, []);
+
+  const transport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: "/api/chat",
+        headers: (): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {}),
+        body: { threadId },
+      }),
+    [token, threadId],
+  );
+
+  const { messages, sendMessage, status, error } = useChat({
+    id: threadId,
+    messages: initialMessages,
+    transport,
+    onError: (e) => toast.error(e.message),
+  });
+
+  const isLoading = status === "submitted" || status === "streaming";
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  }, [messages, status]);
+
+  useEffect(() => {
+    if (!isLoading) inputRef.current?.focus();
+  }, [isLoading, threadId]);
+
+  async function onSend() {
+    const text = input.trim();
+    if (!text || isLoading || !token) return;
+    setInput("");
+    await sendMessage({ text });
+  }
+
+  async function onUpload(file: File) {
+    if (!token) return;
+    setUploading(true);
+    try {
+      const { data: userData } = await supabase.auth.getUser();
+      if (!userData.user) throw new Error("Not signed in");
+      const path = `${userData.user.id}/${threadId}/${Date.now()}-${file.name}`;
+      const { error: upErr } = await supabase.storage.from("datasets").upload(path, file, {
+        upsert: false,
+        contentType: file.type || "application/octet-stream",
+      });
+      if (upErr) throw upErr;
+
+      // Client-side lightweight CSV profile (up to first 5MB, or JSON structure)
+      const { sampleRows, rowCount, columnCount, columnStats, qualityIssues } = await profileFile(file);
+
+      const { createDataset } = await import("@/lib/datasets.functions");
+      const { saveProfile } = await import("@/lib/datasets.functions");
+      const ds = await createDataset({
+        data: {
+          threadId,
+          name: file.name,
+          sourceType: "upload",
+          storagePath: path,
+          sizeBytes: file.size,
+          rowCount,
+          columnCount,
+          sampleRows,
+        },
+      });
+      await saveProfile({
+        data: {
+          datasetId: ds.id,
+          columnStats,
+          qualityIssues,
+          cleaningProposals: [],
+        },
+      });
+      onDatasetUploaded?.();
+      await sendMessage({
+        text: `I uploaded a dataset. datasetId=${ds.id}. Please call profileDataset with that id, then walk me through the quality findings and start asking the discovery questions.`,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col h-full">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 md:px-8 py-6">
+        <div className="max-w-3xl mx-auto space-y-6">
+          {messages.length === 0 && <EmptyState />}
+          {messages.map((m) => (
+            <MessageBubble key={m.id} message={m} />
+          ))}
+          {isLoading && (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="size-3.5 animate-spin" /> Delta is thinking…
+            </div>
+          )}
+          {error && <div className="text-sm text-destructive">{error.message}</div>}
+        </div>
+      </div>
+      <div className="border-t border-border/60 bg-card/50 backdrop-blur px-4 md:px-8 py-3">
+        <div className="max-w-3xl mx-auto">
+          <div className="flex items-end gap-2">
+            <label className="cursor-pointer inline-flex items-center justify-center h-9 w-9 rounded-md border border-border hover:bg-accent">
+              <input
+                type="file"
+                className="hidden"
+                accept=".csv,.json,.tsv,.parquet,.txt"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) onUpload(f);
+                  e.target.value = "";
+                }}
+                disabled={uploading || isLoading}
+              />
+              {uploading ? <Loader2 className="size-4 animate-spin" /> : <Paperclip className="size-4" />}
+            </label>
+            <Textarea
+              ref={inputRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  onSend();
+                }
+              }}
+              placeholder="Describe your dataset, ask about architectures, or upload a file…"
+              rows={2}
+              className="resize-none min-h-[44px] max-h-40"
+              disabled={isLoading}
+            />
+            <Button onClick={onSend} disabled={!input.trim() || isLoading} size="icon">
+              <Send className="size-4" />
+            </Button>
+          </div>
+          <div className="mt-1 text-[11px] text-muted-foreground">
+            Cost estimates are directional. Delta will always ask before applying destructive transformations.
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EmptyState() {
+  return (
+    <Card className="p-6 bg-card/40 border-dashed">
+      <h2 className="text-lg font-semibold mb-1">Start a conversation with Delta</h2>
+      <p className="text-sm text-muted-foreground mb-3">
+        Upload a CSV or describe your data. Delta will profile, ask sharp discovery questions, then propose star / snowflake /
+        medallion / lakehouse architectures across AWS, GCP, and Azure with directional cost estimates.
+      </p>
+      <ul className="text-sm text-muted-foreground list-disc ml-5 space-y-1">
+        <li>"I have 40 GB of transactional CSV I need to serve to a BI dashboard."</li>
+        <li>"Design a medallion lakehouse on Azure for streaming clickstream data."</li>
+        <li>"Compare BigQuery vs Redshift vs Synapse for 2 TB with 30 concurrent analysts."</li>
+      </ul>
+    </Card>
+  );
+}
+
+function MessageBubble({ message }: { message: UIMessage }) {
+  const isUser = message.role === "user";
+  return (
+    <div className={isUser ? "flex justify-end" : "flex justify-start"}>
+      <div
+        className={
+          isUser
+            ? "max-w-[85%] rounded-2xl rounded-br-sm bg-primary text-primary-foreground px-4 py-2.5 text-sm"
+            : "max-w-[92%] rounded-2xl rounded-bl-sm bg-card border border-border/60 px-4 py-3 text-sm"
+        }
+      >
+        {message.parts.map((part, i) => {
+          if (part.type === "text") {
+            return isUser ? (
+              <div key={i} className="whitespace-pre-wrap">{part.text}</div>
+            ) : (
+              <div key={i}>
+                <Markdown>{part.text}</Markdown>
+              </div>
+            );
+          }
+          if (part.type?.startsWith("tool-")) {
+            return <ToolCard key={i} part={part as ToolPart} />;
+          }
+          return null;
+        })}
+      </div>
+    </div>
+  );
+}
+
+type ToolPart = {
+  type: string;
+  toolCallId?: string;
+  state?: string;
+  input?: unknown;
+  output?: unknown;
+};
+
+function ToolCard({ part }: { part: ToolPart }) {
+  const [open, setOpen] = useState(false);
+  const name = part.type.replace(/^tool-/, "");
+  const done = part.state === "output-available" || part.state === "result";
+  const planIdMaybe =
+    (part.output as { planId?: string } | undefined)?.planId ??
+    (part.output as { artifactId?: string } | undefined)?.artifactId;
+  return (
+    <div className="my-2 rounded-lg border border-border/60 bg-muted/40 text-xs">
+      <button
+        onClick={() => setOpen(!open)}
+        className="w-full flex items-center gap-2 px-3 py-2 text-left"
+      >
+        {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+        <Wrench className="size-3 text-primary" />
+        <span className="font-mono">{name}</span>
+        <span className="text-muted-foreground">
+          {done ? "· done" : `· ${part.state ?? "running"}`}
+        </span>
+        {name === "recommendArchitecture" && (part.output as { planId?: string })?.planId && (
+          <Link
+            to="/plans/$planId"
+            params={{ planId: (part.output as { planId: string }).planId }}
+            className="ml-auto text-primary hover:underline"
+            onClick={(e) => e.stopPropagation()}
+          >
+            open plan →
+          </Link>
+        )}
+        {name !== "recommendArchitecture" && planIdMaybe && (
+          <span className="ml-auto text-muted-foreground">id: {planIdMaybe.slice(0, 8)}</span>
+        )}
+      </button>
+      {open && (
+        <div className="border-t border-border/60 p-3 space-y-2">
+          {part.input !== undefined && (
+            <div>
+              <div className="text-muted-foreground mb-1">input</div>
+              <pre className="overflow-x-auto text-[11px]">{JSON.stringify(part.input, null, 2)}</pre>
+            </div>
+          )}
+          {part.output !== undefined && (
+            <div>
+              <div className="text-muted-foreground mb-1">output</div>
+              <pre className="overflow-x-auto text-[11px]">{JSON.stringify(part.output, null, 2)}</pre>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+async function profileFile(file: File): Promise<{
+  sampleRows: Record<string, unknown>[];
+  rowCount: number;
+  columnCount: number;
+  columnStats: Array<Record<string, unknown>>;
+  qualityIssues: Array<Record<string, unknown>>;
+}> {
+  const ext = file.name.split(".").pop()?.toLowerCase();
+  const MAX = 5 * 1024 * 1024;
+  const slice = file.size > MAX ? file.slice(0, MAX) : file;
+  const text = await slice.text();
+
+  if (ext === "json") {
+    try {
+      const parsed = JSON.parse(text);
+      const arr = Array.isArray(parsed) ? parsed : [parsed];
+      const sample = arr.slice(0, 20) as Record<string, unknown>[];
+      const cols = Array.from(new Set(sample.flatMap((r) => Object.keys(r ?? {}))));
+      return {
+        sampleRows: sample,
+        rowCount: arr.length,
+        columnCount: cols.length,
+        columnStats: cols.map((c) => ({ name: c, inferredType: "unknown" })),
+        qualityIssues: [],
+      };
+    } catch {
+      return { sampleRows: [], rowCount: 0, columnCount: 0, columnStats: [], qualityIssues: [{ kind: "parse_error" }] };
+    }
+  }
+
+  // CSV/TSV
+  const delim = ext === "tsv" ? "\t" : ",";
+  const lines = text.split(/\r?\n/).filter((l) => l.length > 0);
+  if (lines.length === 0) return { sampleRows: [], rowCount: 0, columnCount: 0, columnStats: [], qualityIssues: [] };
+  const header = splitCsv(lines[0], delim);
+  const rows: Record<string, string>[] = [];
+  for (let i = 1; i < Math.min(lines.length, 5000); i++) {
+    const cells = splitCsv(lines[i], delim);
+    const row: Record<string, string> = {};
+    header.forEach((h, j) => (row[h] = cells[j] ?? ""));
+    rows.push(row);
+  }
+  const columnStats = header.map((col) => {
+    const values = rows.map((r) => r[col] ?? "");
+    const nulls = values.filter((v) => v === "" || v == null).length;
+    const distinct = new Set(values).size;
+    const nums = values.map((v) => Number(v)).filter((n) => Number.isFinite(n));
+    const isNumeric = nums.length > values.length * 0.8;
+    const stats: Record<string, unknown> = {
+      name: col,
+      inferredType: isNumeric ? "numeric" : "string",
+      nullPct: rows.length ? +((nulls / rows.length) * 100).toFixed(2) : 0,
+      distinct,
+    };
+    if (isNumeric && nums.length) {
+      const min = Math.min(...nums);
+      const max = Math.max(...nums);
+      const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
+      stats.min = min;
+      stats.max = max;
+      stats.mean = +mean.toFixed(4);
+    }
+    return stats;
+  });
+  const qualityIssues: Array<Record<string, unknown>> = [];
+  for (const s of columnStats) {
+    if ((s.nullPct as number) > 20) qualityIssues.push({ column: s.name, kind: "high_null_rate", value: s.nullPct });
+    if ((s.distinct as number) === 1) qualityIssues.push({ column: s.name, kind: "constant_column" });
+  }
+  return {
+    sampleRows: rows.slice(0, 20),
+    rowCount: rows.length + (file.size > MAX ? Math.round(file.size / (text.length / Math.max(rows.length, 1))) : 0),
+    columnCount: header.length,
+    columnStats,
+    qualityIssues,
+  };
+}
+
+function splitCsv(line: string, delim: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === '"') {
+      if (inQ && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else inQ = !inQ;
+    } else if (c === delim && !inQ) {
+      out.push(cur);
+      cur = "";
+    } else cur += c;
+  }
+  out.push(cur);
+  return out;
+}

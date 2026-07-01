@@ -1,0 +1,37 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { AppShell } from "@/components/AppShell";
+import { ChatWindow } from "@/components/ChatWindow";
+import { loadThreadMessages } from "@/lib/threads.functions";
+import type { UIMessage } from "ai";
+
+export const Route = createFileRoute("/_authenticated/chat/$threadId")({
+  component: ChatThreadPage,
+});
+
+function ChatThreadPage() {
+  const { threadId } = Route.useParams();
+  const loadFn = useServerFn(loadThreadMessages);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ["messages", threadId],
+    queryFn: () => loadFn({ data: { threadId } }),
+  });
+
+  return (
+    <AppShell activeThreadId={threadId}>
+      {isLoading ? (
+        <div className="flex-1 flex items-center justify-center text-sm text-muted-foreground">
+          Loading conversation…
+        </div>
+      ) : (
+        <ChatWindow
+          key={threadId}
+          threadId={threadId}
+          initialMessages={(data ?? []) as UIMessage[]}
+        />
+      )}
+    </AppShell>
+  );
+}

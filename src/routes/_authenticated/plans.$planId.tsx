@@ -1,0 +1,131 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { AppShell } from "@/components/AppShell";
+import { getPlan } from "@/lib/plans.functions";
+import { Card } from "@/components/ui/card";
+import { Markdown } from "@/components/Markdown";
+import { Button } from "@/components/ui/button";
+import { Download } from "lucide-react";
+
+export const Route = createFileRoute("/_authenticated/plans/$planId")({
+  component: PlanDetailPage,
+});
+
+function PlanDetailPage() {
+  const { planId } = Route.useParams();
+  const getFn = useServerFn(getPlan);
+  const { data } = useQuery({ queryKey: ["plan", planId], queryFn: () => getFn({ data: { id: planId } }) });
+  if (!data) {
+    return (
+      <AppShell>
+        <div className="p-8 text-sm text-muted-foreground">Loading plan…</div>
+      </AppShell>
+    );
+  }
+  const plan = data.plan as {
+    title: string;
+    cloud: string;
+    pattern: string;
+    tier: string;
+    rationale: string | null;
+    diagram_md: string | null;
+    cost_estimate: unknown;
+    requirements: unknown;
+  };
+  const cost = plan.cost_estimate as
+    | { total?: number; storage?: number; query?: number; compute?: number; etl?: number; egress?: number; overhead?: number; notes?: string[] }
+    | null;
+
+  function download(name: string, content: string) {
+    const blob = new Blob([content], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <AppShell>
+      <div className="flex-1 overflow-y-auto p-6 md:p-10">
+        <div className="max-w-4xl mx-auto space-y-6">
+          <div>
+            <h1 className="text-2xl font-semibold">{plan.title}</h1>
+            <div className="mt-1 flex flex-wrap gap-2 text-xs font-mono">
+              <span className="px-2 py-0.5 rounded bg-primary/20 text-primary">{plan.cloud.toUpperCase()}</span>
+              <span className="px-2 py-0.5 rounded bg-secondary text-secondary-foreground">{plan.pattern}</span>
+              <span className="px-2 py-0.5 rounded bg-secondary text-secondary-foreground">{plan.tier}</span>
+            </div>
+          </div>
+
+          {plan.diagram_md && (
+            <Card className="p-4">
+              <h2 className="text-sm font-semibold text-muted-foreground mb-2">Architecture</h2>
+              <Markdown>{plan.diagram_md}</Markdown>
+            </Card>
+          )}
+
+          {plan.rationale && (
+            <Card className="p-4">
+              <h2 className="text-sm font-semibold text-muted-foreground mb-2">Rationale</h2>
+              <Markdown>{plan.rationale}</Markdown>
+            </Card>
+          )}
+
+          {cost && (
+            <Card className="p-4">
+              <h2 className="text-sm font-semibold text-muted-foreground mb-3">Monthly cost estimate (directional)</h2>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+                {["storage", "query", "compute", "etl", "egress", "overhead"].map((k) => (
+                  <div key={k} className="rounded border border-border/60 p-2">
+                    <div className="text-[11px] uppercase tracking-wider text-muted-foreground">{k}</div>
+                    <div className="font-mono">${(cost[k as keyof typeof cost] as number | undefined)?.toFixed?.(2) ?? "—"}</div>
+                  </div>
+                ))}
+                <div className="rounded border border-primary/60 p-2 bg-primary/5">
+                  <div className="text-[11px] uppercase tracking-wider text-primary">total</div>
+                  <div className="font-mono text-primary">${cost.total?.toFixed(2) ?? "—"}</div>
+                </div>
+              </div>
+              {cost.notes && (
+                <ul className="mt-3 text-xs text-muted-foreground list-disc ml-5 space-y-0.5">
+                  {cost.notes.map((n, i) => (
+                    <li key={i}>{n}</li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          )}
+
+          <Card className="p-4">
+            <h2 className="text-sm font-semibold text-muted-foreground mb-3">Generated artifacts</h2>
+            {data.artifacts.length === 0 ? (
+              <div className="text-sm text-muted-foreground">
+                No artifacts yet. Ask Delta in chat to generate SQL DDL, Terraform, Bicep, dbt, or an Airflow DAG for this plan.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {data.artifacts.map((a) => (
+                  <div key={a.id} className="border border-border/60 rounded-md">
+                    <div className="flex items-center justify-between px-3 py-2 border-b border-border/60 bg-muted/30">
+                      <div>
+                        <div className="text-sm font-mono">{a.filename}</div>
+                        <div className="text-[11px] text-muted-foreground">{a.kind}</div>
+                      </div>
+                      <Button size="sm" variant="outline" onClick={() => download(a.filename, a.content)}>
+                        <Download className="size-3.5 mr-1" /> Download
+                      </Button>
+                    </div>
+                    <pre className="max-h-96 overflow-auto text-xs p-3 font-mono">{a.content}</pre>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
+      </div>
+    </AppShell>
+  );
+}

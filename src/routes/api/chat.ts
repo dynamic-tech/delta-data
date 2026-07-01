@@ -105,7 +105,7 @@ export const Route = createFileRoute("/api/chat")({
         const result = streamText({
           model,
           system: DATA_ENGINEER_SYSTEM_PROMPT,
-          messages: convertToModelMessages(messages),
+          messages: await convertToModelMessages(messages),
           stopWhen: stepCountIs(50),
           tools: {
             profileDataset: tool({

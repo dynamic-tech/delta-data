@@ -32,8 +32,9 @@ export function qualified(dialect: Dialect, database: string, table: string) {
 
 function castExpr(dialect: Dialect, col: Col) {
   const id = quoteIdent(dialect, col.name);
+  const isText = ["string", "varchar", "text", "char"].includes(String(col.type).toLowerCase());
   const trimmed =
-    col.type === "string"
+    isText
       ? dialect === "synapse"
         ? `NULLIF(LTRIM(RTRIM(CAST(${id} AS NVARCHAR(4000)))), '')`
         : `NULLIF(TRIM(CAST(${id} AS STRING)), '')`
@@ -48,7 +49,17 @@ function castExpr(dialect: Dialect, col: Col) {
     timestamp: { bigquery: "TIMESTAMP", athena: "TIMESTAMP", synapse: "DATETIME2" },
     date: { bigquery: "DATE", athena: "DATE", synapse: "DATE" },
   };
-  const t = target[col.type][dialect];
+  const normalized: ColType = (
+    {
+      string: "string", varchar: "string", text: "string", char: "string",
+      integer: "integer", int: "integer", bigint: "integer", smallint: "integer", long: "integer",
+      float: "float", double: "float", decimal: "float", numeric: "float", real: "float", number: "float",
+      boolean: "boolean", bool: "boolean",
+      timestamp: "timestamp", datetime: "timestamp", timestamptz: "timestamp",
+      date: "date",
+    } as Record<string, ColType>
+  )[String(col.type).toLowerCase()] ?? "string";
+  const t = target[normalized][dialect];
   if (dialect === "bigquery") return `SAFE_CAST(${id} AS ${t}) AS ${id}`;
   if (dialect === "athena") return `TRY_CAST(${id} AS ${t}) AS ${id}`;
   return `TRY_CAST(${id} AS ${t}) AS ${id}`;

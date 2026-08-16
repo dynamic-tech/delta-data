@@ -127,7 +127,7 @@ export async function generatePipeline(params: {
       user_id: params.userId,
       name: params.name || `${bronze.table_name} medallion`,
       provider,
-      connection_id: bronze.connection_id,
+      connection_id: bronze.connection_id ?? (await resolveConnectionId(params.userId, provider)),
       dataset_id: bronze.dataset_id,
       plan_id: params.planId ?? null,
       thread_id: params.threadId ?? null,

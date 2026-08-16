@@ -323,7 +323,7 @@ export const Route = createFileRoute("/api/chat")({
               execute: async (input) => {
                 const { generatePipeline } = await import("@/lib/pipelines/runner.server");
                 const res = await generatePipeline({ userId, threadId, ...input });
-                return { ...res, url: `/pipelines/${res.pipelineId}` };
+                return { pipelineId: res.id, name: res.name, provider: res.provider, steps: res.steps, url: `/pipelines/${res.id}` };
               },
             }),
             runPipeline: tool({

@@ -20,6 +20,7 @@ import { Route as AuthenticatedRunsIndexRouteImport } from './routes/_authentica
 import { Route as AuthenticatedPlansIndexRouteImport } from './routes/_authenticated/plans.index'
 import { Route as AuthenticatedPipelinesIndexRouteImport } from './routes/_authenticated/pipelines.index'
 import { Route as AuthenticatedChatIndexRouteImport } from './routes/_authenticated/chat.index'
+import { Route as ApiPublicRunSchedulesRouteImport } from './routes/api/public/run-schedules'
 import { Route as AuthenticatedRunsRunIdRouteImport } from './routes/_authenticated/runs.$runId'
 import { Route as AuthenticatedPlansPlanIdRouteImport } from './routes/_authenticated/plans.$planId'
 import { Route as AuthenticatedPipelinesPipelineIdRouteImport } from './routes/_authenticated/pipelines.$pipelineId'
@@ -81,6 +82,11 @@ const AuthenticatedChatIndexRoute = AuthenticatedChatIndexRouteImport.update({
   path: '/chat/',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const ApiPublicRunSchedulesRoute = ApiPublicRunSchedulesRouteImport.update({
+  id: '/api/public/run-schedules',
+  path: '/api/public/run-schedules',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedRunsRunIdRoute = AuthenticatedRunsRunIdRouteImport.update({
   id: '/runs/$runId',
   path: '/runs/$runId',
@@ -116,6 +122,7 @@ export interface FileRoutesByFullPath {
   '/pipelines/$pipelineId': typeof AuthenticatedPipelinesPipelineIdRoute
   '/plans/$planId': typeof AuthenticatedPlansPlanIdRoute
   '/runs/$runId': typeof AuthenticatedRunsRunIdRoute
+  '/api/public/run-schedules': typeof ApiPublicRunSchedulesRoute
   '/chat/': typeof AuthenticatedChatIndexRoute
   '/pipelines/': typeof AuthenticatedPipelinesIndexRoute
   '/plans/': typeof AuthenticatedPlansIndexRoute
@@ -132,6 +139,7 @@ export interface FileRoutesByTo {
   '/pipelines/$pipelineId': typeof AuthenticatedPipelinesPipelineIdRoute
   '/plans/$planId': typeof AuthenticatedPlansPlanIdRoute
   '/runs/$runId': typeof AuthenticatedRunsRunIdRoute
+  '/api/public/run-schedules': typeof ApiPublicRunSchedulesRoute
   '/chat': typeof AuthenticatedChatIndexRoute
   '/pipelines': typeof AuthenticatedPipelinesIndexRoute
   '/plans': typeof AuthenticatedPlansIndexRoute
@@ -150,6 +158,7 @@ export interface FileRoutesById {
   '/_authenticated/pipelines/$pipelineId': typeof AuthenticatedPipelinesPipelineIdRoute
   '/_authenticated/plans/$planId': typeof AuthenticatedPlansPlanIdRoute
   '/_authenticated/runs/$runId': typeof AuthenticatedRunsRunIdRoute
+  '/api/public/run-schedules': typeof ApiPublicRunSchedulesRoute
   '/_authenticated/chat/': typeof AuthenticatedChatIndexRoute
   '/_authenticated/pipelines/': typeof AuthenticatedPipelinesIndexRoute
   '/_authenticated/plans/': typeof AuthenticatedPlansIndexRoute
@@ -168,6 +177,7 @@ export interface FileRouteTypes {
     | '/pipelines/$pipelineId'
     | '/plans/$planId'
     | '/runs/$runId'
+    | '/api/public/run-schedules'
     | '/chat/'
     | '/pipelines/'
     | '/plans/'
@@ -184,6 +194,7 @@ export interface FileRouteTypes {
     | '/pipelines/$pipelineId'
     | '/plans/$planId'
     | '/runs/$runId'
+    | '/api/public/run-schedules'
     | '/chat'
     | '/pipelines'
     | '/plans'
@@ -201,6 +212,7 @@ export interface FileRouteTypes {
     | '/_authenticated/pipelines/$pipelineId'
     | '/_authenticated/plans/$planId'
     | '/_authenticated/runs/$runId'
+    | '/api/public/run-schedules'
     | '/_authenticated/chat/'
     | '/_authenticated/pipelines/'
     | '/_authenticated/plans/'
@@ -212,6 +224,7 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
   ApiChatRoute: typeof ApiChatRoute
+  ApiPublicRunSchedulesRoute: typeof ApiPublicRunSchedulesRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -293,6 +306,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedChatIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/public/run-schedules': {
+      id: '/api/public/run-schedules'
+      path: '/api/public/run-schedules'
+      fullPath: '/api/public/run-schedules'
+      preLoaderRoute: typeof ApiPublicRunSchedulesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/runs/$runId': {
       id: '/_authenticated/runs/$runId'
       path: '/runs/$runId'
@@ -360,6 +380,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
   ApiChatRoute: ApiChatRoute,
+  ApiPublicRunSchedulesRoute: ApiPublicRunSchedulesRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

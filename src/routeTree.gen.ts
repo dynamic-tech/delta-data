@@ -17,6 +17,7 @@ import { Route as AuthenticatedConnectionsRouteImport } from './routes/_authenti
 import { Route as AuthenticatedCatalogRouteImport } from './routes/_authenticated/catalog'
 import { Route as AuthenticatedRunsIndexRouteImport } from './routes/_authenticated/runs.index'
 import { Route as AuthenticatedPlansIndexRouteImport } from './routes/_authenticated/plans.index'
+import { Route as AuthenticatedPipelinesIndexRouteImport } from './routes/_authenticated/pipelines.index'
 import { Route as AuthenticatedChatIndexRouteImport } from './routes/_authenticated/chat.index'
 import { Route as AuthenticatedRunsRunIdRouteImport } from './routes/_authenticated/runs.$runId'
 import { Route as AuthenticatedPlansPlanIdRouteImport } from './routes/_authenticated/plans.$planId'
@@ -62,6 +63,12 @@ const AuthenticatedPlansIndexRoute = AuthenticatedPlansIndexRouteImport.update({
   path: '/plans/',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedPipelinesIndexRoute =
+  AuthenticatedPipelinesIndexRouteImport.update({
+    id: '/pipelines/',
+    path: '/pipelines/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedChatIndexRoute = AuthenticatedChatIndexRouteImport.update({
   id: '/chat/',
   path: '/chat/',
@@ -95,6 +102,7 @@ export interface FileRoutesByFullPath {
   '/plans/$planId': typeof AuthenticatedPlansPlanIdRoute
   '/runs/$runId': typeof AuthenticatedRunsRunIdRoute
   '/chat/': typeof AuthenticatedChatIndexRoute
+  '/pipelines/': typeof AuthenticatedPipelinesIndexRoute
   '/plans/': typeof AuthenticatedPlansIndexRoute
   '/runs/': typeof AuthenticatedRunsIndexRoute
 }
@@ -108,6 +116,7 @@ export interface FileRoutesByTo {
   '/plans/$planId': typeof AuthenticatedPlansPlanIdRoute
   '/runs/$runId': typeof AuthenticatedRunsRunIdRoute
   '/chat': typeof AuthenticatedChatIndexRoute
+  '/pipelines': typeof AuthenticatedPipelinesIndexRoute
   '/plans': typeof AuthenticatedPlansIndexRoute
   '/runs': typeof AuthenticatedRunsIndexRoute
 }
@@ -123,6 +132,7 @@ export interface FileRoutesById {
   '/_authenticated/plans/$planId': typeof AuthenticatedPlansPlanIdRoute
   '/_authenticated/runs/$runId': typeof AuthenticatedRunsRunIdRoute
   '/_authenticated/chat/': typeof AuthenticatedChatIndexRoute
+  '/_authenticated/pipelines/': typeof AuthenticatedPipelinesIndexRoute
   '/_authenticated/plans/': typeof AuthenticatedPlansIndexRoute
   '/_authenticated/runs/': typeof AuthenticatedRunsIndexRoute
 }
@@ -138,6 +148,7 @@ export interface FileRouteTypes {
     | '/plans/$planId'
     | '/runs/$runId'
     | '/chat/'
+    | '/pipelines/'
     | '/plans/'
     | '/runs/'
   fileRoutesByTo: FileRoutesByTo
@@ -151,6 +162,7 @@ export interface FileRouteTypes {
     | '/plans/$planId'
     | '/runs/$runId'
     | '/chat'
+    | '/pipelines'
     | '/plans'
     | '/runs'
   id:
@@ -165,6 +177,7 @@ export interface FileRouteTypes {
     | '/_authenticated/plans/$planId'
     | '/_authenticated/runs/$runId'
     | '/_authenticated/chat/'
+    | '/_authenticated/pipelines/'
     | '/_authenticated/plans/'
     | '/_authenticated/runs/'
   fileRoutesById: FileRoutesById
@@ -234,6 +247,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPlansIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/pipelines/': {
+      id: '/_authenticated/pipelines/'
+      path: '/pipelines'
+      fullPath: '/pipelines/'
+      preLoaderRoute: typeof AuthenticatedPipelinesIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/chat/': {
       id: '/_authenticated/chat/'
       path: '/chat'
@@ -272,6 +292,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedPlansPlanIdRoute: typeof AuthenticatedPlansPlanIdRoute
   AuthenticatedRunsRunIdRoute: typeof AuthenticatedRunsRunIdRoute
   AuthenticatedChatIndexRoute: typeof AuthenticatedChatIndexRoute
+  AuthenticatedPipelinesIndexRoute: typeof AuthenticatedPipelinesIndexRoute
   AuthenticatedPlansIndexRoute: typeof AuthenticatedPlansIndexRoute
   AuthenticatedRunsIndexRoute: typeof AuthenticatedRunsIndexRoute
 }
@@ -283,6 +304,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedPlansPlanIdRoute: AuthenticatedPlansPlanIdRoute,
   AuthenticatedRunsRunIdRoute: AuthenticatedRunsRunIdRoute,
   AuthenticatedChatIndexRoute: AuthenticatedChatIndexRoute,
+  AuthenticatedPipelinesIndexRoute: AuthenticatedPipelinesIndexRoute,
   AuthenticatedPlansIndexRoute: AuthenticatedPlansIndexRoute,
   AuthenticatedRunsIndexRoute: AuthenticatedRunsIndexRoute,
 }

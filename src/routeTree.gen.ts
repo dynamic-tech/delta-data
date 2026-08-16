@@ -21,6 +21,7 @@ import { Route as AuthenticatedPipelinesIndexRouteImport } from './routes/_authe
 import { Route as AuthenticatedChatIndexRouteImport } from './routes/_authenticated/chat.index'
 import { Route as AuthenticatedRunsRunIdRouteImport } from './routes/_authenticated/runs.$runId'
 import { Route as AuthenticatedPlansPlanIdRouteImport } from './routes/_authenticated/plans.$planId'
+import { Route as AuthenticatedPipelinesPipelineIdRouteImport } from './routes/_authenticated/pipelines.$pipelineId'
 import { Route as AuthenticatedChatThreadIdRouteImport } from './routes/_authenticated/chat.$threadId'
 
 const AuthRoute = AuthRouteImport.update({
@@ -85,6 +86,12 @@ const AuthenticatedPlansPlanIdRoute =
     path: '/plans/$planId',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedPipelinesPipelineIdRoute =
+  AuthenticatedPipelinesPipelineIdRouteImport.update({
+    id: '/pipelines/$pipelineId',
+    path: '/pipelines/$pipelineId',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedChatThreadIdRoute =
   AuthenticatedChatThreadIdRouteImport.update({
     id: '/chat/$threadId',
@@ -99,6 +106,7 @@ export interface FileRoutesByFullPath {
   '/connections': typeof AuthenticatedConnectionsRoute
   '/api/chat': typeof ApiChatRoute
   '/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
+  '/pipelines/$pipelineId': typeof AuthenticatedPipelinesPipelineIdRoute
   '/plans/$planId': typeof AuthenticatedPlansPlanIdRoute
   '/runs/$runId': typeof AuthenticatedRunsRunIdRoute
   '/chat/': typeof AuthenticatedChatIndexRoute
@@ -113,6 +121,7 @@ export interface FileRoutesByTo {
   '/connections': typeof AuthenticatedConnectionsRoute
   '/api/chat': typeof ApiChatRoute
   '/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
+  '/pipelines/$pipelineId': typeof AuthenticatedPipelinesPipelineIdRoute
   '/plans/$planId': typeof AuthenticatedPlansPlanIdRoute
   '/runs/$runId': typeof AuthenticatedRunsRunIdRoute
   '/chat': typeof AuthenticatedChatIndexRoute
@@ -129,6 +138,7 @@ export interface FileRoutesById {
   '/_authenticated/connections': typeof AuthenticatedConnectionsRoute
   '/api/chat': typeof ApiChatRoute
   '/_authenticated/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
+  '/_authenticated/pipelines/$pipelineId': typeof AuthenticatedPipelinesPipelineIdRoute
   '/_authenticated/plans/$planId': typeof AuthenticatedPlansPlanIdRoute
   '/_authenticated/runs/$runId': typeof AuthenticatedRunsRunIdRoute
   '/_authenticated/chat/': typeof AuthenticatedChatIndexRoute
@@ -145,6 +155,7 @@ export interface FileRouteTypes {
     | '/connections'
     | '/api/chat'
     | '/chat/$threadId'
+    | '/pipelines/$pipelineId'
     | '/plans/$planId'
     | '/runs/$runId'
     | '/chat/'
@@ -159,6 +170,7 @@ export interface FileRouteTypes {
     | '/connections'
     | '/api/chat'
     | '/chat/$threadId'
+    | '/pipelines/$pipelineId'
     | '/plans/$planId'
     | '/runs/$runId'
     | '/chat'
@@ -174,6 +186,7 @@ export interface FileRouteTypes {
     | '/_authenticated/connections'
     | '/api/chat'
     | '/_authenticated/chat/$threadId'
+    | '/_authenticated/pipelines/$pipelineId'
     | '/_authenticated/plans/$planId'
     | '/_authenticated/runs/$runId'
     | '/_authenticated/chat/'
@@ -275,6 +288,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPlansPlanIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/pipelines/$pipelineId': {
+      id: '/_authenticated/pipelines/$pipelineId'
+      path: '/pipelines/$pipelineId'
+      fullPath: '/pipelines/$pipelineId'
+      preLoaderRoute: typeof AuthenticatedPipelinesPipelineIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/chat/$threadId': {
       id: '/_authenticated/chat/$threadId'
       path: '/chat/$threadId'
@@ -289,6 +309,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedCatalogRoute: typeof AuthenticatedCatalogRoute
   AuthenticatedConnectionsRoute: typeof AuthenticatedConnectionsRoute
   AuthenticatedChatThreadIdRoute: typeof AuthenticatedChatThreadIdRoute
+  AuthenticatedPipelinesPipelineIdRoute: typeof AuthenticatedPipelinesPipelineIdRoute
   AuthenticatedPlansPlanIdRoute: typeof AuthenticatedPlansPlanIdRoute
   AuthenticatedRunsRunIdRoute: typeof AuthenticatedRunsRunIdRoute
   AuthenticatedChatIndexRoute: typeof AuthenticatedChatIndexRoute
@@ -301,6 +322,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedCatalogRoute: AuthenticatedCatalogRoute,
   AuthenticatedConnectionsRoute: AuthenticatedConnectionsRoute,
   AuthenticatedChatThreadIdRoute: AuthenticatedChatThreadIdRoute,
+  AuthenticatedPipelinesPipelineIdRoute: AuthenticatedPipelinesPipelineIdRoute,
   AuthenticatedPlansPlanIdRoute: AuthenticatedPlansPlanIdRoute,
   AuthenticatedRunsRunIdRoute: AuthenticatedRunsRunIdRoute,
   AuthenticatedChatIndexRoute: AuthenticatedChatIndexRoute,

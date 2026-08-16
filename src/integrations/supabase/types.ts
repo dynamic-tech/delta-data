@@ -110,6 +110,38 @@ export type Database = {
         }
         Relationships: []
       }
+      cloud_credentials: {
+        Row: {
+          connection_id: string
+          created_at: string
+          id: string
+          payload: Json
+          user_id: string
+        }
+        Insert: {
+          connection_id: string
+          created_at?: string
+          id?: string
+          payload: Json
+          user_id: string
+        }
+        Update: {
+          connection_id?: string
+          created_at?: string
+          id?: string
+          payload?: Json
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cloud_credentials_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: true
+            referencedRelation: "cloud_connections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       dataset_profiles: {
         Row: {
           cleaning_proposals: Json
@@ -235,6 +267,121 @@ export type Database = {
             columns: ["plan_id"]
             isOneToOne: false
             referencedRelation: "architecture_plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      load_run_events: {
+        Row: {
+          created_at: string
+          detail: Json | null
+          id: string
+          level: string
+          message: string
+          run_id: string
+          step: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          detail?: Json | null
+          id?: string
+          level?: string
+          message: string
+          run_id: string
+          step: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          detail?: Json | null
+          id?: string
+          level?: string
+          message?: string
+          run_id?: string
+          step?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "load_run_events_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: false
+            referencedRelation: "load_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      load_runs: {
+        Row: {
+          connection_id: string | null
+          dataset_id: string | null
+          error: string | null
+          finished_at: string | null
+          id: string
+          plan_id: string | null
+          provider: string
+          started_at: string
+          status: string
+          target: Json | null
+          thread_id: string | null
+          user_id: string
+        }
+        Insert: {
+          connection_id?: string | null
+          dataset_id?: string | null
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          plan_id?: string | null
+          provider: string
+          started_at?: string
+          status?: string
+          target?: Json | null
+          thread_id?: string | null
+          user_id: string
+        }
+        Update: {
+          connection_id?: string | null
+          dataset_id?: string | null
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          plan_id?: string | null
+          provider?: string
+          started_at?: string
+          status?: string
+          target?: Json | null
+          thread_id?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "load_runs_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "cloud_connections"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "load_runs_dataset_id_fkey"
+            columns: ["dataset_id"]
+            isOneToOne: false
+            referencedRelation: "datasets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "load_runs_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "architecture_plans"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "load_runs_thread_id_fkey"
+            columns: ["thread_id"]
+            isOneToOne: false
+            referencedRelation: "threads"
             referencedColumns: ["id"]
           },
         ]

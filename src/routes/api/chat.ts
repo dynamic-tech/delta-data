@@ -246,6 +246,52 @@ export const Route = createFileRoute("/api/chat")({
                 return { connections: data ?? [] };
               },
             }),
+            executeLoad: tool({
+              description:
+                "Actually execute the load: uploads the dataset's raw file to the connected cloud's object storage and registers/loads it into the warehouse (S3+Glue, GCS+BigQuery, or Blob+Synapse external table). Requires a connection with stored credentials. Confirm the target names with the user first.",
+              inputSchema: z.object({
+                datasetId: z.string().uuid(),
+                connectionId: z.string().uuid(),
+                planId: z.string().uuid().nullable().optional(),
+                bucket: z.string().optional(),
+                prefix: z.string().optional(),
+                database: z.string().optional(),
+                table: z.string().optional(),
+                region: z.string().optional(),
+              }),
+              execute: async (input) => {
+                const { executeLoadRun } = await import("@/lib/cloud/runner.server");
+                const result = await executeLoadRun({
+                  userId,
+                  datasetId: input.datasetId,
+                  connectionId: input.connectionId,
+                  planId: input.planId ?? null,
+                  threadId,
+                  target: {
+                    bucket: input.bucket,
+                    prefix: input.prefix,
+                    database: input.database,
+                    table: input.table,
+                    region: input.region,
+                  },
+                });
+                return { ...result, url: `/runs/${result.runId}` };
+              },
+            }),
+            getLoadRun: tool({
+              description: "Fetch the status and step-by-step event log of a load run.",
+              inputSchema: z.object({ runId: z.string().uuid() }),
+              execute: async ({ runId }) => {
+                const { data: run } = await supabase.from("load_runs").select("*").eq("id", runId).maybeSingle();
+                if (!run) return { error: "Run not found" };
+                const { data: events } = await supabase
+                  .from("load_run_events")
+                  .select("step, level, message, created_at")
+                  .eq("run_id", runId)
+                  .order("created_at", { ascending: true });
+                return { run, events: events ?? [] };
+              },
+            }),
           },
         });
 

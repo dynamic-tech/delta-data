@@ -292,6 +292,103 @@ export const Route = createFileRoute("/api/chat")({
                 return { run, events: events ?? [] };
               },
             }),
+            listCatalog: tool({
+              description:
+                "List catalogued warehouse objects (bronze/silver/gold) and the lineage edges between them, for this user.",
+              inputSchema: z.object({ layer: z.enum(["bronze", "silver", "gold"]).nullable().optional() }),
+              execute: async ({ layer }) => {
+                let q = supabase.from("catalog_objects").select("*").order("created_at", { ascending: false });
+                if (layer) q = q.eq("layer", layer);
+                const { data: objects } = await q;
+                const { data: edges } = await supabase.from("lineage_edges").select("*");
+                return { objects: objects ?? [], lineage: edges ?? [] };
+              },
+            }),
+            createMedallionPipeline: tool({
+              description:
+                "Generate a bronze→silver→gold pipeline from a catalogued bronze object. Produces dialect-correct SQL for BigQuery, Athena or Synapse. Ask the user for de-dupe keys, gold dimensions and measures first.",
+              inputSchema: z.object({
+                bronzeObjectId: z.string().uuid(),
+                name: z.string().optional(),
+                dedupeKeys: z.array(z.string()).optional(),
+                dimensions: z.array(z.string()).optional(),
+                measures: z
+                  .array(z.object({ column: z.string(), agg: z.enum(["sum", "avg", "min", "max", "count", "count_distinct"]) }))
+                  .optional(),
+                incrementalMode: z.enum(["full_refresh", "merge", "append"]).optional(),
+                mergeKeys: z.array(z.string()).optional(),
+                watermarkColumn: z.string().nullable().optional(),
+                scheduleCron: z.string().nullable().optional(),
+              }),
+              execute: async (input) => {
+                const { generatePipeline } = await import("@/lib/pipelines/runner.server");
+                const res = await generatePipeline({ userId, threadId, ...input });
+                return { ...res, url: `/pipelines/${res.pipelineId}` };
+              },
+            }),
+            runPipeline: tool({
+              description: "Execute a generated pipeline's silver and gold steps in the warehouse and run its quality checks.",
+              inputSchema: z.object({ pipelineId: z.string().uuid() }),
+              execute: async ({ pipelineId }) => {
+                const { runPipeline } = await import("@/lib/pipelines/runner.server");
+                return runPipeline({ userId, pipelineId, trigger: "agent" });
+              },
+            }),
+            addQualityCheck: tool({
+              description:
+                "Add a data-quality expectation to a pipeline (not_null, unique, accepted_range, row_count_min, freshness). Runs after each pipeline run.",
+              inputSchema: z.object({
+                pipelineId: z.string().uuid(),
+                name: z.string(),
+                kind: z.enum(["not_null", "unique", "accepted_range", "row_count_min", "freshness"]),
+                columnName: z.string().nullable().optional(),
+                config: z.record(z.string(), z.unknown()).optional(),
+                severity: z.enum(["error", "warn"]).optional(),
+              }),
+              execute: async (input) => {
+                const { data, error } = await supabase
+                  .from("quality_checks")
+                  .insert({
+                    user_id: userId,
+                    pipeline_id: input.pipelineId,
+                    name: input.name,
+                    kind: input.kind,
+                    column_name: input.columnName ?? null,
+                    config: (input.config ?? {}) as Record<string, unknown>,
+                    severity: input.severity ?? "error",
+                  })
+                  .select("id")
+                  .single();
+                if (error) return { error: error.message };
+                return { checkId: data.id };
+              },
+            }),
+            governanceReport: tool({
+              description:
+                "Summarise tracked cross-cloud spend by provider and category, plus storage/format/co-location optimization recommendations.",
+              inputSchema: z.object({}),
+              execute: async () => {
+                const [{ data: objects }, { data: costs }] = await Promise.all([
+                  supabase.from("catalog_objects").select("*"),
+                  supabase.from("cost_records").select("provider, category, amount_usd, occurred_at"),
+                ]);
+                const { buildOptimizations } = await import("@/lib/governance");
+                const rows = costs ?? [];
+                const total = rows.reduce((a, r) => a + Number(r.amount_usd), 0);
+                const byProvider: Record<string, number> = {};
+                const byCategory: Record<string, number> = {};
+                for (const r of rows) {
+                  byProvider[r.provider] = (byProvider[r.provider] ?? 0) + Number(r.amount_usd);
+                  byCategory[r.category] = (byCategory[r.category] ?? 0) + Number(r.amount_usd);
+                }
+                return {
+                  total,
+                  byProvider,
+                  byCategory,
+                  recommendations: buildOptimizations((objects ?? []) as never, rows as never),
+                };
+              },
+            }),
           },
         });
 

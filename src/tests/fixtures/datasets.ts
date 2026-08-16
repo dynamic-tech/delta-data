@@ -72,7 +72,7 @@ export const SYNTHETIC_DATASETS: SyntheticSpec[] = [
     fileName: "iot.csv",
     seed: 14,
     rows: 3000,
-    nullRate: 0.22,
+    nullRate: 0.3,
     duplicateRate: 0,
     regions: { "us-west": 1 },
     schema: "iot",

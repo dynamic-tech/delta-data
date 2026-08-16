@@ -246,6 +246,43 @@ export const Route = createFileRoute("/api/chat")({
                 return { connections: data ?? [] };
               },
             }),
+            validateConnection: tool({
+              description:
+                "Preflight a cloud connection before a real load: verifies the stored credentials and performs a minimal signed request that creates, reads and deletes a temporary object in the target bucket/container. Always run this before executeLoad.",
+              inputSchema: z.object({
+                connectionId: z.string().uuid(),
+                bucket: z.string().optional(),
+                prefix: z.string().optional(),
+                region: z.string().optional(),
+              }),
+              execute: async (input) => {
+                const { data: conn } = await supabase
+                  .from("cloud_connections")
+                  .select("id, provider, region")
+                  .eq("id", input.connectionId)
+                  .maybeSingle();
+                if (!conn) return { error: "Connection not found" };
+                const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+                const { data: cred } = await supabaseAdmin
+                  .from("cloud_credentials")
+                  .select("payload")
+                  .eq("connection_id", input.connectionId)
+                  .eq("user_id", userId)
+                  .maybeSingle();
+                if (!cred) return { error: "No credentials stored for this connection." };
+                const { preflightConnection } = await import("@/lib/cloud/preflight.server");
+                try {
+                  return await preflightConnection({
+                    provider: conn.provider as "aws" | "gcp" | "azure",
+                    credentials: cred.payload as Record<string, unknown>,
+                    target: { bucket: input.bucket, prefix: input.prefix, region: input.region || conn.region || undefined },
+                  });
+                } catch (err) {
+                  const e = err as Error & { steps?: unknown };
+                  return { ok: false, error: e.message, steps: e.steps ?? [] };
+                }
+              },
+            }),
             executeLoad: tool({
               description:
                 "Actually execute the load: uploads the dataset's raw file to the connected cloud's object storage and registers/loads it into the warehouse (S3+Glue, GCS+BigQuery, or Blob+Synapse external table). Requires a connection with stored credentials. Confirm the target names with the user first.",

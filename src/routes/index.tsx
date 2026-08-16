@@ -1,4 +1,6 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Database, Layers, DollarSign, Cloud, Sparkles } from "lucide-react";
 
@@ -23,6 +25,30 @@ export const Route = createFileRoute("/")({
 });
 
 function Landing() {
+  const navigate = useNavigate();
+  const [signedIn, setSignedIn] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    supabase.auth.getSession().then(({ data }) => {
+      if (cancelled) return;
+      if (data.session) {
+        setSignedIn(true);
+        navigate({ to: "/chat", replace: true });
+      }
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (session && (event === "SIGNED_IN" || event === "INITIAL_SESSION")) {
+        setSignedIn(true);
+        navigate({ to: "/chat", replace: true });
+      }
+    });
+    return () => {
+      cancelled = true;
+      sub.subscription.unsubscribe();
+    };
+  }, [navigate]);
+
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="border-b border-border/60">
@@ -31,9 +57,15 @@ function Landing() {
             <Database className="size-5" />
             <span className="font-mono text-lg tracking-tight">Delta</span>
           </div>
-          <Link to="/auth">
-            <Button size="sm">Sign in</Button>
-          </Link>
+          {signedIn ? (
+            <Link to="/chat">
+              <Button size="sm">Open Delta</Button>
+            </Link>
+          ) : (
+            <Link to="/auth">
+              <Button size="sm">Sign in</Button>
+            </Link>
+          )}
         </div>
       </header>
       <main>

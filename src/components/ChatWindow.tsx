@@ -82,7 +82,8 @@ export function ChatWindow({
       if (upErr) throw upErr;
 
       // Client-side lightweight CSV profile (up to first 5MB, or JSON structure)
-      const { sampleRows, rowCount, columnCount, columnStats, qualityIssues } = await profileFile(file);
+      const { sampleRows, rowCount, columnCount, columnStats, qualityIssues, cleaningProposals } =
+        await profileFile(file);
 
       const { createDataset } = await import("@/lib/datasets.functions");
       const { saveProfile } = await import("@/lib/datasets.functions");

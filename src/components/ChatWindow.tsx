@@ -104,7 +104,7 @@ export function ChatWindow({
           datasetId: ds.id,
           columnStats,
           qualityIssues,
-          cleaningProposals: [],
+          cleaningProposals,
         },
       });
       onDatasetUploaded?.();

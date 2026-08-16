@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { listThreads, createThread, deleteThread } from "@/lib/threads.functions";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Database, Plus, MessageSquare, Trash2, LayoutGrid, PlugZap, LogOut, Rocket } from "lucide-react";
+import { Database, Plus, MessageSquare, Trash2, LayoutGrid, PlugZap, LogOut, Rocket, Workflow, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 

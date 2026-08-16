@@ -94,6 +94,15 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
           <Link to="/runs" className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent">
             <Rocket className="size-3.5" /> Load runs
           </Link>
+          <Link to="/catalog" className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent">
+            <Database className="size-3.5" /> Catalog & lineage
+          </Link>
+          <Link to="/pipelines" className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent">
+            <Workflow className="size-3.5" /> Pipelines
+          </Link>
+          <Link to="/governance" className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent">
+            <ShieldCheck className="size-3.5" /> Cost & governance
+          </Link>
           <Link to="/connections" className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent">
             <PlugZap className="size-3.5" /> Cloud connections
           </Link>

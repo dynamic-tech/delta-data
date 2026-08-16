@@ -1,0 +1,191 @@
+/**
+ * Deterministic synthetic dataset generators used by the flow and regression
+ * suites. Seeded PRNG so every run produces byte-identical CSV text.
+ */
+
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export type SyntheticSpec = {
+  name: string;
+  fileName: string;
+  seed: number;
+  rows: number;
+  /** fraction of cells blanked in nullable columns, 0-1 */
+  nullRate: number;
+  /** fraction of rows duplicated verbatim, 0-1 */
+  duplicateRate: number;
+  /** region distribution; weights need not sum to 1 */
+  regions: Record<string, number>;
+  schema: "orders" | "events" | "iot" | "finance";
+  /** expectations the flow suite asserts against */
+  expect: {
+    minColumns: number;
+    expectDuplicates: boolean;
+    expectHighNullColumn: boolean;
+  };
+};
+
+export const SYNTHETIC_DATASETS: SyntheticSpec[] = [
+  {
+    name: "Retail orders (clean, balanced regions)",
+    fileName: "orders_clean.csv",
+    seed: 11,
+    rows: 1200,
+    nullRate: 0,
+    duplicateRate: 0,
+    regions: { "us-east": 1, "us-west": 1, emea: 1, apac: 1 },
+    schema: "orders",
+    expect: { minColumns: 7, expectDuplicates: false, expectHighNullColumn: false },
+  },
+  {
+    name: "Retail orders (dirty: nulls + duplicates, skewed regions)",
+    fileName: "orders_dirty.csv",
+    seed: 12,
+    rows: 1500,
+    nullRate: 0.35,
+    duplicateRate: 0.08,
+    regions: { "us-east": 8, emea: 1, apac: 1 },
+    schema: "orders",
+    expect: { minColumns: 7, expectDuplicates: true, expectHighNullColumn: true },
+  },
+  {
+    name: "Clickstream events (wide, high cardinality)",
+    fileName: "events.csv",
+    seed: 13,
+    rows: 2000,
+    nullRate: 0.05,
+    duplicateRate: 0.01,
+    regions: { "us-east": 3, "us-west": 2, emea: 2, apac: 1, latam: 1 },
+    schema: "events",
+    expect: { minColumns: 8, expectDuplicates: true, expectHighNullColumn: false },
+  },
+  {
+    name: "IoT telemetry (numeric heavy, single region)",
+    fileName: "iot.csv",
+    seed: 14,
+    rows: 3000,
+    nullRate: 0.3,
+    duplicateRate: 0,
+    regions: { "us-west": 1 },
+    schema: "iot",
+    expect: { minColumns: 6, expectDuplicates: false, expectHighNullColumn: true },
+  },
+  {
+    name: "Finance ledger (decimals, negative values)",
+    fileName: "finance.csv",
+    seed: 15,
+    rows: 900,
+    nullRate: 0.02,
+    duplicateRate: 0.03,
+    regions: { emea: 5, "us-east": 4, apac: 1 },
+    schema: "finance",
+    expect: { minColumns: 7, expectDuplicates: true, expectHighNullColumn: false },
+  },
+];
+
+const SCHEMAS: Record<SyntheticSpec["schema"], { header: string[]; nullable: string[] }> = {
+  orders: {
+    header: ["order_id", "customer_id", "order_date", "region", "channel", "quantity", "unit_price"],
+    nullable: ["region", "channel", "unit_price"],
+  },
+  events: {
+    header: ["event_id", "session_id", "user_id", "event_ts", "region", "page", "device", "duration_ms"],
+    nullable: ["user_id", "device"],
+  },
+  iot: {
+    header: ["reading_id", "device_id", "reading_ts", "region", "temperature_c", "humidity_pct"],
+    nullable: ["temperature_c", "humidity_pct"],
+  },
+  finance: {
+    header: ["txn_id", "account_id", "posted_date", "region", "currency", "amount", "balance_after"],
+    nullable: ["currency"],
+  },
+};
+
+function pickRegion(rand: () => number, regions: Record<string, number>) {
+  const entries = Object.entries(regions);
+  const total = entries.reduce((a, [, w]) => a + w, 0);
+  let r = rand() * total;
+  for (const [k, w] of entries) {
+    r -= w;
+    if (r <= 0) return k;
+  }
+  return entries[entries.length - 1][0];
+}
+
+function buildRow(spec: SyntheticSpec, i: number, rand: () => number): string[] {
+  const region = pickRegion(rand, spec.regions);
+  const day = 1 + Math.floor(rand() * 28);
+  const month = 1 + Math.floor(rand() * 9);
+  const date = `2026-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  switch (spec.schema) {
+    case "orders":
+      return [
+        `ORD-${100000 + i}`,
+        `CUST-${String(1 + Math.floor(rand() * 300)).padStart(4, "0")}`,
+        date,
+        region,
+        ["web", "mobile", "partner"][Math.floor(rand() * 3)],
+        String(1 + Math.floor(rand() * 12)),
+        (4.5 + rand() * 495).toFixed(2),
+      ];
+    case "events":
+      return [
+        `EVT-${200000 + i}`,
+        `SESS-${String(1 + Math.floor(rand() * 800)).padStart(5, "0")}`,
+        `USR-${String(1 + Math.floor(rand() * 500)).padStart(5, "0")}`,
+        `${date}T${String(Math.floor(rand() * 24)).padStart(2, "0")}:00:00Z`,
+        region,
+        ["/", "/pricing", "/docs", "/checkout"][Math.floor(rand() * 4)],
+        ["ios", "android", "desktop"][Math.floor(rand() * 3)],
+        String(50 + Math.floor(rand() * 60000)),
+      ];
+    case "iot":
+      return [
+        `RD-${300000 + i}`,
+        `DEV-${String(1 + Math.floor(rand() * 60)).padStart(4, "0")}`,
+        `${date}T${String(Math.floor(rand() * 24)).padStart(2, "0")}:30:00Z`,
+        region,
+        (-10 + rand() * 55).toFixed(3),
+        (10 + rand() * 85).toFixed(2),
+      ];
+    case "finance":
+      return [
+        `TXN-${400000 + i}`,
+        `ACC-${String(1 + Math.floor(rand() * 200)).padStart(5, "0")}`,
+        date,
+        region,
+        ["USD", "EUR", "GBP"][Math.floor(rand() * 3)],
+        ((rand() < 0.4 ? -1 : 1) * rand() * 5000).toFixed(2),
+        (rand() * 90000).toFixed(2),
+      ];
+  }
+}
+
+export function generateCsv(spec: SyntheticSpec): string {
+  const rand = mulberry32(spec.seed);
+  const { header, nullable } = SCHEMAS[spec.schema];
+  const nullIdx = nullable.map((n) => header.indexOf(n));
+  const rows: string[][] = [];
+  for (let i = 0; i < spec.rows; i++) {
+    const row = buildRow(spec, i, rand);
+    for (const idx of nullIdx) {
+      if (rand() < spec.nullRate) row[idx] = "";
+    }
+    rows.push(row);
+    if (spec.duplicateRate > 0 && rand() < spec.duplicateRate) rows.push([...row]);
+  }
+  return [header.join(","), ...rows.map((r) => r.join(","))].join("\n") + "\n";
+}
+
+export function csvBytes(spec: SyntheticSpec): number {
+  return new TextEncoder().encode(generateCsv(spec)).byteLength;
+}

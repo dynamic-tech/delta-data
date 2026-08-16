@@ -1,0 +1,17 @@
+name: Synthetic dataset regression
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      # Fails the run when generated SQL, IaC artifacts, profiles or cost
+      # breakdowns drift from the committed snapshots.
+      - run: bunx vitest run --reporter=verbose

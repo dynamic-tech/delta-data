@@ -121,6 +121,27 @@ export async function executeLoadRun(params: {
       region: params.target?.region || connection.region || undefined,
     };
 
+    // Live-load validation: prove the credentials can authenticate and write
+    // a throwaway object into the exact target before touching real data.
+    await log("preflight", "Validating credentials with a temporary object write/read/delete");
+    const { preflightConnection } = await import("./preflight.server");
+    try {
+      const pre = await preflightConnection({
+        provider,
+        credentials: cred.payload as Record<string, unknown>,
+        target,
+      });
+      for (const s of pre.steps) {
+        await log(`preflight:${s.step}`, s.message, { level: s.ok ? "info" : "warn" });
+      }
+    } catch (preErr) {
+      const e = preErr as Error & { steps?: Array<{ step: string; ok: boolean; message: string }> };
+      for (const s of e.steps ?? []) {
+        await log(`preflight:${s.step}`, s.message, { level: s.ok ? "info" : "error" });
+      }
+      throw new Error(`Preflight validation failed before any data was written: ${e.message}`);
+    }
+
     const input = {
       credentials: cred.payload as Record<string, unknown>,
       target,

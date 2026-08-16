@@ -144,7 +144,57 @@ export async function executeLoadRun(params: {
       })
       .eq("id", run.id);
 
-    return { runId: run.id, status: "succeeded" as const, ...result };
+    let catalogObjectId: string | null = null;
+    try {
+      const { upsertCatalogObject, addLineage, recordCost, storageMonthlyCost, writeAudit } = await import(
+        "@/lib/catalog.server"
+      );
+      catalogObjectId = await upsertCatalogObject({
+        userId: params.userId,
+        provider,
+        layer: "bronze",
+        databaseName: target.database!,
+        tableName: target.table!,
+        location: result.location,
+        columns,
+        rowCount: dataset.row_count ?? null,
+        sizeBytes: dataset.size_bytes ?? bytes.byteLength,
+        connectionId: params.connectionId,
+        runId: run.id,
+        datasetId: params.datasetId,
+      });
+      await addLineage({
+        userId: params.userId,
+        sourceLabel: `source:${dataset.name}`,
+        targetObjectId: catalogObjectId,
+        transform: "raw load (bronze, untransformed)",
+      });
+      await recordCost({
+        userId: params.userId,
+        provider,
+        category: "storage",
+        amountUsd: storageMonthlyCost(provider, dataset.size_bytes ?? bytes.byteLength),
+        units: { bytes: dataset.size_bytes ?? bytes.byteLength, basis: "monthly" },
+        loadRunId: run.id,
+        objectId: catalogObjectId,
+        note: "Directional monthly object-storage cost for the landed file",
+      });
+      await writeAudit({
+        userId: params.userId,
+        action: "load.execute",
+        entity: "load_run",
+        entityId: run.id,
+        detail: { provider, target },
+      });
+      await log("catalog", `Registered ${target.database}.${target.table} in the catalog (bronze)`);
+    } catch (catErr) {
+      await log("catalog", `Catalog registration skipped: ${catErr instanceof Error ? catErr.message : catErr}`, {
+        level: "warn",
+      });
+    }
+
+    return { runId: run.id, status: "succeeded" as const, catalogObjectId, ...result };
+
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await log("error", message, { level: "error" });

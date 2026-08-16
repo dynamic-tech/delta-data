@@ -1,0 +1,261 @@
+export type Dialect = "bigquery" | "athena" | "synapse";
+
+export type ColType = "string" | "integer" | "float" | "boolean" | "timestamp" | "date";
+
+export type Col = { name: string; type: ColType };
+
+export type PipelineStep = {
+  id: string;
+  layer: "silver" | "gold";
+  name: string;
+  sql: string;
+  target: { database: string; table: string };
+};
+
+export function dialectForProvider(provider: string): Dialect {
+  if (provider === "gcp") return "bigquery";
+  if (provider === "aws") return "athena";
+  return "synapse";
+}
+
+export function quoteIdent(dialect: Dialect, name: string) {
+  if (dialect === "bigquery") return "`" + name.replace(/`/g, "") + "`";
+  if (dialect === "athena") return '"' + name.replace(/"/g, "") + '"';
+  return "[" + name.replace(/[[\]]/g, "") + "]";
+}
+
+export function qualified(dialect: Dialect, database: string, table: string) {
+  if (dialect === "bigquery") return "`" + `${database}.${table}`.replace(/`/g, "") + "`";
+  if (dialect === "athena") return `"${database}"."${table}"`;
+  return `[${database}].[dbo].[${table}]`;
+}
+
+function castExpr(dialect: Dialect, col: Col) {
+  const id = quoteIdent(dialect, col.name);
+  const trimmed =
+    col.type === "string"
+      ? dialect === "synapse"
+        ? `NULLIF(LTRIM(RTRIM(CAST(${id} AS NVARCHAR(4000)))), '')`
+        : `NULLIF(TRIM(CAST(${id} AS STRING)), '')`
+      : null;
+  if (trimmed) return `${trimmed} AS ${id}`;
+
+  const target: Record<ColType, Record<Dialect, string>> = {
+    string: { bigquery: "STRING", athena: "VARCHAR", synapse: "NVARCHAR(4000)" },
+    integer: { bigquery: "INT64", athena: "BIGINT", synapse: "BIGINT" },
+    float: { bigquery: "FLOAT64", athena: "DOUBLE", synapse: "FLOAT" },
+    boolean: { bigquery: "BOOL", athena: "BOOLEAN", synapse: "BIT" },
+    timestamp: { bigquery: "TIMESTAMP", athena: "TIMESTAMP", synapse: "DATETIME2" },
+    date: { bigquery: "DATE", athena: "DATE", synapse: "DATE" },
+  };
+  const t = target[col.type][dialect];
+  if (dialect === "bigquery") return `SAFE_CAST(${id} AS ${t}) AS ${id}`;
+  if (dialect === "athena") return `TRY_CAST(${id} AS ${t}) AS ${id}`;
+  return `TRY_CAST(${id} AS ${t}) AS ${id}`;
+}
+
+function nowExpr(dialect: Dialect) {
+  if (dialect === "synapse") return "SYSUTCDATETIME()";
+  return "CURRENT_TIMESTAMP";
+}
+
+/** Bronze -> Silver: typed, trimmed, de-duplicated, audit column added. Raw bronze is never mutated. */
+export function buildSilverSql(opts: {
+  dialect: Dialect;
+  source: { database: string; table: string };
+  target: { database: string; table: string };
+  columns: Col[];
+  dedupeKeys?: string[];
+  orderBy?: string | null;
+}) {
+  const { dialect, columns } = opts;
+  const src = qualified(dialect, opts.source.database, opts.source.table);
+  const tgt = qualified(dialect, opts.target.database, opts.target.table);
+  const selectList = columns.map((c) => "    " + castExpr(dialect, c)).join(",\n");
+  const keys = (opts.dedupeKeys ?? []).filter(Boolean);
+
+  let body: string;
+  if (keys.length > 0) {
+    const partition = keys.map((k) => quoteIdent(dialect, k)).join(", ");
+    const order = opts.orderBy ? quoteIdent(dialect, opts.orderBy) + " DESC" : partition;
+    body = `WITH typed AS (
+  SELECT
+${selectList}
+  FROM ${src}
+), ranked AS (
+  SELECT typed.*, ROW_NUMBER() OVER (PARTITION BY ${partition} ORDER BY ${order}) AS _rn
+  FROM typed
+)
+SELECT ${columns.map((c) => quoteIdent(dialect, c.name)).join(", ")}, ${nowExpr(dialect)} AS _silver_loaded_at
+FROM ranked
+WHERE _rn = 1`;
+  } else {
+    body = `SELECT
+${selectList},
+    ${nowExpr(dialect)} AS _silver_loaded_at
+FROM ${src}`;
+  }
+
+  if (dialect === "synapse") {
+    return `IF OBJECT_ID('${opts.target.database}.dbo.${opts.target.table}', 'U') IS NOT NULL DROP TABLE ${tgt};
+SELECT * INTO ${tgt} FROM (
+${body}
+) AS s;`;
+  }
+  return `CREATE OR REPLACE TABLE ${tgt} AS
+${body};`;
+}
+
+/** Silver -> Gold: business aggregate / star-fact grain. */
+export function buildGoldSql(opts: {
+  dialect: Dialect;
+  source: { database: string; table: string };
+  target: { database: string; table: string };
+  dimensions: string[];
+  measures: { column: string; agg: "sum" | "avg" | "min" | "max" | "count" | "count_distinct"; alias?: string }[];
+  filter?: string | null;
+}) {
+  const { dialect } = opts;
+  const src = qualified(dialect, opts.source.database, opts.source.table);
+  const tgt = qualified(dialect, opts.target.database, opts.target.table);
+  const dims = opts.dimensions.map((d) => quoteIdent(dialect, d));
+  const measures = opts.measures.map((m) => {
+    const id = quoteIdent(dialect, m.column);
+    const alias = quoteIdent(dialect, m.alias ?? `${m.agg}_${m.column}`);
+    const expr =
+      m.agg === "count_distinct" ? `COUNT(DISTINCT ${id})` : `${m.agg.toUpperCase()}(${id})`;
+    return `${expr} AS ${alias}`;
+  });
+  const selectList = [...dims, ...measures, `COUNT(*) AS ${quoteIdent(dialect, "row_count")}`].join(",\n    ");
+  const body = `SELECT
+    ${selectList}
+FROM ${src}
+${opts.filter ? `WHERE ${opts.filter}\n` : ""}${dims.length ? `GROUP BY ${dims.join(", ")}` : ""}`;
+
+  if (dialect === "synapse") {
+    return `IF OBJECT_ID('${opts.target.database}.dbo.${opts.target.table}', 'U') IS NOT NULL DROP TABLE ${tgt};
+SELECT * INTO ${tgt} FROM (
+${body}
+) AS g;`;
+  }
+  return `CREATE OR REPLACE TABLE ${tgt} AS
+${body};`;
+}
+
+/** Incremental MERGE (CDC-style upsert) from a source table into a target table. */
+export function buildMergeSql(opts: {
+  dialect: Dialect;
+  source: { database: string; table: string };
+  target: { database: string; table: string };
+  columns: Col[];
+  mergeKeys: string[];
+  watermarkColumn?: string | null;
+  watermarkValue?: string | null;
+  softDelete?: boolean;
+}) {
+  const { dialect, columns, mergeKeys } = opts;
+  const src = qualified(dialect, opts.source.database, opts.source.table);
+  const tgt = qualified(dialect, opts.target.database, opts.target.table);
+  const q = (n: string) => quoteIdent(dialect, n);
+  const where =
+    opts.watermarkColumn && opts.watermarkValue
+      ? `WHERE ${q(opts.watermarkColumn)} > ${dialect === "bigquery" ? `TIMESTAMP('${opts.watermarkValue}')` : `CAST('${opts.watermarkValue}' AS TIMESTAMP)`}`
+      : "";
+  const on = mergeKeys.map((k) => `T.${q(k)} = S.${q(k)}`).join(" AND ");
+  const updates = columns
+    .filter((c) => !mergeKeys.includes(c.name))
+    .map((c) => `T.${q(c.name)} = S.${q(c.name)}`)
+    .join(",\n    ");
+  const insertCols = columns.map((c) => q(c.name)).join(", ");
+  const insertVals = columns.map((c) => `S.${q(c.name)}`).join(", ");
+
+  const merge = `MERGE ${tgt} AS T
+USING (
+  SELECT ${columns.map((c) => q(c.name)).join(", ")}
+  FROM ${src}
+  ${where}
+) AS S
+ON ${on}
+WHEN MATCHED THEN UPDATE SET
+    ${updates}
+WHEN NOT MATCHED THEN INSERT (${insertCols}) VALUES (${insertVals})`;
+
+  return dialect === "synapse" ? merge + ";" : merge + ";";
+}
+
+/** Append-only incremental insert (no keys available). */
+export function buildAppendSql(opts: {
+  dialect: Dialect;
+  source: { database: string; table: string };
+  target: { database: string; table: string };
+  columns: Col[];
+  watermarkColumn?: string | null;
+  watermarkValue?: string | null;
+}) {
+  const { dialect } = opts;
+  const q = (n: string) => quoteIdent(dialect, n);
+  const cols = opts.columns.map((c) => q(c.name)).join(", ");
+  const where =
+    opts.watermarkColumn && opts.watermarkValue
+      ? `WHERE ${q(opts.watermarkColumn)} > ${dialect === "bigquery" ? `TIMESTAMP('${opts.watermarkValue}')` : `CAST('${opts.watermarkValue}' AS TIMESTAMP)`}`
+      : "";
+  return `INSERT INTO ${qualified(dialect, opts.target.database, opts.target.table)} (${cols})
+SELECT ${cols} FROM ${qualified(dialect, opts.source.database, opts.source.table)}
+${where};`;
+}
+
+export type QualityCheckKind = "not_null" | "unique" | "accepted_range" | "row_count_min" | "freshness";
+
+/** Returns a single-row SQL probe returning a column named metric. */
+export function buildQualitySql(opts: {
+  dialect: Dialect;
+  object: { database: string; table: string };
+  kind: QualityCheckKind;
+  column?: string | null;
+  config?: Record<string, unknown>;
+}) {
+  const { dialect } = opts;
+  const t = qualified(dialect, opts.object.database, opts.object.table);
+  const q = (n: string) => quoteIdent(dialect, n);
+  const col = opts.column ? q(opts.column) : null;
+  switch (opts.kind) {
+    case "not_null":
+      return `SELECT COUNT(*) AS metric FROM ${t} WHERE ${col} IS NULL`;
+    case "unique":
+      return `SELECT COUNT(*) AS metric FROM (SELECT ${col} FROM ${t} GROUP BY ${col} HAVING COUNT(*) > 1) d`;
+    case "accepted_range": {
+      const min = Number(opts.config?.["min"] ?? Number.NEGATIVE_INFINITY);
+      const max = Number(opts.config?.["max"] ?? Number.POSITIVE_INFINITY);
+      const conds: string[] = [];
+      if (Number.isFinite(min)) conds.push(`${col} < ${min}`);
+      if (Number.isFinite(max)) conds.push(`${col} > ${max}`);
+      return `SELECT COUNT(*) AS metric FROM ${t} WHERE ${conds.join(" OR ") || "1=0"}`;
+    }
+    case "row_count_min":
+      return `SELECT COUNT(*) AS metric FROM ${t}`;
+    case "freshness": {
+      if (dialect === "bigquery")
+        return `SELECT TIMESTAMP_DIFF(CURRENT_TIMESTAMP, MAX(${col}), HOUR) AS metric FROM ${t}`;
+      if (dialect === "athena")
+        return `SELECT date_diff('hour', MAX(${col}), current_timestamp) AS metric FROM ${t}`;
+      return `SELECT DATEDIFF(hour, MAX(${col}), SYSUTCDATETIME()) AS metric FROM ${t}`;
+    }
+  }
+}
+
+export function evaluateQuality(kind: QualityCheckKind, metric: number, config?: Record<string, unknown>) {
+  switch (kind) {
+    case "not_null":
+    case "unique":
+    case "accepted_range":
+      return { passed: metric === 0, message: metric === 0 ? "No violations" : `${metric} violating rows` };
+    case "row_count_min": {
+      const min = Number(config?.["min"] ?? 1);
+      return { passed: metric >= min, message: `${metric} rows (minimum ${min})` };
+    }
+    case "freshness": {
+      const maxHours = Number(config?.["maxHours"] ?? 24);
+      return { passed: metric <= maxHours, message: `${metric}h since latest record (max ${maxHours}h)` };
+    }
+  }
+}

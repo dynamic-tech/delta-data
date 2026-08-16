@@ -30,15 +30,25 @@ type StepLog = {
   sql: string;
 };
 
+const TYPE_ALIASES: Record<string, Col["type"]> = {
+  string: "string", varchar: "string", text: "string", char: "string", utf8: "string",
+  integer: "integer", int: "integer", int32: "integer", int64: "integer", bigint: "integer",
+  smallint: "integer", long: "integer",
+  float: "float", float64: "float", double: "float", decimal: "float", numeric: "float",
+  real: "float", number: "float",
+  boolean: "boolean", bool: "boolean",
+  timestamp: "timestamp", datetime: "timestamp", timestamptz: "timestamp",
+  date: "date",
+};
+
 function toCols(raw: unknown): Col[] {
   const arr = Array.isArray(raw) ? (raw as Array<Record<string, unknown>>) : [];
   return arr.map((c) => ({
     name: String(c["name"] ?? "col"),
-    type: (["string", "integer", "float", "boolean", "timestamp", "date"].includes(String(c["type"]))
-      ? String(c["type"])
-      : "string") as Col["type"],
+    type: TYPE_ALIASES[String(c["type"] ?? "").toLowerCase()] ?? "string",
   }));
 }
+
 
 /** Generate a bronze -> silver -> gold pipeline definition from a catalog object. */
 export async function generatePipeline(params: {

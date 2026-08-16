@@ -1,0 +1,152 @@
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { runAwsLoad } from "./aws.server";
+import { runGcpLoad } from "./gcp.server";
+import { runAzureLoad } from "./azure.server";
+import { sanitizeName, type ColumnDef, type LoadResult, type LoadTarget, type Provider } from "./types";
+
+function inferColumns(profile: unknown, sampleRows: unknown): ColumnDef[] {
+  const stats = (profile as Array<Record<string, unknown>> | null) ?? null;
+  if (stats && stats.length > 0) {
+    return stats.map((s) => {
+      const t = String(s.inferredType ?? "string");
+      const type: ColumnDef["type"] = t === "numeric" || t === "float" ? "float" : t === "integer" ? "integer" : t === "boolean" ? "boolean" : t === "timestamp" ? "timestamp" : "string";
+      return { name: sanitizeName(String(s.name ?? "col")), type };
+    });
+  }
+  const rows = (sampleRows as Array<Record<string, unknown>> | null) ?? [];
+  const first = rows[0] ?? {};
+  return Object.keys(first).map((k) => ({ name: sanitizeName(k), type: "string" as const }));
+}
+
+export async function executeLoadRun(params: {
+  userId: string;
+  datasetId: string;
+  connectionId: string;
+  planId?: string | null;
+  threadId?: string | null;
+  target?: LoadTarget;
+}) {
+  const admin = supabaseAdmin;
+
+  const { data: dataset, error: dsErr } = await admin
+    .from("datasets")
+    .select("*")
+    .eq("id", params.datasetId)
+    .eq("user_id", params.userId)
+    .maybeSingle();
+  if (dsErr || !dataset) throw new Error("Dataset not found");
+
+  const { data: connection } = await admin
+    .from("cloud_connections")
+    .select("*")
+    .eq("id", params.connectionId)
+    .eq("user_id", params.userId)
+    .maybeSingle();
+  if (!connection) throw new Error("Cloud connection not found");
+
+  const { data: cred } = await admin
+    .from("cloud_credentials")
+    .select("payload")
+    .eq("connection_id", params.connectionId)
+    .maybeSingle();
+  if (!cred) throw new Error("No credentials stored for this connection. Add them on the Cloud connections page.");
+
+  const provider = connection.provider as Provider;
+
+  const { data: run, error: runErr } = await admin
+    .from("load_runs")
+    .insert({
+      user_id: params.userId,
+      dataset_id: params.datasetId,
+      connection_id: params.connectionId,
+      plan_id: params.planId ?? null,
+      thread_id: params.threadId ?? null,
+      provider,
+      status: "running",
+      target: (params.target ?? {}) as Record<string, unknown>,
+    })
+    .select("id")
+    .single();
+  if (runErr || !run) throw new Error(runErr?.message ?? "Could not start run");
+
+  const log = async (
+    step: string,
+    message: string,
+    opts?: { level?: "info" | "warn" | "error"; detail?: unknown },
+  ) => {
+    await admin.from("load_run_events").insert({
+      run_id: run.id,
+      user_id: params.userId,
+      step,
+      level: opts?.level ?? "info",
+      message,
+      detail: (opts?.detail ?? null) as Record<string, unknown> | null,
+    });
+  };
+
+  try {
+    await log("start", `Starting ${provider.toUpperCase()} load for "${dataset.name}"`);
+
+    if (!dataset.storage_path) {
+      throw new Error("This dataset has no uploaded file. Upload the file in chat before executing a load.");
+    }
+    await log("source", `Fetching source file from workspace storage`);
+    const { data: blob, error: dlErr } = await admin.storage.from("datasets").download(dataset.storage_path);
+    if (dlErr || !blob) throw new Error(`Could not read the uploaded file: ${dlErr?.message ?? "missing"}`);
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+
+    const { data: profile } = await admin
+      .from("dataset_profiles")
+      .select("column_stats")
+      .eq("dataset_id", params.datasetId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const columns = inferColumns(profile?.column_stats ?? null, dataset.sample_rows);
+    if (columns.length === 0) throw new Error("Could not determine a column schema for this dataset");
+    await log("schema", `Resolved ${columns.length} columns`, { detail: columns });
+
+    const fileName = dataset.storage_path.split("/").pop() || `${sanitizeName(dataset.name)}.csv`;
+    const target: LoadTarget = {
+      bucket: params.target?.bucket || `delta-${params.userId.slice(0, 8)}`,
+      prefix: params.target?.prefix || "bronze",
+      database: params.target?.database || "delta_bronze",
+      table: params.target?.table || sanitizeName(dataset.name),
+      region: params.target?.region || connection.region || undefined,
+    };
+
+    const input = {
+      credentials: cred.payload as Record<string, unknown>,
+      target,
+      file: { name: fileName, bytes, contentType: "text/csv" },
+      columns,
+      log,
+    };
+
+    let result: LoadResult;
+    if (provider === "aws") result = await runAwsLoad(input);
+    else if (provider === "gcp") result = await runGcpLoad(input);
+    else if (provider === "azure") result = await runAzureLoad(input);
+    else throw new Error(`Unsupported provider ${provider}`);
+
+    await admin
+      .from("load_runs")
+      .update({
+        status: "succeeded",
+        finished_at: new Date().toISOString(),
+        target: { ...target, ...result } as unknown as Record<string, unknown>,
+      })
+      .eq("id", run.id);
+
+    return { runId: run.id, status: "succeeded" as const, ...result };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    await log("error", message, { level: "error" });
+    await admin
+      .from("load_runs")
+      .update({ status: "failed", error: message, finished_at: new Date().toISOString() })
+      .eq("id", run.id);
+    return { runId: run.id, status: "failed" as const, error: message };
+  }
+}

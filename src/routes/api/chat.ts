@@ -8,7 +8,7 @@ import {
 } from "ai";
 import { z } from "zod";
 import { createLovableAiGatewayProvider } from "@/lib/ai-gateway.server";
-import { DATA_ENGINEER_SYSTEM_PROMPT, PLATFORM_DOCTRINE } from "@/lib/system-prompt";
+import { DATA_ENGINEER_SYSTEM_PROMPT, PLATFORM_DOCTRINE, ARTIFACT_FIDELITY } from "@/lib/system-prompt";
 import { compareAllClouds, estimateCost, type CloudProvider, type Pattern, type Tier } from "@/lib/cost-tables";
 
 type ChatRequestBody = {
@@ -104,7 +104,7 @@ export const Route = createFileRoute("/api/chat")({
 
         const result = streamText({
           model,
-          system: `${DATA_ENGINEER_SYSTEM_PROMPT}\n${PLATFORM_DOCTRINE}`,
+          system: `${DATA_ENGINEER_SYSTEM_PROMPT}\n${PLATFORM_DOCTRINE}\n${ARTIFACT_FIDELITY}`,
           messages: await convertToModelMessages(messages),
           stopWhen: stepCountIs(50),
           tools: {

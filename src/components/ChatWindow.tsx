@@ -33,10 +33,14 @@ export function ChatWindow({
     () =>
       new DefaultChatTransport({
         api: "/api/chat",
-        headers: (): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {}),
+        headers: async (): Promise<Record<string, string>> => {
+          const { data } = await supabase.auth.getSession();
+          const access = data.session?.access_token;
+          return access ? { Authorization: `Bearer ${access}` } : {};
+        },
         body: { threadId },
       }),
-    [token, threadId],
+    [threadId],
   );
 
   const { messages, sendMessage, status, error } = useChat({

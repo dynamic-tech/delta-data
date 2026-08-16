@@ -17,7 +17,7 @@ console.log("\n===== MERGE (bq) =====");
 console.log(buildMergeSql({ dialect: "bigquery", source: { database: "silver", table: "orders" }, target: { database: "gold", table: "orders_hist" }, columns: cols, mergeKeys: ["order_id"], watermarkColumn: "order_date", watermarkValue: "2026-01-01" }));
 console.log("\n===== QUALITY =====");
 for (const k of ["not_null", "unique", "accepted_range", "row_count_min", "freshness"] as const) {
-  console.log(k, "->", buildQualitySql({ dialect: "bigquery", target: { database: "gold", table: "orders_agg" }, kind: k, columnName: "amount", config: { min: 0, max: 1e6, maxAgeHours: 24 } }).replace(/\s+/g, " ").slice(0, 160));
+  console.log(k, "->", buildQualitySql({ dialect: "bigquery", object: { database: "gold", table: "orders_agg" }, kind: k, column: "amount", config: { min: 0, max: 1e6, maxAgeHours: 24 } }).replace(/\s+/g, " ").slice(0, 160));
 }
 console.log("eval not_null 0 ->", evaluateQuality("not_null", 0));
 console.log("eval not_null 5 ->", evaluateQuality("not_null", 5));

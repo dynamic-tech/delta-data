@@ -62,7 +62,7 @@ async function sharedKeyAuth(
   return `SharedKey ${account}:${bytesToB64(sig)}`;
 }
 
-async function blobFetch(
+export async function azureBlobFetch(
   account: string,
   accountKey: string,
   method: string,
@@ -113,14 +113,14 @@ export async function runAzureLoad(input: LoadInput): Promise<LoadResult> {
   const base = `https://${account}.blob.core.windows.net`;
 
   await input.log("blob:container", `Ensuring container ${container}`);
-  const created = await blobFetch(account, accountKey, "PUT", `${base}/${container}?restype=container`);
+  const created = await azureBlobFetch(account, accountKey, "PUT", `${base}/${container}?restype=container`);
   if (!created.ok && created.status !== 409) {
     throw new Error(`Azure container create failed (${created.status}): ${await created.text()}`);
   }
 
   const blobPath = `${prefix}/${table}/${input.file.name}`;
   await input.log("blob:upload", `Uploading ${input.file.bytes.byteLength} bytes to ${container}/${blobPath}`);
-  const put = await blobFetch(account, accountKey, "PUT", `${base}/${container}/${blobPath}`, input.file.bytes, {
+  const put = await azureBlobFetch(account, accountKey, "PUT", `${base}/${container}/${blobPath}`, input.file.bytes, {
     "x-ms-blob-type": "BlockBlob",
     "content-type": input.file.contentType,
   });

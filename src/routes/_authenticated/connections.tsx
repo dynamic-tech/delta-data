@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { listConnections, createConnection, deleteConnection } from "@/lib/plans.functions";
-import { saveCredentials, connectionCredentialStatus } from "@/lib/loads.functions";
+import { saveCredentials, connectionCredentialStatus, validateConnection } from "@/lib/loads.functions";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -125,7 +125,10 @@ function ConnectionsPage() {
                     <Trash2 className="size-4" />
                   </Button>
                 </div>
-                <CredentialForm connectionId={c.id} provider={c.provider as "aws" | "gcp" | "azure"} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <CredentialForm connectionId={c.id} provider={c.provider as "aws" | "gcp" | "azure"} />
+                  <VerifyButton connectionId={c.id} disabled={!(credIds ?? []).includes(c.id)} />
+                </div>
               </Card>
             ))}
             {(conns ?? []).length === 0 && (
@@ -220,6 +223,44 @@ function CredentialForm({ connectionId, provider }: { connectionId: string; prov
           Cancel
         </Button>
       </div>
+    </div>
+  );
+}
+
+function VerifyButton({ connectionId, disabled }: { connectionId: string; disabled: boolean }) {
+  const validateFn = useServerFn(validateConnection);
+  const [busy, setBusy] = useState(false);
+  const [steps, setSteps] = useState<{ step: string; ok: boolean; message: string }[] | null>(null);
+
+  async function onVerify() {
+    setBusy(true);
+    setSteps(null);
+    try {
+      const res = await validateFn({ data: { connectionId, target: {} } });
+      setSteps(res.steps);
+      if (res.ok) toast.success("Credentials verified with a temporary object");
+      else toast.error("Verification failed — see the step log");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Verification failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="w-full">
+      <Button size="sm" variant="secondary" onClick={onVerify} disabled={busy || disabled}>
+        {busy ? "Verifying…" : "Verify credentials"}
+      </Button>
+      {steps && (
+        <ul className="mt-2 space-y-1 text-xs font-mono">
+          {steps.map((s, i) => (
+            <li key={i} className={s.ok ? "text-muted-foreground" : "text-destructive"}>
+              {s.ok ? "PASS" : "FAIL"} · {s.step} · {s.message}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

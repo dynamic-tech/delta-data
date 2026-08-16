@@ -77,6 +77,115 @@ export type Database = {
           },
         ]
       }
+      audit_log: {
+        Row: {
+          action: string
+          created_at: string
+          detail: Json
+          entity: string
+          entity_id: string | null
+          id: string
+          user_id: string
+        }
+        Insert: {
+          action: string
+          created_at?: string
+          detail?: Json
+          entity: string
+          entity_id?: string | null
+          id?: string
+          user_id: string
+        }
+        Update: {
+          action?: string
+          created_at?: string
+          detail?: Json
+          entity?: string
+          entity_id?: string | null
+          id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      catalog_objects: {
+        Row: {
+          columns: Json
+          connection_id: string | null
+          created_at: string
+          database_name: string
+          dataset_id: string | null
+          id: string
+          last_loaded_at: string | null
+          layer: string
+          location: string | null
+          object_type: string
+          provider: string
+          row_count: number | null
+          run_id: string | null
+          size_bytes: number | null
+          table_name: string
+          user_id: string
+        }
+        Insert: {
+          columns?: Json
+          connection_id?: string | null
+          created_at?: string
+          database_name: string
+          dataset_id?: string | null
+          id?: string
+          last_loaded_at?: string | null
+          layer?: string
+          location?: string | null
+          object_type?: string
+          provider: string
+          row_count?: number | null
+          run_id?: string | null
+          size_bytes?: number | null
+          table_name: string
+          user_id: string
+        }
+        Update: {
+          columns?: Json
+          connection_id?: string | null
+          created_at?: string
+          database_name?: string
+          dataset_id?: string | null
+          id?: string
+          last_loaded_at?: string | null
+          layer?: string
+          location?: string | null
+          object_type?: string
+          provider?: string
+          row_count?: number | null
+          run_id?: string | null
+          size_bytes?: number | null
+          table_name?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "catalog_objects_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "cloud_connections"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "catalog_objects_dataset_id_fkey"
+            columns: ["dataset_id"]
+            isOneToOne: false
+            referencedRelation: "datasets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "catalog_objects_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: false
+            referencedRelation: "load_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       cloud_connections: {
         Row: {
           created_at: string
@@ -138,6 +247,70 @@ export type Database = {
             columns: ["connection_id"]
             isOneToOne: true
             referencedRelation: "cloud_connections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cost_records: {
+        Row: {
+          amount_usd: number
+          category: string
+          id: string
+          load_run_id: string | null
+          note: string | null
+          object_id: string | null
+          occurred_at: string
+          pipeline_run_id: string | null
+          provider: string
+          units: Json
+          user_id: string
+        }
+        Insert: {
+          amount_usd?: number
+          category: string
+          id?: string
+          load_run_id?: string | null
+          note?: string | null
+          object_id?: string | null
+          occurred_at?: string
+          pipeline_run_id?: string | null
+          provider: string
+          units?: Json
+          user_id: string
+        }
+        Update: {
+          amount_usd?: number
+          category?: string
+          id?: string
+          load_run_id?: string | null
+          note?: string | null
+          object_id?: string | null
+          occurred_at?: string
+          pipeline_run_id?: string | null
+          provider?: string
+          units?: Json
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cost_records_load_run_id_fkey"
+            columns: ["load_run_id"]
+            isOneToOne: false
+            referencedRelation: "load_runs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cost_records_object_id_fkey"
+            columns: ["object_id"]
+            isOneToOne: false
+            referencedRelation: "catalog_objects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cost_records_pipeline_run_id_fkey"
+            columns: ["pipeline_run_id"]
+            isOneToOne: false
+            referencedRelation: "pipeline_runs"
             referencedColumns: ["id"]
           },
         ]
@@ -267,6 +440,54 @@ export type Database = {
             columns: ["plan_id"]
             isOneToOne: false
             referencedRelation: "architecture_plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      lineage_edges: {
+        Row: {
+          created_at: string
+          id: string
+          pipeline_id: string | null
+          source_label: string | null
+          source_object_id: string | null
+          target_object_id: string
+          transform: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          pipeline_id?: string | null
+          source_label?: string | null
+          source_object_id?: string | null
+          target_object_id: string
+          transform?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          pipeline_id?: string | null
+          source_label?: string | null
+          source_object_id?: string | null
+          target_object_id?: string
+          transform?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lineage_edges_source_object_id_fkey"
+            columns: ["source_object_id"]
+            isOneToOne: false
+            referencedRelation: "catalog_objects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lineage_edges_target_object_id_fkey"
+            columns: ["target_object_id"]
+            isOneToOne: false
+            referencedRelation: "catalog_objects"
             referencedColumns: ["id"]
           },
         ]
@@ -424,6 +645,154 @@ export type Database = {
           },
         ]
       }
+      pipeline_runs: {
+        Row: {
+          error: string | null
+          finished_at: string | null
+          id: string
+          pipeline_id: string
+          started_at: string
+          stats: Json
+          status: string
+          steps: Json
+          trigger: string
+          user_id: string
+        }
+        Insert: {
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          pipeline_id: string
+          started_at?: string
+          stats?: Json
+          status?: string
+          steps?: Json
+          trigger?: string
+          user_id: string
+        }
+        Update: {
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          pipeline_id?: string
+          started_at?: string
+          stats?: Json
+          status?: string
+          steps?: Json
+          trigger?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pipeline_runs_pipeline_id_fkey"
+            columns: ["pipeline_id"]
+            isOneToOne: false
+            referencedRelation: "pipelines"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pipelines: {
+        Row: {
+          config: Json
+          connection_id: string | null
+          created_at: string
+          dataset_id: string | null
+          description: string | null
+          enabled: boolean
+          id: string
+          incremental_mode: string
+          last_run_at: string | null
+          merge_keys: string[]
+          name: string
+          next_run_at: string | null
+          plan_id: string | null
+          provider: string
+          schedule_cron: string | null
+          steps: Json
+          thread_id: string | null
+          updated_at: string
+          user_id: string
+          watermark_column: string | null
+          watermark_value: string | null
+        }
+        Insert: {
+          config?: Json
+          connection_id?: string | null
+          created_at?: string
+          dataset_id?: string | null
+          description?: string | null
+          enabled?: boolean
+          id?: string
+          incremental_mode?: string
+          last_run_at?: string | null
+          merge_keys?: string[]
+          name: string
+          next_run_at?: string | null
+          plan_id?: string | null
+          provider: string
+          schedule_cron?: string | null
+          steps?: Json
+          thread_id?: string | null
+          updated_at?: string
+          user_id: string
+          watermark_column?: string | null
+          watermark_value?: string | null
+        }
+        Update: {
+          config?: Json
+          connection_id?: string | null
+          created_at?: string
+          dataset_id?: string | null
+          description?: string | null
+          enabled?: boolean
+          id?: string
+          incremental_mode?: string
+          last_run_at?: string | null
+          merge_keys?: string[]
+          name?: string
+          next_run_at?: string | null
+          plan_id?: string | null
+          provider?: string
+          schedule_cron?: string | null
+          steps?: Json
+          thread_id?: string | null
+          updated_at?: string
+          user_id?: string
+          watermark_column?: string | null
+          watermark_value?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pipelines_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "cloud_connections"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pipelines_dataset_id_fkey"
+            columns: ["dataset_id"]
+            isOneToOne: false
+            referencedRelation: "datasets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pipelines_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "architecture_plans"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pipelines_thread_id_fkey"
+            columns: ["thread_id"]
+            isOneToOne: false
+            referencedRelation: "threads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           created_at: string
@@ -441,6 +810,111 @@ export type Database = {
           id?: string
         }
         Relationships: []
+      }
+      quality_checks: {
+        Row: {
+          column_name: string | null
+          config: Json
+          created_at: string
+          enabled: boolean
+          id: string
+          kind: string
+          name: string
+          object_id: string | null
+          pipeline_id: string | null
+          severity: string
+          user_id: string
+        }
+        Insert: {
+          column_name?: string | null
+          config?: Json
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          kind: string
+          name: string
+          object_id?: string | null
+          pipeline_id?: string | null
+          severity?: string
+          user_id: string
+        }
+        Update: {
+          column_name?: string | null
+          config?: Json
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          kind?: string
+          name?: string
+          object_id?: string | null
+          pipeline_id?: string | null
+          severity?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "quality_checks_object_id_fkey"
+            columns: ["object_id"]
+            isOneToOne: false
+            referencedRelation: "catalog_objects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "quality_checks_pipeline_id_fkey"
+            columns: ["pipeline_id"]
+            isOneToOne: false
+            referencedRelation: "pipelines"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      quality_results: {
+        Row: {
+          check_id: string
+          created_at: string
+          id: string
+          message: string | null
+          observed: Json
+          passed: boolean
+          pipeline_run_id: string | null
+          user_id: string
+        }
+        Insert: {
+          check_id: string
+          created_at?: string
+          id?: string
+          message?: string | null
+          observed?: Json
+          passed: boolean
+          pipeline_run_id?: string | null
+          user_id: string
+        }
+        Update: {
+          check_id?: string
+          created_at?: string
+          id?: string
+          message?: string | null
+          observed?: Json
+          passed?: boolean
+          pipeline_run_id?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "quality_results_check_id_fkey"
+            columns: ["check_id"]
+            isOneToOne: false
+            referencedRelation: "quality_checks"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "quality_results_pipeline_run_id_fkey"
+            columns: ["pipeline_run_id"]
+            isOneToOne: false
+            referencedRelation: "pipeline_runs"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       threads: {
         Row: {
@@ -466,15 +940,42 @@ export type Database = {
         }
         Relationships: []
       }
+      user_roles: {
+        Row: {
+          created_at: string
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      has_role: {
+        Args: {
+          _role: Database["public"]["Enums"]["app_role"]
+          _user_id: string
+        }
+        Returns: boolean
+      }
     }
     Enums: {
-      [_ in never]: never
+      app_role: "admin" | "analyst" | "viewer"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -601,6 +1102,8 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      app_role: ["admin", "analyst", "viewer"],
+    },
   },
 } as const

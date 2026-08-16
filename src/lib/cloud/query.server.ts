@@ -1,0 +1,142 @@
+import { signedFetch, type AwsCreds } from "./sigv4.server";
+import { gcpAccessToken } from "./gcp.server";
+import type { Provider } from "./types";
+
+export type QueryResult = {
+  executed: boolean;
+  rows: Array<Record<string, string | null>>;
+  bytesScanned: number;
+  engine: string;
+  note?: string;
+};
+
+export type QueryContext = {
+  provider: Provider;
+  credentials: Record<string, unknown>;
+  region?: string | null;
+  /** S3 bucket used for Athena query results (AWS only) */
+  workBucket?: string | null;
+};
+
+function sleep(ms: number) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function runBigQuery(ctx: QueryContext, sql: string): Promise<QueryResult> {
+  const c = ctx.credentials;
+  const sa = (typeof c["serviceAccountJson"] === "string"
+    ? JSON.parse(c["serviceAccountJson"] as string)
+    : c["serviceAccountJson"]) as { client_email: string; private_key: string; project_id?: string } | undefined;
+  if (!sa?.client_email || !sa?.private_key) throw new Error("GCP connection is missing a service account JSON key");
+  const projectId = (c["projectId"] as string) || sa.project_id;
+  if (!projectId) throw new Error("GCP connection is missing a project id");
+
+  const token = await gcpAccessToken(sa, "https://www.googleapis.com/auth/cloud-platform");
+  const res = await fetch(`https://bigquery.googleapis.com/bigquery/v2/projects/${projectId}/queries`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      query: sql,
+      useLegacySql: false,
+      timeoutMs: 120000,
+      location: (ctx.region || "US").toUpperCase(),
+    }),
+  });
+  const json = (await res.json()) as {
+    error?: { message?: string };
+    errors?: Array<{ message?: string }>;
+    schema?: { fields?: Array<{ name: string }> };
+    rows?: Array<{ f: Array<{ v: string | null }> }>;
+    totalBytesProcessed?: string;
+  };
+  if (!res.ok || json.error) {
+    throw new Error(`BigQuery error: ${json.error?.message ?? JSON.stringify(json).slice(0, 400)}`);
+  }
+  const fields = json.schema?.fields ?? [];
+  const rows = (json.rows ?? []).map((r) =>
+    Object.fromEntries(r.f.map((cell, i) => [fields[i]?.name ?? `c${i}`, cell.v])),
+  );
+  return { executed: true, rows, bytesScanned: Number(json.totalBytesProcessed ?? 0), engine: "bigquery" };
+}
+
+async function athenaCall(creds: AwsCreds, target: string, payload: unknown) {
+  const res = await signedFetch(creds, "athena", {
+    url: `https://athena.${creds.region}.amazonaws.com/`,
+    method: "POST",
+    headers: { "content-type": "application/x-amz-json-1.1", "x-amz-target": `AmazonAthena.${target}` },
+    body: JSON.stringify(payload),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Athena ${target} failed (${res.status}): ${text.slice(0, 400)}`);
+  return text ? JSON.parse(text) : {};
+}
+
+async function runAthena(ctx: QueryContext, sql: string, database?: string): Promise<QueryResult> {
+  const c = ctx.credentials as Record<string, string>;
+  if (!c["accessKeyId"] || !c["secretAccessKey"]) throw new Error("AWS connection is missing access keys");
+  const region = ctx.region || c["region"] || "us-east-1";
+  const creds: AwsCreds = {
+    accessKeyId: c["accessKeyId"],
+    secretAccessKey: c["secretAccessKey"],
+    sessionToken: c["sessionToken"],
+    region,
+  };
+  const bucket = ctx.workBucket || c["bucket"];
+  if (!bucket) throw new Error("An S3 bucket is required for Athena query results");
+
+  const start = (await athenaCall(creds, "StartQueryExecution", {
+    QueryString: sql,
+    ResultConfiguration: { OutputLocation: `s3://${bucket}/athena-results/` },
+    ...(database ? { QueryExecutionContext: { Database: database } } : {}),
+  })) as { QueryExecutionId: string };
+
+  let state = "QUEUED";
+  let bytes = 0;
+  let reason = "";
+  for (let i = 0; i < 60 && (state === "QUEUED" || state === "RUNNING"); i++) {
+    await sleep(2000);
+    const info = (await athenaCall(creds, "GetQueryExecution", {
+      QueryExecutionId: start.QueryExecutionId,
+    })) as { QueryExecution: { Status: { State: string; StateChangeReason?: string }; Statistics?: { DataScannedInBytes?: number } } };
+    state = info.QueryExecution.Status.State;
+    reason = info.QueryExecution.Status.StateChangeReason ?? "";
+    bytes = info.QueryExecution.Statistics?.DataScannedInBytes ?? bytes;
+  }
+  if (state !== "SUCCEEDED") throw new Error(`Athena query ${state}: ${reason || "no reason given"}`);
+
+  const results = (await athenaCall(creds, "GetQueryResults", {
+    QueryExecutionId: start.QueryExecutionId,
+    MaxResults: 100,
+  })) as {
+    ResultSet: {
+      Rows: Array<{ Data: Array<{ VarCharValue?: string }> }>;
+      ResultSetMetadata: { ColumnInfo: Array<{ Name: string }> };
+    };
+  };
+  const cols = results.ResultSet.ResultSetMetadata.ColumnInfo.map((c2) => c2.Name);
+  const rows = results.ResultSet.Rows.slice(1).map((r) =>
+    Object.fromEntries(cols.map((name, i) => [name, r.Data[i]?.VarCharValue ?? null])),
+  );
+  return { executed: true, rows, bytesScanned: bytes, engine: "athena" };
+}
+
+/**
+ * Executes SQL against the connected warehouse.
+ * Azure Synapse serverless has no REST query endpoint reachable from the edge runtime,
+ * so Azure returns the SQL as a script to run, rather than pretending to execute it.
+ */
+export async function executeWarehouseSql(
+  ctx: QueryContext,
+  sql: string,
+  opts?: { database?: string },
+): Promise<QueryResult> {
+  if (ctx.provider === "gcp") return runBigQuery(ctx, sql);
+  if (ctx.provider === "aws") return runAthena(ctx, sql, opts?.database);
+  return {
+    executed: false,
+    rows: [],
+    bytesScanned: 0,
+    engine: "synapse",
+    note: "Azure Synapse SQL must be run in your Synapse workspace — the statement was generated and stored, not executed.",
+  };
+}

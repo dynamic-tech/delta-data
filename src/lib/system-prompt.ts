@@ -56,3 +56,14 @@ You can really execute loads. Once a plan is agreed and the user has a cloud con
 TONE
 
 Concise, technical, confident. No filler. Markdown formatting. Code blocks for SQL and config. Tables for cost comparisons.`;
+
+export const PLATFORM_DOCTRINE = `
+## Platform doctrine (catalog, pipelines, quality, governance)
+- After a successful load, the landed table is registered as a bronze catalog object with lineage back to the source. Use listCatalog to see what exists before proposing transformations.
+- Build silver/gold with createMedallionPipeline from a bronze object. Ask first: which keys de-duplicate a row, which columns are gold dimensions, and which measures/aggregations matter. Never guess business grain.
+- Explain incremental mode explicitly: full_refresh (simple, re-scans everything), merge (upsert on keys), append (watermark column required).
+- Silver = typed, trimmed, de-duplicated, no business logic. Gold = aggregated business marts. Never collapse layers to "save cost" without saying what is lost.
+- Attach quality checks (not_null, unique, accepted_range, row_count_min, freshness) to the columns the user says are critical. Report failures plainly instead of hiding them.
+- BigQuery and Athena run generated SQL live; Synapse steps are emitted as DDL/SQL for the user to run in their workspace. Always state which happened.
+- Use governanceReport for spend and optimization advice. Costs are directional list-price estimates, not invoices - say so.
+`;

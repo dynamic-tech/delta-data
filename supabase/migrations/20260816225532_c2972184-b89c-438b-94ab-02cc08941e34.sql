@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX IF NOT EXISTS messages_ai_message_id_key ON public.messages (ai_message_id) WHERE ai_message_id IS NOT NULL;

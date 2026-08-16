@@ -4,6 +4,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { listConnections, createConnection, deleteConnection } from "@/lib/plans.functions";
+import { saveCredentials, connectionCredentialStatus } from "@/lib/loads.functions";
+import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +30,8 @@ function ConnectionsPage() {
   const deleteFn = useServerFn(deleteConnection);
   const qc = useQueryClient();
   const { data: conns } = useQuery({ queryKey: ["connections"], queryFn: () => listFn() });
+  const credStatusFn = useServerFn(connectionCredentialStatus);
+  const { data: credIds } = useQuery({ queryKey: ["credential-status"], queryFn: () => credStatusFn() });
   const [provider, setProvider] = useState<"aws" | "gcp" | "azure">("aws");
   const [label, setLabel] = useState("");
   const [region, setRegion] = useState("");
@@ -63,8 +67,9 @@ function ConnectionsPage() {
           <div>
             <h1 className="text-2xl font-semibold">Cloud connections</h1>
             <p className="text-sm text-muted-foreground mt-1">
-              Register the AWS, GCP, and Azure accounts you want Delta to target. Actual credentials should be added as
-              backend secrets before executing a load — Delta only stores metadata here.
+              Register the AWS, GCP, and Azure accounts you want Delta to target, then add credentials so Delta can
+              actually provision storage and load your data. Credentials are stored server-side only and are never
+              returned to the browser.
             </p>
           </div>
 
@@ -106,18 +111,21 @@ function ConnectionsPage() {
 
           <div className="space-y-2">
             {(conns ?? []).map((c) => (
-              <Card key={c.id} className="p-4 flex items-center justify-between">
-                <div>
-                  <div className="font-medium">{c.label}</div>
-                  <div className="text-xs text-muted-foreground font-mono">
-                    {c.provider.toUpperCase()}
-                    {c.region ? ` · ${c.region}` : ""}
-                    {c.credential_hint ? ` · ${c.credential_hint}` : ""}
+              <Card key={c.id} className="p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="font-medium">{c.label}</div>
+                    <div className="text-xs text-muted-foreground font-mono">
+                      {c.provider.toUpperCase()}
+                      {c.region ? ` · ${c.region}` : ""}
+                      {(credIds ?? []).includes(c.id) ? " · credentials stored" : " · no credentials"}
+                    </div>
                   </div>
+                  <Button size="sm" variant="ghost" onClick={() => onDelete(c.id)}>
+                    <Trash2 className="size-4" />
+                  </Button>
                 </div>
-                <Button size="sm" variant="ghost" onClick={() => onDelete(c.id)}>
-                  <Trash2 className="size-4" />
-                </Button>
+                <CredentialForm connectionId={c.id} provider={c.provider as "aws" | "gcp" | "azure"} />
               </Card>
             ))}
             {(conns ?? []).length === 0 && (
@@ -127,5 +135,91 @@ function ConnectionsPage() {
         </div>
       </div>
     </AppShell>
+  );
+}
+
+
+const FIELDS: Record<"aws" | "gcp" | "azure", { key: string; label: string; textarea?: boolean; placeholder?: string }[]> = {
+  aws: [
+    { key: "accessKeyId", label: "Access key ID" },
+    { key: "secretAccessKey", label: "Secret access key" },
+    { key: "region", label: "Default region", placeholder: "us-east-1" },
+    { key: "bucket", label: "Default S3 bucket (optional)" },
+  ],
+  gcp: [
+    { key: "projectId", label: "Project ID" },
+    { key: "region", label: "Location", placeholder: "US" },
+    { key: "bucket", label: "Default GCS bucket (optional)" },
+    { key: "serviceAccountJson", label: "Service account JSON key", textarea: true },
+  ],
+  azure: [
+    { key: "storageAccount", label: "Storage account name" },
+    { key: "storageAccountKey", label: "Storage account key" },
+    { key: "container", label: "Default container (optional)" },
+  ],
+};
+
+function CredentialForm({ connectionId, provider }: { connectionId: string; provider: "aws" | "gcp" | "azure" }) {
+  const saveFn = useServerFn(saveCredentials);
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+
+  async function onSave() {
+    setBusy(true);
+    try {
+      const payload = Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim() !== ""));
+      await saveFn({ data: { connectionId, payload } });
+      await qc.invalidateQueries({ queryKey: ["credential-status"] });
+      setValues({});
+      setOpen(false);
+      toast.success("Credentials stored");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to store credentials");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+        Add / replace credentials
+      </Button>
+    );
+  }
+
+  return (
+    <div className="grid gap-3 border-t border-border/60 pt-3">
+      {FIELDS[provider].map((f) => (
+        <div key={f.key}>
+          <Label>{f.label}</Label>
+          {f.textarea ? (
+            <Textarea
+              rows={5}
+              className="font-mono text-xs"
+              value={values[f.key] ?? ""}
+              onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+            />
+          ) : (
+            <Input
+              type={f.key.toLowerCase().includes("key") && !f.key.includes("Id") ? "password" : "text"}
+              placeholder={f.placeholder}
+              value={values[f.key] ?? ""}
+              onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+            />
+          )}
+        </div>
+      ))}
+      <div className="flex gap-2">
+        <Button size="sm" onClick={onSave} disabled={busy}>
+          Save credentials
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </div>
+    </div>
   );
 }

@@ -50,6 +50,17 @@ function toCols(raw: unknown): Col[] {
 }
 
 
+/** Fall back to the user's single connection for this provider when the bronze object has none. */
+async function resolveConnectionId(userId: string, provider: string): Promise<string | null> {
+  const { data } = await supabaseAdmin
+    .from("cloud_connections")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("provider", provider)
+    .order("created_at", { ascending: true });
+  return data && data.length === 1 ? data[0]!.id : null;
+}
+
 /** Generate a bronze -> silver -> gold pipeline definition from a catalog object. */
 export async function generatePipeline(params: {
   userId: string;

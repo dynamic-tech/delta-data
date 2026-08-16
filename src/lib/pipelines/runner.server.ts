@@ -17,6 +17,19 @@ import {
 
 type Dict = Record<string, unknown>;
 
+type StepLog = {
+  id: string;
+  name: string;
+  layer: string;
+  target: { database: string; table: string };
+  executed: boolean;
+  engine: string;
+  bytesScanned: number;
+  ms: number;
+  note: string | null;
+  sql: string;
+};
+
 function toCols(raw: unknown): Col[] {
   const arr = Array.isArray(raw) ? (raw as Array<Record<string, unknown>>) : [];
   return arr.map((c) => ({
@@ -167,7 +180,7 @@ export async function runPipeline(params: {
     .single();
   if (runErr || !run) throw new Error(runErr?.message ?? "Could not start pipeline run");
 
-  const stepLog: Array<Record<string, unknown>> = [];
+  const stepLog: StepLog[] = [];
   let totalScanned = 0;
 
   try {

@@ -4,6 +4,11 @@ import { runGcpLoad } from "./gcp.server";
 import { runAzureLoad } from "./azure.server";
 import { sanitizeName, type ColumnDef, type LoadResult, type LoadTarget, type Provider } from "./types";
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function toJson(value: unknown): any {
+  return JSON.parse(JSON.stringify(value ?? null));
+}
+
 function inferColumns(profile: unknown, sampleRows: unknown): ColumnDef[] {
   const stats = (profile as Array<Record<string, unknown>> | null) ?? null;
   if (stats && stats.length > 0) {
@@ -63,7 +68,7 @@ export async function executeLoadRun(params: {
       thread_id: params.threadId ?? null,
       provider,
       status: "running",
-      target: (params.target ?? {}) as Record<string, unknown>,
+      target: toJson(params.target ?? {}),
     })
     .select("id")
     .single();
@@ -80,7 +85,7 @@ export async function executeLoadRun(params: {
       step,
       level: opts?.level ?? "info",
       message,
-      detail: (opts?.detail ?? null) as Record<string, unknown> | null,
+      detail: toJson(opts?.detail ?? null),
     });
   };
 
@@ -135,7 +140,7 @@ export async function executeLoadRun(params: {
       .update({
         status: "succeeded",
         finished_at: new Date().toISOString(),
-        target: { ...target, ...result } as unknown as Record<string, unknown>,
+        target: toJson({ ...target, ...result }),
       })
       .eq("id", run.id);
 

@@ -104,3 +104,52 @@ export const getRun = createServerFn({ method: "GET" })
       .order("created_at", { ascending: true });
     return { run, events: events ?? [] };
   });
+
+/**
+ * Live-load validation: verifies stored credentials by performing a minimal
+ * signed round-trip (auth → ensure bucket/container → write a tiny temporary
+ * object → read it back → delete it) before any real load runs.
+ */
+export const validateConnection = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ connectionId: z.string().uuid(), target: targetSchema }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { data: conn } = await context.supabase
+      .from("cloud_connections")
+      .select("id, provider, region")
+      .eq("id", data.connectionId)
+      .maybeSingle();
+    if (!conn) throw new Error("Connection not found");
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: cred } = await supabaseAdmin
+      .from("cloud_credentials")
+      .select("payload")
+      .eq("connection_id", data.connectionId)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    if (!cred) throw new Error("No credentials stored for this connection.");
+
+    const { preflightConnection } = await import("@/lib/cloud/preflight.server");
+    try {
+      const result = await preflightConnection({
+        provider: conn.provider as "aws" | "gcp" | "azure",
+        credentials: cred.payload as Record<string, unknown>,
+        target: { ...(data.target ?? {}), region: data.target?.region || conn.region || undefined },
+      });
+      await context.supabase.from("cloud_connections").update({ status: "verified" }).eq("id", conn.id);
+      return result;
+    } catch (err) {
+      const e = err as Error & { steps?: Array<{ step: string; ok: boolean; message: string }> };
+      await context.supabase.from("cloud_connections").update({ status: "invalid" }).eq("id", conn.id);
+      return {
+        provider: conn.provider as "aws" | "gcp" | "azure",
+        ok: false,
+        steps: e.steps ?? [{ step: "failed", ok: false, message: e.message }],
+        probeObject: null,
+        cleanedUp: false,
+      };
+    }
+  });

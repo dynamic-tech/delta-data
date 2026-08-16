@@ -30,14 +30,35 @@ type StepLog = {
   sql: string;
 };
 
+const TYPE_ALIASES: Record<string, Col["type"]> = {
+  string: "string", varchar: "string", text: "string", char: "string", utf8: "string",
+  integer: "integer", int: "integer", int32: "integer", int64: "integer", bigint: "integer",
+  smallint: "integer", long: "integer",
+  float: "float", float64: "float", double: "float", decimal: "float", numeric: "float",
+  real: "float", number: "float",
+  boolean: "boolean", bool: "boolean",
+  timestamp: "timestamp", datetime: "timestamp", timestamptz: "timestamp",
+  date: "date",
+};
+
 function toCols(raw: unknown): Col[] {
   const arr = Array.isArray(raw) ? (raw as Array<Record<string, unknown>>) : [];
   return arr.map((c) => ({
     name: String(c["name"] ?? "col"),
-    type: (["string", "integer", "float", "boolean", "timestamp", "date"].includes(String(c["type"]))
-      ? String(c["type"])
-      : "string") as Col["type"],
+    type: TYPE_ALIASES[String(c["type"] ?? "").toLowerCase()] ?? "string",
   }));
+}
+
+
+/** Fall back to the user's single connection for this provider when the bronze object has none. */
+async function resolveConnectionId(userId: string, provider: string): Promise<string | null> {
+  const { data } = await supabaseAdmin
+    .from("cloud_connections")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("provider", provider)
+    .order("created_at", { ascending: true });
+  return data && data.length === 1 ? data[0]!.id : null;
 }
 
 /** Generate a bronze -> silver -> gold pipeline definition from a catalog object. */
@@ -117,7 +138,7 @@ export async function generatePipeline(params: {
       user_id: params.userId,
       name: params.name || `${bronze.table_name} medallion`,
       provider,
-      connection_id: bronze.connection_id,
+      connection_id: bronze.connection_id ?? (await resolveConnectionId(params.userId, provider)),
       dataset_id: bronze.dataset_id,
       plan_id: params.planId ?? null,
       thread_id: params.threadId ?? null,

@@ -286,100 +286,10 @@ function ToolCard({ part }: { part: ToolPart }) {
   );
 }
 
-async function profileFile(file: File): Promise<{
-  sampleRows: Record<string, unknown>[];
-  rowCount: number;
-  columnCount: number;
-  columnStats: Array<Record<string, unknown>>;
-  qualityIssues: Array<Record<string, unknown>>;
-}> {
-  const ext = file.name.split(".").pop()?.toLowerCase();
+async function profileFile(file: File) {
   const MAX = 5 * 1024 * 1024;
   const slice = file.size > MAX ? file.slice(0, MAX) : file;
   const text = await slice.text();
-
-  if (ext === "json") {
-    try {
-      const parsed = JSON.parse(text);
-      const arr = Array.isArray(parsed) ? parsed : [parsed];
-      const sample = arr.slice(0, 20) as Record<string, unknown>[];
-      const cols = Array.from(new Set(sample.flatMap((r) => Object.keys(r ?? {}))));
-      return {
-        sampleRows: sample,
-        rowCount: arr.length,
-        columnCount: cols.length,
-        columnStats: cols.map((c) => ({ name: c, inferredType: "unknown" })),
-        qualityIssues: [],
-      };
-    } catch {
-      return { sampleRows: [], rowCount: 0, columnCount: 0, columnStats: [], qualityIssues: [{ kind: "parse_error" }] };
-    }
-  }
-
-  // CSV/TSV
-  const delim = ext === "tsv" ? "\t" : ",";
-  const lines = text.split(/\r?\n/).filter((l) => l.length > 0);
-  if (lines.length === 0) return { sampleRows: [], rowCount: 0, columnCount: 0, columnStats: [], qualityIssues: [] };
-  const header = splitCsv(lines[0], delim);
-  const rows: Record<string, string>[] = [];
-  for (let i = 1; i < Math.min(lines.length, 5000); i++) {
-    const cells = splitCsv(lines[i], delim);
-    const row: Record<string, string> = {};
-    header.forEach((h, j) => (row[h] = cells[j] ?? ""));
-    rows.push(row);
-  }
-  const columnStats = header.map((col) => {
-    const values = rows.map((r) => r[col] ?? "");
-    const nulls = values.filter((v) => v === "" || v == null).length;
-    const distinct = new Set(values).size;
-    const nums = values.map((v) => Number(v)).filter((n) => Number.isFinite(n));
-    const isNumeric = nums.length > values.length * 0.8;
-    const stats: Record<string, unknown> = {
-      name: col,
-      inferredType: isNumeric ? "numeric" : "string",
-      nullPct: rows.length ? +((nulls / rows.length) * 100).toFixed(2) : 0,
-      distinct,
-    };
-    if (isNumeric && nums.length) {
-      const min = Math.min(...nums);
-      const max = Math.max(...nums);
-      const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
-      stats.min = min;
-      stats.max = max;
-      stats.mean = +mean.toFixed(4);
-    }
-    return stats;
-  });
-  const qualityIssues: Array<Record<string, unknown>> = [];
-  for (const s of columnStats) {
-    if ((s.nullPct as number) > 20) qualityIssues.push({ column: s.name, kind: "high_null_rate", value: s.nullPct });
-    if ((s.distinct as number) === 1) qualityIssues.push({ column: s.name, kind: "constant_column" });
-  }
-  return {
-    sampleRows: rows.slice(0, 20),
-    rowCount: rows.length + (file.size > MAX ? Math.round(file.size / (text.length / Math.max(rows.length, 1))) : 0),
-    columnCount: header.length,
-    columnStats,
-    qualityIssues,
-  };
-}
-
-function splitCsv(line: string, delim: string): string[] {
-  const out: string[] = [];
-  let cur = "";
-  let inQ = false;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (c === '"') {
-      if (inQ && line[i + 1] === '"') {
-        cur += '"';
-        i++;
-      } else inQ = !inQ;
-    } else if (c === delim && !inQ) {
-      out.push(cur);
-      cur = "";
-    } else cur += c;
-  }
-  out.push(cur);
-  return out;
+  const profile = profileText(file.name, text, { totalBytes: file.size, readBytes: slice.size });
+  return { ...profile, cleaningProposals: proposeCleaning(profile) };
 }

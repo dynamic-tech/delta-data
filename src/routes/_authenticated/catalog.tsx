@@ -84,7 +84,7 @@ function CatalogPage() {
           {diagram && (
             <Card className="p-4 overflow-x-auto">
               <div className="text-[10px] uppercase tracking-widest text-muted-foreground mb-2">Lineage</div>
-              <Markdown content={diagram} />
+              <Markdown>{diagram}</Markdown>
             </Card>
           )}
 

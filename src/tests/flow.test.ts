@@ -89,7 +89,8 @@ describe.each(SYNTHETIC_DATASETS)("full flow: $name", (spec: SyntheticSpec) => {
 
   it("step 4 · produces a cross-cloud cost comparison", () => {
     record(spec.name, "cost-comparison", () => {
-      const storageGb = Math.max(bytes / 1e9, 0.001);
+      const storageGb = Math.max((bytes / 1e9) * (spec.costScaleFactor ?? 1), 0.001);
+
       const all = compareAllClouds({
         storageGb,
         tbScannedPerMonth: 2,

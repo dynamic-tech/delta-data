@@ -48,7 +48,8 @@ describe.each(SYNTHETIC_DATASETS.map((_, i) => i))("regression · dataset %i", (
 
   it("cost breakdown is stable", () => {
     const breakdowns = compareAllClouds({
-      storageGb: Math.max(bytes / 1e9, 0.001),
+      storageGb: Math.max((bytes / 1e9) * (spec.costScaleFactor ?? 1), 0.001),
+
       tbScannedPerMonth: 2,
       computeHoursPerMonth: 120,
       etlHoursPerMonth: 30,

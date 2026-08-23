@@ -59,9 +59,17 @@ describe.each(SYNTHETIC_DATASETS)("full flow: $name", (spec: SyntheticSpec) => {
       const kinds = profile.qualityIssues.map((q) => q.kind);
       expect(kinds.includes("duplicate_rows")).toBe(spec.expect.expectDuplicates);
       expect(kinds.includes("high_null_rate")).toBe(spec.expect.expectHighNullColumn);
+      if (spec.expect.expectConstantColumn !== undefined) {
+        expect(kinds.includes("constant_column")).toBe(spec.expect.expectConstantColumn);
+      }
+      if (spec.expect.minTopCardinality !== undefined) {
+        const top = Math.max(...profile.columnStats.map((s) => s.distinct));
+        expect(top).toBeGreaterThanOrEqual(spec.expect.minTopCardinality);
+      }
       return kinds.length ? kinds.join(", ") : "no issues (as expected)";
     });
   });
+
 
   it("step 3 · proposes non-distorting cleaning", () => {
     record(spec.name, "cleaning-proposals", () => {
@@ -81,7 +89,8 @@ describe.each(SYNTHETIC_DATASETS)("full flow: $name", (spec: SyntheticSpec) => {
 
   it("step 4 · produces a cross-cloud cost comparison", () => {
     record(spec.name, "cost-comparison", () => {
-      const storageGb = Math.max(bytes / 1e9, 0.001);
+      const storageGb = Math.max((bytes / 1e9) * (spec.costScaleFactor ?? 1), 0.001);
+
       const all = compareAllClouds({
         storageGb,
         tbScannedPerMonth: 2,
@@ -95,7 +104,10 @@ describe.each(SYNTHETIC_DATASETS)("full flow: $name", (spec: SyntheticSpec) => {
         expect(b.total).toBeGreaterThan(0);
         expect(Number.isFinite(b.total)).toBe(true);
         const sum = b.storage + b.query + b.compute + b.etl + b.egress + b.overhead;
-        expect(Math.abs(sum - b.total)).toBeLessThan(0.01);
+        // relative tolerance: components are rounded, totals reach millions on scaled fixtures
+        expect(Math.abs(sum - b.total) / Math.max(b.total, 1)).toBeLessThan(1e-3);
+
+
       }
       return all.map((b) => `${b.cloud}=$${b.total.toFixed(2)}`).join(" ");
     });

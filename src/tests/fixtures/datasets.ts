@@ -24,14 +24,23 @@ export type SyntheticSpec = {
   duplicateRate: number;
   /** region distribution; weights need not sum to 1 */
   regions: Record<string, number>;
-  schema: "orders" | "events" | "iot" | "finance";
+  schema: "orders" | "events" | "iot" | "finance" | "wide_events";
+  /** multiplier applied to the fixture's on-disk size when estimating cost, so
+   * small deterministic fixtures can still stress production-scale pricing */
+  costScaleFactor?: number;
+
   /** expectations the flow suite asserts against */
   expect: {
     minColumns: number;
     expectDuplicates: boolean;
     expectHighNullColumn: boolean;
+    /** at least one column with a single distinct value */
+    expectConstantColumn?: boolean;
+    /** minimum distinct values on the highest-cardinality column */
+    minTopCardinality?: number;
   };
 };
+
 
 export const SYNTHETIC_DATASETS: SyntheticSpec[] = [
   {
@@ -89,6 +98,57 @@ export const SYNTHETIC_DATASETS: SyntheticSpec[] = [
     schema: "finance",
     expect: { minColumns: 7, expectDuplicates: true, expectHighNullColumn: false },
   },
+  {
+    name: "Wide clickstream (extreme cardinality, zipf region skew)",
+    fileName: "wide_events_skew.csv",
+    costScaleFactor: 250000,
+
+    seed: 21,
+    rows: 4000,
+    nullRate: 0.03,
+    duplicateRate: 0,
+    regions: { "us-east": 100, "us-west": 12, emea: 4, apac: 2, latam: 1, mea: 1 },
+    schema: "wide_events",
+    expect: {
+      minColumns: 16,
+      expectDuplicates: false,
+      expectHighNullColumn: false,
+      expectConstantColumn: true,
+      minTopCardinality: 3500,
+    },
+  },
+  {
+    name: "Sparse telemetry (95% nulls, single region)",
+    fileName: "iot_sparse.csv",
+    seed: 22,
+    rows: 2500,
+    nullRate: 0.95,
+    duplicateRate: 0,
+    regions: { "us-west": 1 },
+    schema: "iot",
+    expect: {
+      minColumns: 6,
+      expectDuplicates: false,
+      expectHighNullColumn: true,
+      expectConstantColumn: true,
+    },
+  },
+  {
+    name: "Duplicate-heavy ledger (60% verbatim duplication)",
+    fileName: "finance_dupes.csv",
+    seed: 23,
+    rows: 1000,
+    nullRate: 0.4,
+    duplicateRate: 0.6,
+    regions: { emea: 40, "us-east": 1 },
+    schema: "finance",
+    expect: {
+      minColumns: 7,
+      expectDuplicates: true,
+      expectHighNullColumn: true,
+    },
+  },
+
 ];
 
 const SCHEMAS: Record<SyntheticSpec["schema"], { header: string[]; nullable: string[] }> = {
@@ -106,9 +166,54 @@ const SCHEMAS: Record<SyntheticSpec["schema"], { header: string[]; nullable: str
   },
   finance: {
     header: ["txn_id", "account_id", "posted_date", "region", "currency", "amount", "balance_after"],
-    nullable: ["currency"],
+    nullable: ["currency", "amount"],
+  },
+  // Deliberately wide + high cardinality: hashed ids, a constant column, and a
+  // long-tail categorical to stress cost, cardinality and quality profiling.
+  wide_events: {
+    header: [
+      "event_uid",
+      "trace_id",
+      "session_id",
+      "user_id",
+      "account_id",
+      "event_ts",
+      "region",
+      "availability_zone",
+      "page_url",
+      "referrer_host",
+      "device",
+      "os_version",
+      "app_build",
+      "experiment_variant",
+      "schema_version",
+      "latency_ms",
+      "payload_bytes",
+      "revenue_usd",
+    ],
+    nullable: ["referrer_host", "revenue_usd"],
   },
 };
+
+/** Deterministic 32-bit hex hash, used for high-cardinality identifier columns. */
+function hex(rand: () => number, len: number) {
+  let s = "";
+  for (let i = 0; i < len; i++) s += "0123456789abcdef"[Math.floor(rand() * 16)];
+  return s;
+}
+
+/** Zipf-ish pick: index 0 dominates, tail decays as 1/(rank+1). */
+function zipfPick<T>(rand: () => number, values: T[]): T {
+  const weights = values.map((_, i) => 1 / (i + 1));
+  const total = weights.reduce((a, b) => a + b, 0);
+  let r = rand() * total;
+  for (let i = 0; i < values.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return values[i];
+  }
+  return values[values.length - 1];
+}
+
 
 function pickRegion(rand: () => number, regions: Record<string, number>) {
   const entries = Object.entries(regions);
@@ -167,7 +272,29 @@ function buildRow(spec: SyntheticSpec, i: number, rand: () => number): string[] 
         ((rand() < 0.4 ? -1 : 1) * rand() * 5000).toFixed(2),
         (rand() * 90000).toFixed(2),
       ];
+    case "wide_events":
+      return [
+        `evt_${hex(rand, 16)}${i}`,
+        hex(rand, 32),
+        `sess_${hex(rand, 12)}`,
+        `usr_${hex(rand, 10)}`,
+        `acct_${String(1 + Math.floor(rand() * 25000)).padStart(6, "0")}`,
+        `${date}T${String(Math.floor(rand() * 24)).padStart(2, "0")}:${String(Math.floor(rand() * 60)).padStart(2, "0")}:00Z`,
+        region,
+        `${region}-${1 + Math.floor(rand() * 3)}`,
+        `https://app.example.com/${zipfPick(rand, ["", "pricing", "docs", "checkout", "settings", "admin", "beta"])}`,
+        zipfPick(rand, ["google.com", "x.com", "news.ycombinator.com", "reddit.com", "partner.example.net"]),
+        zipfPick(rand, ["desktop", "ios", "android", "tablet", "tv"]),
+        `${zipfPick(rand, ["17", "16", "15", "14"])}.${Math.floor(rand() * 9)}.${Math.floor(rand() * 9)}`,
+        `build-${2000 + Math.floor(rand() * 800)}`,
+        zipfPick(rand, ["control", "variant_a", "variant_b", "variant_c"]),
+        "v3",
+        String(5 + Math.floor(rand() * 9000)),
+        String(200 + Math.floor(rand() * 250000)),
+        (rand() < 0.85 ? 0 : rand() * 480).toFixed(2),
+      ];
   }
+
 }
 
 export function generateCsv(spec: SyntheticSpec): string {

@@ -1979,9 +1979,9 @@ exports[`regression · dataset 4 > cost breakdown is stable 1`] = `
 
 exports[`regression · dataset 4 > fixture bytes are stable 1`] = `
 {
-  "bytes": 54951,
+  "bytes": 54928,
   "fileName": "finance.csv",
-  "lines": 928,
+  "lines": 929,
 }
 `;
 
@@ -2152,12 +2152,12 @@ exports[`regression · dataset 4 > profile is stable 1`] = `
     {
       "inferredType": "string",
       "name": "currency",
-      "nullPct": 2.3,
+      "nullPct": 2.5,
     },
     {
       "inferredType": "numeric",
       "name": "amount",
-      "nullPct": 0,
+      "nullPct": 1.6,
     },
     {
       "inferredType": "numeric",
@@ -2171,6 +2171,1448 @@ exports[`regression · dataset 4 > profile is stable 1`] = `
       "kind": "duplicate_rows",
     },
   ],
-  "rowCount": 927,
+  "rowCount": 928,
+}
+`;
+
+exports[`regression · dataset 5 > IaC artifacts are stable · aws 1`] = `
+{
+  "airflow": "from datetime import datetime, timedelta
+from airflow import DAG
+from airflow.operators.empty import EmptyOperator
+
+default_args = {"retries": 2, "retry_delay": timedelta(minutes=5)}
+
+with DAG(
+    dag_id="delta_bronze_wide_events_medallion",
+    start_date=datetime(2024, 1, 1),
+    schedule="0 3 * * *",
+    catchup=False,
+    default_args=default_args,
+    tags=["aws", "medallion"],
+) as dag:
+    land_bronze = EmptyOperator(task_id="land_bronze")
+    build_silver = EmptyOperator(task_id="build_silver")
+    build_gold = EmptyOperator(task_id="build_gold")
+    quality_checks = EmptyOperator(task_id="quality_checks")
+
+    land_bronze >> build_silver >> quality_checks >> build_gold
+",
+  "bicep": null,
+  "terraform": "terraform {
+  required_providers {
+    aws = { source = "hashicorp/aws", version = "~> 5.0" }
+  }
+}
+
+provider "aws" {
+  region = "us-east-1"
+}
+
+resource "aws_s3_bucket" "lake" {
+  bucket = "delta-wide_events"
+}
+
+resource "aws_s3_bucket_versioning" "lake" {
+  bucket = aws_s3_bucket.lake.id
+  versioning_configuration { status = "Enabled" }
+}
+
+resource "aws_glue_catalog_database" "bronze" {
+  name = "delta_bronze"
+}
+
+resource "aws_glue_catalog_table" "wide_events" {
+  name          = "wide_events"
+  database_name = aws_glue_catalog_database.bronze.name
+  table_type    = "EXTERNAL_TABLE"
+
+  storage_descriptor {
+    location      = "s3://delta-wide_events/bronze/wide_events/"
+    input_format  = "org.apache.hadoop.mapred.TextInputFormat"
+    output_format = "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat"
+
+    columns { name = "event_uid", type = "string" }
+    columns { name = "trace_id", type = "string" }
+    columns { name = "session_id", type = "string" }
+    columns { name = "user_id", type = "string" }
+    columns { name = "account_id", type = "string" }
+    columns { name = "event_ts", type = "string" }
+    columns { name = "region", type = "string" }
+    columns { name = "availability_zone", type = "string" }
+    columns { name = "page_url", type = "string" }
+    columns { name = "referrer_host", type = "string" }
+    columns { name = "device", type = "string" }
+    columns { name = "os_version", type = "string" }
+    columns { name = "app_build", type = "string" }
+    columns { name = "experiment_variant", type = "string" }
+    columns { name = "schema_version", type = "string" }
+    columns { name = "latency_ms", type = "double" }
+    columns { name = "payload_bytes", type = "double" }
+    columns { name = "revenue_usd", type = "double" }
+  }
+}
+",
+}
+`;
+
+exports[`regression · dataset 5 > IaC artifacts are stable · azure 1`] = `
+{
+  "airflow": "from datetime import datetime, timedelta
+from airflow import DAG
+from airflow.operators.empty import EmptyOperator
+
+default_args = {"retries": 2, "retry_delay": timedelta(minutes=5)}
+
+with DAG(
+    dag_id="delta_bronze_wide_events_medallion",
+    start_date=datetime(2024, 1, 1),
+    schedule="0 3 * * *",
+    catchup=False,
+    default_args=default_args,
+    tags=["azure", "medallion"],
+) as dag:
+    land_bronze = EmptyOperator(task_id="land_bronze")
+    build_silver = EmptyOperator(task_id="build_silver")
+    build_gold = EmptyOperator(task_id="build_gold")
+    quality_checks = EmptyOperator(task_id="quality_checks")
+
+    land_bronze >> build_silver >> quality_checks >> build_gold
+",
+  "bicep": "param location string = 'eastus'
+
+resource lake 'Microsoft.Storage/storageAccounts@2023-01-01' = {
+  name: 'deltawide_events'
+  location: location
+  sku: { name: 'Standard_LRS' }
+  kind: 'StorageV2'
+  properties: { isHnsEnabled: true }
+}
+
+resource bronze 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-01-01' = {
+  name: '\${lake.name}/default/wide_events'
+  properties: { publicAccess: 'None' }
+}
+",
+  "terraform": "terraform {
+  required_providers {
+    azurerm = { source = "hashicorp/azurerm", version = "~> 3.0" }
+  }
+}
+
+provider "azurerm" {
+  features {}
+}
+
+resource "azurerm_storage_account" "lake" {
+  name                     = "deltawide_events"
+  resource_group_name      = "delta_bronze-rg"
+  location                 = "eastus"
+  account_tier             = "Standard"
+  account_replication_type = "LRS"
+  is_hns_enabled           = true
+}
+
+resource "azurerm_storage_container" "bronze" {
+  name                  = "wide_events"
+  storage_account_name  = azurerm_storage_account.lake.name
+  container_access_type = "private"
+}
+",
+}
+`;
+
+exports[`regression · dataset 5 > IaC artifacts are stable · gcp 1`] = `
+{
+  "airflow": "from datetime import datetime, timedelta
+from airflow import DAG
+from airflow.operators.empty import EmptyOperator
+
+default_args = {"retries": 2, "retry_delay": timedelta(minutes=5)}
+
+with DAG(
+    dag_id="delta_bronze_wide_events_medallion",
+    start_date=datetime(2024, 1, 1),
+    schedule="0 3 * * *",
+    catchup=False,
+    default_args=default_args,
+    tags=["gcp", "medallion"],
+) as dag:
+    land_bronze = EmptyOperator(task_id="land_bronze")
+    build_silver = EmptyOperator(task_id="build_silver")
+    build_gold = EmptyOperator(task_id="build_gold")
+    quality_checks = EmptyOperator(task_id="quality_checks")
+
+    land_bronze >> build_silver >> quality_checks >> build_gold
+",
+  "bicep": null,
+  "terraform": "terraform {
+  required_providers {
+    google = { source = "hashicorp/google", version = "~> 5.0" }
+  }
+}
+
+provider "google" {
+  region = "us"
+}
+
+resource "google_storage_bucket" "lake" {
+  name                        = "delta-wide_events"
+  location                    = "US"
+  uniform_bucket_level_access = true
+}
+
+resource "google_bigquery_dataset" "bronze" {
+  dataset_id = "delta_bronze"
+  location   = "US"
+}
+
+resource "google_bigquery_table" "wide_events" {
+  dataset_id = google_bigquery_dataset.bronze.dataset_id
+  table_id   = "wide_events"
+
+  schema = jsonencode([
+    { name = "event_uid", type = "STRING", mode = "NULLABLE" },
+    { name = "trace_id", type = "STRING", mode = "NULLABLE" },
+    { name = "session_id", type = "STRING", mode = "NULLABLE" },
+    { name = "user_id", type = "STRING", mode = "NULLABLE" },
+    { name = "account_id", type = "STRING", mode = "NULLABLE" },
+    { name = "event_ts", type = "STRING", mode = "NULLABLE" },
+    { name = "region", type = "STRING", mode = "NULLABLE" },
+    { name = "availability_zone", type = "STRING", mode = "NULLABLE" },
+    { name = "page_url", type = "STRING", mode = "NULLABLE" },
+    { name = "referrer_host", type = "STRING", mode = "NULLABLE" },
+    { name = "device", type = "STRING", mode = "NULLABLE" },
+    { name = "os_version", type = "STRING", mode = "NULLABLE" },
+    { name = "app_build", type = "STRING", mode = "NULLABLE" },
+    { name = "experiment_variant", type = "STRING", mode = "NULLABLE" },
+    { name = "schema_version", type = "STRING", mode = "NULLABLE" },
+    { name = "latency_ms", type = "FLOAT64", mode = "NULLABLE" },
+    { name = "payload_bytes", type = "FLOAT64", mode = "NULLABLE" },
+    { name = "revenue_usd", type = "FLOAT64", mode = "NULLABLE" }
+  ])
+}
+",
+}
+`;
+
+exports[`regression · dataset 5 > cost breakdown is stable 1`] = `
+[
+  {
+    "cloud": "aws",
+    "compute": 39,
+    "egress": 0.45,
+    "etl": 13.2,
+    "overhead": 34.03,
+    "query": 10,
+    "storage": 5.41,
+    "total": 102.08,
+  },
+  {
+    "cloud": "gcp",
+    "compute": 7.2,
+    "egress": 0.6,
+    "etl": 13.2,
+    "overhead": 19.1,
+    "query": 12.5,
+    "storage": 4.7,
+    "total": 57.3,
+  },
+  {
+    "cloud": "azure",
+    "compute": 144,
+    "egress": 0.43,
+    "etl": 15,
+    "overhead": 86.88,
+    "query": 10,
+    "storage": 4.32,
+    "total": 260.64,
+  },
+]
+`;
+
+exports[`regression · dataset 5 > fixture bytes are stable 1`] = `
+{
+  "bytes": 940110,
+  "fileName": "wide_events_skew.csv",
+  "lines": 4001,
+}
+`;
+
+exports[`regression · dataset 5 > generated SQL is stable · aws 1`] = `
+{
+  "bronze": "CREATE EXTERNAL TABLE IF NOT EXISTS "delta_bronze"."wide_events" (
+  "event_uid" STRING,
+  "trace_id" STRING,
+  "session_id" STRING,
+  "user_id" STRING,
+  "account_id" STRING,
+  "event_ts" STRING,
+  "region" STRING,
+  "availability_zone" STRING,
+  "page_url" STRING,
+  "referrer_host" STRING,
+  "device" STRING,
+  "os_version" STRING,
+  "app_build" STRING,
+  "experiment_variant" STRING,
+  "schema_version" STRING,
+  "latency_ms" DOUBLE,
+  "payload_bytes" DOUBLE,
+  "revenue_usd" DOUBLE
+)
+ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
+LOCATION 's3://delta-wide_events/bronze/wide_events/'
+TBLPROPERTIES ('skip.header.line.count'='1');",
+  "gold": "CREATE OR REPLACE TABLE "delta_gold"."wide_events_agg" AS
+SELECT
+    "event_uid",
+    "trace_id",
+    SUM("latency_ms") AS "sum_latency_ms",
+    COUNT(*) AS "row_count"
+FROM "delta_silver"."wide_events"
+GROUP BY "event_uid", "trace_id";",
+  "quality": "SELECT COUNT(*) AS metric FROM "delta_silver"."wide_events" WHERE "event_uid" IS NULL",
+  "silver": "CREATE OR REPLACE TABLE "delta_silver"."wide_events" AS
+WITH typed AS (
+  SELECT
+    NULLIF(TRIM(CAST("event_uid" AS STRING)), '') AS "event_uid",
+    NULLIF(TRIM(CAST("trace_id" AS STRING)), '') AS "trace_id",
+    NULLIF(TRIM(CAST("session_id" AS STRING)), '') AS "session_id",
+    NULLIF(TRIM(CAST("user_id" AS STRING)), '') AS "user_id",
+    NULLIF(TRIM(CAST("account_id" AS STRING)), '') AS "account_id",
+    NULLIF(TRIM(CAST("event_ts" AS STRING)), '') AS "event_ts",
+    NULLIF(TRIM(CAST("region" AS STRING)), '') AS "region",
+    NULLIF(TRIM(CAST("availability_zone" AS STRING)), '') AS "availability_zone",
+    NULLIF(TRIM(CAST("page_url" AS STRING)), '') AS "page_url",
+    NULLIF(TRIM(CAST("referrer_host" AS STRING)), '') AS "referrer_host",
+    NULLIF(TRIM(CAST("device" AS STRING)), '') AS "device",
+    NULLIF(TRIM(CAST("os_version" AS STRING)), '') AS "os_version",
+    NULLIF(TRIM(CAST("app_build" AS STRING)), '') AS "app_build",
+    NULLIF(TRIM(CAST("experiment_variant" AS STRING)), '') AS "experiment_variant",
+    NULLIF(TRIM(CAST("schema_version" AS STRING)), '') AS "schema_version",
+    TRY_CAST("latency_ms" AS DOUBLE) AS "latency_ms",
+    TRY_CAST("payload_bytes" AS DOUBLE) AS "payload_bytes",
+    TRY_CAST("revenue_usd" AS DOUBLE) AS "revenue_usd"
+  FROM "delta_bronze"."wide_events"
+), ranked AS (
+  SELECT typed.*, ROW_NUMBER() OVER (PARTITION BY "event_uid" ORDER BY "event_uid") AS _rn
+  FROM typed
+)
+SELECT "event_uid", "trace_id", "session_id", "user_id", "account_id", "event_ts", "region", "availability_zone", "page_url", "referrer_host", "device", "os_version", "app_build", "experiment_variant", "schema_version", "latency_ms", "payload_bytes", "revenue_usd", CURRENT_TIMESTAMP AS _silver_loaded_at
+FROM ranked
+WHERE _rn = 1;",
+}
+`;
+
+exports[`regression · dataset 5 > generated SQL is stable · azure 1`] = `
+{
+  "bronze": "CREATE EXTERNAL TABLE [delta_bronze].[dbo].[wide_events] (
+  [event_uid] NVARCHAR(4000),
+  [trace_id] NVARCHAR(4000),
+  [session_id] NVARCHAR(4000),
+  [user_id] NVARCHAR(4000),
+  [account_id] NVARCHAR(4000),
+  [event_ts] NVARCHAR(4000),
+  [region] NVARCHAR(4000),
+  [availability_zone] NVARCHAR(4000),
+  [page_url] NVARCHAR(4000),
+  [referrer_host] NVARCHAR(4000),
+  [device] NVARCHAR(4000),
+  [os_version] NVARCHAR(4000),
+  [app_build] NVARCHAR(4000),
+  [experiment_variant] NVARCHAR(4000),
+  [schema_version] NVARCHAR(4000),
+  [latency_ms] FLOAT,
+  [payload_bytes] FLOAT,
+  [revenue_usd] FLOAT
+)
+WITH (
+  LOCATION = 'bronze/wide_events/',
+  DATA_SOURCE = [delta_bronze_src],
+  FILE_FORMAT = [csv_with_header]
+);",
+  "gold": "IF OBJECT_ID('delta_gold.dbo.wide_events_agg', 'U') IS NOT NULL DROP TABLE [delta_gold].[dbo].[wide_events_agg];
+SELECT * INTO [delta_gold].[dbo].[wide_events_agg] FROM (
+SELECT
+    [event_uid],
+    [trace_id],
+    SUM([latency_ms]) AS [sum_latency_ms],
+    COUNT(*) AS [row_count]
+FROM [delta_silver].[dbo].[wide_events]
+GROUP BY [event_uid], [trace_id]
+) AS g;",
+  "quality": "SELECT COUNT(*) AS metric FROM [delta_silver].[dbo].[wide_events] WHERE [event_uid] IS NULL",
+  "silver": "IF OBJECT_ID('delta_silver.dbo.wide_events', 'U') IS NOT NULL DROP TABLE [delta_silver].[dbo].[wide_events];
+SELECT * INTO [delta_silver].[dbo].[wide_events] FROM (
+WITH typed AS (
+  SELECT
+    NULLIF(LTRIM(RTRIM(CAST([event_uid] AS NVARCHAR(4000)))), '') AS [event_uid],
+    NULLIF(LTRIM(RTRIM(CAST([trace_id] AS NVARCHAR(4000)))), '') AS [trace_id],
+    NULLIF(LTRIM(RTRIM(CAST([session_id] AS NVARCHAR(4000)))), '') AS [session_id],
+    NULLIF(LTRIM(RTRIM(CAST([user_id] AS NVARCHAR(4000)))), '') AS [user_id],
+    NULLIF(LTRIM(RTRIM(CAST([account_id] AS NVARCHAR(4000)))), '') AS [account_id],
+    NULLIF(LTRIM(RTRIM(CAST([event_ts] AS NVARCHAR(4000)))), '') AS [event_ts],
+    NULLIF(LTRIM(RTRIM(CAST([region] AS NVARCHAR(4000)))), '') AS [region],
+    NULLIF(LTRIM(RTRIM(CAST([availability_zone] AS NVARCHAR(4000)))), '') AS [availability_zone],
+    NULLIF(LTRIM(RTRIM(CAST([page_url] AS NVARCHAR(4000)))), '') AS [page_url],
+    NULLIF(LTRIM(RTRIM(CAST([referrer_host] AS NVARCHAR(4000)))), '') AS [referrer_host],
+    NULLIF(LTRIM(RTRIM(CAST([device] AS NVARCHAR(4000)))), '') AS [device],
+    NULLIF(LTRIM(RTRIM(CAST([os_version] AS NVARCHAR(4000)))), '') AS [os_version],
+    NULLIF(LTRIM(RTRIM(CAST([app_build] AS NVARCHAR(4000)))), '') AS [app_build],
+    NULLIF(LTRIM(RTRIM(CAST([experiment_variant] AS NVARCHAR(4000)))), '') AS [experiment_variant],
+    NULLIF(LTRIM(RTRIM(CAST([schema_version] AS NVARCHAR(4000)))), '') AS [schema_version],
+    TRY_CAST([latency_ms] AS FLOAT) AS [latency_ms],
+    TRY_CAST([payload_bytes] AS FLOAT) AS [payload_bytes],
+    TRY_CAST([revenue_usd] AS FLOAT) AS [revenue_usd]
+  FROM [delta_bronze].[dbo].[wide_events]
+), ranked AS (
+  SELECT typed.*, ROW_NUMBER() OVER (PARTITION BY [event_uid] ORDER BY [event_uid]) AS _rn
+  FROM typed
+)
+SELECT [event_uid], [trace_id], [session_id], [user_id], [account_id], [event_ts], [region], [availability_zone], [page_url], [referrer_host], [device], [os_version], [app_build], [experiment_variant], [schema_version], [latency_ms], [payload_bytes], [revenue_usd], SYSUTCDATETIME() AS _silver_loaded_at
+FROM ranked
+WHERE _rn = 1
+) AS s;",
+}
+`;
+
+exports[`regression · dataset 5 > generated SQL is stable · gcp 1`] = `
+{
+  "bronze": "CREATE EXTERNAL TABLE IF NOT EXISTS \`delta_bronze.wide_events\` (
+  \`event_uid\` STRING,
+  \`trace_id\` STRING,
+  \`session_id\` STRING,
+  \`user_id\` STRING,
+  \`account_id\` STRING,
+  \`event_ts\` STRING,
+  \`region\` STRING,
+  \`availability_zone\` STRING,
+  \`page_url\` STRING,
+  \`referrer_host\` STRING,
+  \`device\` STRING,
+  \`os_version\` STRING,
+  \`app_build\` STRING,
+  \`experiment_variant\` STRING,
+  \`schema_version\` STRING,
+  \`latency_ms\` FLOAT64,
+  \`payload_bytes\` FLOAT64,
+  \`revenue_usd\` FLOAT64
+)
+OPTIONS (
+  format = 'CSV',
+  skip_leading_rows = 1,
+  uris = ['gs://delta-wide_events/bronze/wide_events/*']
+);",
+  "gold": "CREATE OR REPLACE TABLE \`delta_gold.wide_events_agg\` AS
+SELECT
+    \`event_uid\`,
+    \`trace_id\`,
+    SUM(\`latency_ms\`) AS \`sum_latency_ms\`,
+    COUNT(*) AS \`row_count\`
+FROM \`delta_silver.wide_events\`
+GROUP BY \`event_uid\`, \`trace_id\`;",
+  "quality": "SELECT COUNT(*) AS metric FROM \`delta_silver.wide_events\` WHERE \`event_uid\` IS NULL",
+  "silver": "CREATE OR REPLACE TABLE \`delta_silver.wide_events\` AS
+WITH typed AS (
+  SELECT
+    NULLIF(TRIM(CAST(\`event_uid\` AS STRING)), '') AS \`event_uid\`,
+    NULLIF(TRIM(CAST(\`trace_id\` AS STRING)), '') AS \`trace_id\`,
+    NULLIF(TRIM(CAST(\`session_id\` AS STRING)), '') AS \`session_id\`,
+    NULLIF(TRIM(CAST(\`user_id\` AS STRING)), '') AS \`user_id\`,
+    NULLIF(TRIM(CAST(\`account_id\` AS STRING)), '') AS \`account_id\`,
+    NULLIF(TRIM(CAST(\`event_ts\` AS STRING)), '') AS \`event_ts\`,
+    NULLIF(TRIM(CAST(\`region\` AS STRING)), '') AS \`region\`,
+    NULLIF(TRIM(CAST(\`availability_zone\` AS STRING)), '') AS \`availability_zone\`,
+    NULLIF(TRIM(CAST(\`page_url\` AS STRING)), '') AS \`page_url\`,
+    NULLIF(TRIM(CAST(\`referrer_host\` AS STRING)), '') AS \`referrer_host\`,
+    NULLIF(TRIM(CAST(\`device\` AS STRING)), '') AS \`device\`,
+    NULLIF(TRIM(CAST(\`os_version\` AS STRING)), '') AS \`os_version\`,
+    NULLIF(TRIM(CAST(\`app_build\` AS STRING)), '') AS \`app_build\`,
+    NULLIF(TRIM(CAST(\`experiment_variant\` AS STRING)), '') AS \`experiment_variant\`,
+    NULLIF(TRIM(CAST(\`schema_version\` AS STRING)), '') AS \`schema_version\`,
+    SAFE_CAST(\`latency_ms\` AS FLOAT64) AS \`latency_ms\`,
+    SAFE_CAST(\`payload_bytes\` AS FLOAT64) AS \`payload_bytes\`,
+    SAFE_CAST(\`revenue_usd\` AS FLOAT64) AS \`revenue_usd\`
+  FROM \`delta_bronze.wide_events\`
+), ranked AS (
+  SELECT typed.*, ROW_NUMBER() OVER (PARTITION BY \`event_uid\` ORDER BY \`event_uid\`) AS _rn
+  FROM typed
+)
+SELECT \`event_uid\`, \`trace_id\`, \`session_id\`, \`user_id\`, \`account_id\`, \`event_ts\`, \`region\`, \`availability_zone\`, \`page_url\`, \`referrer_host\`, \`device\`, \`os_version\`, \`app_build\`, \`experiment_variant\`, \`schema_version\`, \`latency_ms\`, \`payload_bytes\`, \`revenue_usd\`, CURRENT_TIMESTAMP AS _silver_loaded_at
+FROM ranked
+WHERE _rn = 1;",
+}
+`;
+
+exports[`regression · dataset 5 > profile is stable 1`] = `
+{
+  "columnCount": 18,
+  "columnStats": [
+    {
+      "inferredType": "string",
+      "name": "event_uid",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "trace_id",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "session_id",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "user_id",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "account_id",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "event_ts",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "region",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "availability_zone",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "page_url",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "referrer_host",
+      "nullPct": 2.8,
+    },
+    {
+      "inferredType": "string",
+      "name": "device",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "os_version",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "app_build",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "experiment_variant",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "schema_version",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "numeric",
+      "name": "latency_ms",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "numeric",
+      "name": "payload_bytes",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "numeric",
+      "name": "revenue_usd",
+      "nullPct": 3,
+    },
+  ],
+  "qualityIssues": [
+    {
+      "column": "schema_version",
+      "kind": "constant_column",
+    },
+  ],
+  "rowCount": 4000,
+}
+`;
+
+exports[`regression · dataset 6 > IaC artifacts are stable · aws 1`] = `
+{
+  "airflow": "from datetime import datetime, timedelta
+from airflow import DAG
+from airflow.operators.empty import EmptyOperator
+
+default_args = {"retries": 2, "retry_delay": timedelta(minutes=5)}
+
+with DAG(
+    dag_id="delta_bronze_iot_medallion",
+    start_date=datetime(2024, 1, 1),
+    schedule="0 3 * * *",
+    catchup=False,
+    default_args=default_args,
+    tags=["aws", "medallion"],
+) as dag:
+    land_bronze = EmptyOperator(task_id="land_bronze")
+    build_silver = EmptyOperator(task_id="build_silver")
+    build_gold = EmptyOperator(task_id="build_gold")
+    quality_checks = EmptyOperator(task_id="quality_checks")
+
+    land_bronze >> build_silver >> quality_checks >> build_gold
+",
+  "bicep": null,
+  "terraform": "terraform {
+  required_providers {
+    aws = { source = "hashicorp/aws", version = "~> 5.0" }
+  }
+}
+
+provider "aws" {
+  region = "us-east-1"
+}
+
+resource "aws_s3_bucket" "lake" {
+  bucket = "delta-iot"
+}
+
+resource "aws_s3_bucket_versioning" "lake" {
+  bucket = aws_s3_bucket.lake.id
+  versioning_configuration { status = "Enabled" }
+}
+
+resource "aws_glue_catalog_database" "bronze" {
+  name = "delta_bronze"
+}
+
+resource "aws_glue_catalog_table" "iot" {
+  name          = "iot"
+  database_name = aws_glue_catalog_database.bronze.name
+  table_type    = "EXTERNAL_TABLE"
+
+  storage_descriptor {
+    location      = "s3://delta-iot/bronze/iot/"
+    input_format  = "org.apache.hadoop.mapred.TextInputFormat"
+    output_format = "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat"
+
+    columns { name = "reading_id", type = "string" }
+    columns { name = "device_id", type = "string" }
+    columns { name = "reading_ts", type = "string" }
+    columns { name = "region", type = "string" }
+    columns { name = "temperature_c", type = "double" }
+    columns { name = "humidity_pct", type = "double" }
+  }
+}
+",
+}
+`;
+
+exports[`regression · dataset 6 > IaC artifacts are stable · azure 1`] = `
+{
+  "airflow": "from datetime import datetime, timedelta
+from airflow import DAG
+from airflow.operators.empty import EmptyOperator
+
+default_args = {"retries": 2, "retry_delay": timedelta(minutes=5)}
+
+with DAG(
+    dag_id="delta_bronze_iot_medallion",
+    start_date=datetime(2024, 1, 1),
+    schedule="0 3 * * *",
+    catchup=False,
+    default_args=default_args,
+    tags=["azure", "medallion"],
+) as dag:
+    land_bronze = EmptyOperator(task_id="land_bronze")
+    build_silver = EmptyOperator(task_id="build_silver")
+    build_gold = EmptyOperator(task_id="build_gold")
+    quality_checks = EmptyOperator(task_id="quality_checks")
+
+    land_bronze >> build_silver >> quality_checks >> build_gold
+",
+  "bicep": "param location string = 'eastus'
+
+resource lake 'Microsoft.Storage/storageAccounts@2023-01-01' = {
+  name: 'deltaiot'
+  location: location
+  sku: { name: 'Standard_LRS' }
+  kind: 'StorageV2'
+  properties: { isHnsEnabled: true }
+}
+
+resource bronze 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-01-01' = {
+  name: '\${lake.name}/default/iot'
+  properties: { publicAccess: 'None' }
+}
+",
+  "terraform": "terraform {
+  required_providers {
+    azurerm = { source = "hashicorp/azurerm", version = "~> 3.0" }
+  }
+}
+
+provider "azurerm" {
+  features {}
+}
+
+resource "azurerm_storage_account" "lake" {
+  name                     = "deltaiot"
+  resource_group_name      = "delta_bronze-rg"
+  location                 = "eastus"
+  account_tier             = "Standard"
+  account_replication_type = "LRS"
+  is_hns_enabled           = true
+}
+
+resource "azurerm_storage_container" "bronze" {
+  name                  = "iot"
+  storage_account_name  = azurerm_storage_account.lake.name
+  container_access_type = "private"
+}
+",
+}
+`;
+
+exports[`regression · dataset 6 > IaC artifacts are stable · gcp 1`] = `
+{
+  "airflow": "from datetime import datetime, timedelta
+from airflow import DAG
+from airflow.operators.empty import EmptyOperator
+
+default_args = {"retries": 2, "retry_delay": timedelta(minutes=5)}
+
+with DAG(
+    dag_id="delta_bronze_iot_medallion",
+    start_date=datetime(2024, 1, 1),
+    schedule="0 3 * * *",
+    catchup=False,
+    default_args=default_args,
+    tags=["gcp", "medallion"],
+) as dag:
+    land_bronze = EmptyOperator(task_id="land_bronze")
+    build_silver = EmptyOperator(task_id="build_silver")
+    build_gold = EmptyOperator(task_id="build_gold")
+    quality_checks = EmptyOperator(task_id="quality_checks")
+
+    land_bronze >> build_silver >> quality_checks >> build_gold
+",
+  "bicep": null,
+  "terraform": "terraform {
+  required_providers {
+    google = { source = "hashicorp/google", version = "~> 5.0" }
+  }
+}
+
+provider "google" {
+  region = "us"
+}
+
+resource "google_storage_bucket" "lake" {
+  name                        = "delta-iot"
+  location                    = "US"
+  uniform_bucket_level_access = true
+}
+
+resource "google_bigquery_dataset" "bronze" {
+  dataset_id = "delta_bronze"
+  location   = "US"
+}
+
+resource "google_bigquery_table" "iot" {
+  dataset_id = google_bigquery_dataset.bronze.dataset_id
+  table_id   = "iot"
+
+  schema = jsonencode([
+    { name = "reading_id", type = "STRING", mode = "NULLABLE" },
+    { name = "device_id", type = "STRING", mode = "NULLABLE" },
+    { name = "reading_ts", type = "STRING", mode = "NULLABLE" },
+    { name = "region", type = "STRING", mode = "NULLABLE" },
+    { name = "temperature_c", type = "FLOAT64", mode = "NULLABLE" },
+    { name = "humidity_pct", type = "FLOAT64", mode = "NULLABLE" }
+  ])
+}
+",
+}
+`;
+
+exports[`regression · dataset 6 > cost breakdown is stable 1`] = `
+[
+  {
+    "cloud": "aws",
+    "compute": 39,
+    "egress": 0.45,
+    "etl": 13.2,
+    "overhead": 31.33,
+    "query": 10,
+    "storage": 0,
+    "total": 93.98,
+  },
+  {
+    "cloud": "gcp",
+    "compute": 7.2,
+    "egress": 0.6,
+    "etl": 13.2,
+    "overhead": 16.75,
+    "query": 12.5,
+    "storage": 0,
+    "total": 50.25,
+  },
+  {
+    "cloud": "azure",
+    "compute": 144,
+    "egress": 0.43,
+    "etl": 15,
+    "overhead": 84.72,
+    "query": 10,
+    "storage": 0,
+    "total": 254.15,
+  },
+]
+`;
+
+exports[`regression · dataset 6 > fixture bytes are stable 1`] = `
+{
+  "bytes": 126492,
+  "fileName": "iot_sparse.csv",
+  "lines": 2501,
+}
+`;
+
+exports[`regression · dataset 6 > generated SQL is stable · aws 1`] = `
+{
+  "bronze": "CREATE EXTERNAL TABLE IF NOT EXISTS "delta_bronze"."iot" (
+  "reading_id" STRING,
+  "device_id" STRING,
+  "reading_ts" STRING,
+  "region" STRING,
+  "temperature_c" DOUBLE,
+  "humidity_pct" DOUBLE
+)
+ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
+LOCATION 's3://delta-iot/bronze/iot/'
+TBLPROPERTIES ('skip.header.line.count'='1');",
+  "gold": "CREATE OR REPLACE TABLE "delta_gold"."iot_agg" AS
+SELECT
+    "reading_id",
+    "device_id",
+    SUM("temperature_c") AS "sum_temperature_c",
+    COUNT(*) AS "row_count"
+FROM "delta_silver"."iot"
+GROUP BY "reading_id", "device_id";",
+  "quality": "SELECT COUNT(*) AS metric FROM "delta_silver"."iot" WHERE "reading_id" IS NULL",
+  "silver": "CREATE OR REPLACE TABLE "delta_silver"."iot" AS
+WITH typed AS (
+  SELECT
+    NULLIF(TRIM(CAST("reading_id" AS STRING)), '') AS "reading_id",
+    NULLIF(TRIM(CAST("device_id" AS STRING)), '') AS "device_id",
+    NULLIF(TRIM(CAST("reading_ts" AS STRING)), '') AS "reading_ts",
+    NULLIF(TRIM(CAST("region" AS STRING)), '') AS "region",
+    TRY_CAST("temperature_c" AS DOUBLE) AS "temperature_c",
+    TRY_CAST("humidity_pct" AS DOUBLE) AS "humidity_pct"
+  FROM "delta_bronze"."iot"
+), ranked AS (
+  SELECT typed.*, ROW_NUMBER() OVER (PARTITION BY "reading_id" ORDER BY "reading_id") AS _rn
+  FROM typed
+)
+SELECT "reading_id", "device_id", "reading_ts", "region", "temperature_c", "humidity_pct", CURRENT_TIMESTAMP AS _silver_loaded_at
+FROM ranked
+WHERE _rn = 1;",
+}
+`;
+
+exports[`regression · dataset 6 > generated SQL is stable · azure 1`] = `
+{
+  "bronze": "CREATE EXTERNAL TABLE [delta_bronze].[dbo].[iot] (
+  [reading_id] NVARCHAR(4000),
+  [device_id] NVARCHAR(4000),
+  [reading_ts] NVARCHAR(4000),
+  [region] NVARCHAR(4000),
+  [temperature_c] FLOAT,
+  [humidity_pct] FLOAT
+)
+WITH (
+  LOCATION = 'bronze/iot/',
+  DATA_SOURCE = [delta_bronze_src],
+  FILE_FORMAT = [csv_with_header]
+);",
+  "gold": "IF OBJECT_ID('delta_gold.dbo.iot_agg', 'U') IS NOT NULL DROP TABLE [delta_gold].[dbo].[iot_agg];
+SELECT * INTO [delta_gold].[dbo].[iot_agg] FROM (
+SELECT
+    [reading_id],
+    [device_id],
+    SUM([temperature_c]) AS [sum_temperature_c],
+    COUNT(*) AS [row_count]
+FROM [delta_silver].[dbo].[iot]
+GROUP BY [reading_id], [device_id]
+) AS g;",
+  "quality": "SELECT COUNT(*) AS metric FROM [delta_silver].[dbo].[iot] WHERE [reading_id] IS NULL",
+  "silver": "IF OBJECT_ID('delta_silver.dbo.iot', 'U') IS NOT NULL DROP TABLE [delta_silver].[dbo].[iot];
+SELECT * INTO [delta_silver].[dbo].[iot] FROM (
+WITH typed AS (
+  SELECT
+    NULLIF(LTRIM(RTRIM(CAST([reading_id] AS NVARCHAR(4000)))), '') AS [reading_id],
+    NULLIF(LTRIM(RTRIM(CAST([device_id] AS NVARCHAR(4000)))), '') AS [device_id],
+    NULLIF(LTRIM(RTRIM(CAST([reading_ts] AS NVARCHAR(4000)))), '') AS [reading_ts],
+    NULLIF(LTRIM(RTRIM(CAST([region] AS NVARCHAR(4000)))), '') AS [region],
+    TRY_CAST([temperature_c] AS FLOAT) AS [temperature_c],
+    TRY_CAST([humidity_pct] AS FLOAT) AS [humidity_pct]
+  FROM [delta_bronze].[dbo].[iot]
+), ranked AS (
+  SELECT typed.*, ROW_NUMBER() OVER (PARTITION BY [reading_id] ORDER BY [reading_id]) AS _rn
+  FROM typed
+)
+SELECT [reading_id], [device_id], [reading_ts], [region], [temperature_c], [humidity_pct], SYSUTCDATETIME() AS _silver_loaded_at
+FROM ranked
+WHERE _rn = 1
+) AS s;",
+}
+`;
+
+exports[`regression · dataset 6 > generated SQL is stable · gcp 1`] = `
+{
+  "bronze": "CREATE EXTERNAL TABLE IF NOT EXISTS \`delta_bronze.iot\` (
+  \`reading_id\` STRING,
+  \`device_id\` STRING,
+  \`reading_ts\` STRING,
+  \`region\` STRING,
+  \`temperature_c\` FLOAT64,
+  \`humidity_pct\` FLOAT64
+)
+OPTIONS (
+  format = 'CSV',
+  skip_leading_rows = 1,
+  uris = ['gs://delta-iot/bronze/iot/*']
+);",
+  "gold": "CREATE OR REPLACE TABLE \`delta_gold.iot_agg\` AS
+SELECT
+    \`reading_id\`,
+    \`device_id\`,
+    SUM(\`temperature_c\`) AS \`sum_temperature_c\`,
+    COUNT(*) AS \`row_count\`
+FROM \`delta_silver.iot\`
+GROUP BY \`reading_id\`, \`device_id\`;",
+  "quality": "SELECT COUNT(*) AS metric FROM \`delta_silver.iot\` WHERE \`reading_id\` IS NULL",
+  "silver": "CREATE OR REPLACE TABLE \`delta_silver.iot\` AS
+WITH typed AS (
+  SELECT
+    NULLIF(TRIM(CAST(\`reading_id\` AS STRING)), '') AS \`reading_id\`,
+    NULLIF(TRIM(CAST(\`device_id\` AS STRING)), '') AS \`device_id\`,
+    NULLIF(TRIM(CAST(\`reading_ts\` AS STRING)), '') AS \`reading_ts\`,
+    NULLIF(TRIM(CAST(\`region\` AS STRING)), '') AS \`region\`,
+    SAFE_CAST(\`temperature_c\` AS FLOAT64) AS \`temperature_c\`,
+    SAFE_CAST(\`humidity_pct\` AS FLOAT64) AS \`humidity_pct\`
+  FROM \`delta_bronze.iot\`
+), ranked AS (
+  SELECT typed.*, ROW_NUMBER() OVER (PARTITION BY \`reading_id\` ORDER BY \`reading_id\`) AS _rn
+  FROM typed
+)
+SELECT \`reading_id\`, \`device_id\`, \`reading_ts\`, \`region\`, \`temperature_c\`, \`humidity_pct\`, CURRENT_TIMESTAMP AS _silver_loaded_at
+FROM ranked
+WHERE _rn = 1;",
+}
+`;
+
+exports[`regression · dataset 6 > profile is stable 1`] = `
+{
+  "columnCount": 6,
+  "columnStats": [
+    {
+      "inferredType": "string",
+      "name": "reading_id",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "device_id",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "reading_ts",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "region",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "numeric",
+      "name": "temperature_c",
+      "nullPct": 94.7,
+    },
+    {
+      "inferredType": "numeric",
+      "name": "humidity_pct",
+      "nullPct": 94.8,
+    },
+  ],
+  "qualityIssues": [
+    {
+      "column": "region",
+      "kind": "constant_column",
+    },
+    {
+      "column": "temperature_c",
+      "kind": "high_null_rate",
+    },
+    {
+      "column": "humidity_pct",
+      "kind": "high_null_rate",
+    },
+  ],
+  "rowCount": 2500,
+}
+`;
+
+exports[`regression · dataset 7 > IaC artifacts are stable · aws 1`] = `
+{
+  "airflow": "from datetime import datetime, timedelta
+from airflow import DAG
+from airflow.operators.empty import EmptyOperator
+
+default_args = {"retries": 2, "retry_delay": timedelta(minutes=5)}
+
+with DAG(
+    dag_id="delta_bronze_finance_medallion",
+    start_date=datetime(2024, 1, 1),
+    schedule="0 3 * * *",
+    catchup=False,
+    default_args=default_args,
+    tags=["aws", "medallion"],
+) as dag:
+    land_bronze = EmptyOperator(task_id="land_bronze")
+    build_silver = EmptyOperator(task_id="build_silver")
+    build_gold = EmptyOperator(task_id="build_gold")
+    quality_checks = EmptyOperator(task_id="quality_checks")
+
+    land_bronze >> build_silver >> quality_checks >> build_gold
+",
+  "bicep": null,
+  "terraform": "terraform {
+  required_providers {
+    aws = { source = "hashicorp/aws", version = "~> 5.0" }
+  }
+}
+
+provider "aws" {
+  region = "us-east-1"
+}
+
+resource "aws_s3_bucket" "lake" {
+  bucket = "delta-finance"
+}
+
+resource "aws_s3_bucket_versioning" "lake" {
+  bucket = aws_s3_bucket.lake.id
+  versioning_configuration { status = "Enabled" }
+}
+
+resource "aws_glue_catalog_database" "bronze" {
+  name = "delta_bronze"
+}
+
+resource "aws_glue_catalog_table" "finance" {
+  name          = "finance"
+  database_name = aws_glue_catalog_database.bronze.name
+  table_type    = "EXTERNAL_TABLE"
+
+  storage_descriptor {
+    location      = "s3://delta-finance/bronze/finance/"
+    input_format  = "org.apache.hadoop.mapred.TextInputFormat"
+    output_format = "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat"
+
+    columns { name = "txn_id", type = "string" }
+    columns { name = "account_id", type = "string" }
+    columns { name = "posted_date", type = "string" }
+    columns { name = "region", type = "string" }
+    columns { name = "currency", type = "string" }
+    columns { name = "amount", type = "double" }
+    columns { name = "balance_after", type = "double" }
+  }
+}
+",
+}
+`;
+
+exports[`regression · dataset 7 > IaC artifacts are stable · azure 1`] = `
+{
+  "airflow": "from datetime import datetime, timedelta
+from airflow import DAG
+from airflow.operators.empty import EmptyOperator
+
+default_args = {"retries": 2, "retry_delay": timedelta(minutes=5)}
+
+with DAG(
+    dag_id="delta_bronze_finance_medallion",
+    start_date=datetime(2024, 1, 1),
+    schedule="0 3 * * *",
+    catchup=False,
+    default_args=default_args,
+    tags=["azure", "medallion"],
+) as dag:
+    land_bronze = EmptyOperator(task_id="land_bronze")
+    build_silver = EmptyOperator(task_id="build_silver")
+    build_gold = EmptyOperator(task_id="build_gold")
+    quality_checks = EmptyOperator(task_id="quality_checks")
+
+    land_bronze >> build_silver >> quality_checks >> build_gold
+",
+  "bicep": "param location string = 'eastus'
+
+resource lake 'Microsoft.Storage/storageAccounts@2023-01-01' = {
+  name: 'deltafinance'
+  location: location
+  sku: { name: 'Standard_LRS' }
+  kind: 'StorageV2'
+  properties: { isHnsEnabled: true }
+}
+
+resource bronze 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-01-01' = {
+  name: '\${lake.name}/default/finance'
+  properties: { publicAccess: 'None' }
+}
+",
+  "terraform": "terraform {
+  required_providers {
+    azurerm = { source = "hashicorp/azurerm", version = "~> 3.0" }
+  }
+}
+
+provider "azurerm" {
+  features {}
+}
+
+resource "azurerm_storage_account" "lake" {
+  name                     = "deltafinance"
+  resource_group_name      = "delta_bronze-rg"
+  location                 = "eastus"
+  account_tier             = "Standard"
+  account_replication_type = "LRS"
+  is_hns_enabled           = true
+}
+
+resource "azurerm_storage_container" "bronze" {
+  name                  = "finance"
+  storage_account_name  = azurerm_storage_account.lake.name
+  container_access_type = "private"
+}
+",
+}
+`;
+
+exports[`regression · dataset 7 > IaC artifacts are stable · gcp 1`] = `
+{
+  "airflow": "from datetime import datetime, timedelta
+from airflow import DAG
+from airflow.operators.empty import EmptyOperator
+
+default_args = {"retries": 2, "retry_delay": timedelta(minutes=5)}
+
+with DAG(
+    dag_id="delta_bronze_finance_medallion",
+    start_date=datetime(2024, 1, 1),
+    schedule="0 3 * * *",
+    catchup=False,
+    default_args=default_args,
+    tags=["gcp", "medallion"],
+) as dag:
+    land_bronze = EmptyOperator(task_id="land_bronze")
+    build_silver = EmptyOperator(task_id="build_silver")
+    build_gold = EmptyOperator(task_id="build_gold")
+    quality_checks = EmptyOperator(task_id="quality_checks")
+
+    land_bronze >> build_silver >> quality_checks >> build_gold
+",
+  "bicep": null,
+  "terraform": "terraform {
+  required_providers {
+    google = { source = "hashicorp/google", version = "~> 5.0" }
+  }
+}
+
+provider "google" {
+  region = "us"
+}
+
+resource "google_storage_bucket" "lake" {
+  name                        = "delta-finance"
+  location                    = "US"
+  uniform_bucket_level_access = true
+}
+
+resource "google_bigquery_dataset" "bronze" {
+  dataset_id = "delta_bronze"
+  location   = "US"
+}
+
+resource "google_bigquery_table" "finance" {
+  dataset_id = google_bigquery_dataset.bronze.dataset_id
+  table_id   = "finance"
+
+  schema = jsonencode([
+    { name = "txn_id", type = "STRING", mode = "NULLABLE" },
+    { name = "account_id", type = "STRING", mode = "NULLABLE" },
+    { name = "posted_date", type = "STRING", mode = "NULLABLE" },
+    { name = "region", type = "STRING", mode = "NULLABLE" },
+    { name = "currency", type = "STRING", mode = "NULLABLE" },
+    { name = "amount", type = "FLOAT64", mode = "NULLABLE" },
+    { name = "balance_after", type = "FLOAT64", mode = "NULLABLE" }
+  ])
+}
+",
+}
+`;
+
+exports[`regression · dataset 7 > cost breakdown is stable 1`] = `
+[
+  {
+    "cloud": "aws",
+    "compute": 39,
+    "egress": 0.45,
+    "etl": 13.2,
+    "overhead": 31.33,
+    "query": 10,
+    "storage": 0,
+    "total": 93.98,
+  },
+  {
+    "cloud": "gcp",
+    "compute": 7.2,
+    "egress": 0.6,
+    "etl": 13.2,
+    "overhead": 16.75,
+    "query": 12.5,
+    "storage": 0,
+    "total": 50.25,
+  },
+  {
+    "cloud": "azure",
+    "compute": 144,
+    "egress": 0.43,
+    "etl": 15,
+    "overhead": 84.72,
+    "query": 10,
+    "storage": 0,
+    "total": 254.15,
+  },
+]
+`;
+
+exports[`regression · dataset 7 > fixture bytes are stable 1`] = `
+{
+  "bytes": 87540,
+  "fileName": "finance_dupes.csv",
+  "lines": 1617,
+}
+`;
+
+exports[`regression · dataset 7 > generated SQL is stable · aws 1`] = `
+{
+  "bronze": "CREATE EXTERNAL TABLE IF NOT EXISTS "delta_bronze"."finance" (
+  "txn_id" STRING,
+  "account_id" STRING,
+  "posted_date" STRING,
+  "region" STRING,
+  "currency" STRING,
+  "amount" DOUBLE,
+  "balance_after" DOUBLE
+)
+ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
+LOCATION 's3://delta-finance/bronze/finance/'
+TBLPROPERTIES ('skip.header.line.count'='1');",
+  "gold": "CREATE OR REPLACE TABLE "delta_gold"."finance_agg" AS
+SELECT
+    "txn_id",
+    "account_id",
+    SUM("amount") AS "sum_amount",
+    COUNT(*) AS "row_count"
+FROM "delta_silver"."finance"
+GROUP BY "txn_id", "account_id";",
+  "quality": "SELECT COUNT(*) AS metric FROM "delta_silver"."finance" WHERE "txn_id" IS NULL",
+  "silver": "CREATE OR REPLACE TABLE "delta_silver"."finance" AS
+WITH typed AS (
+  SELECT
+    NULLIF(TRIM(CAST("txn_id" AS STRING)), '') AS "txn_id",
+    NULLIF(TRIM(CAST("account_id" AS STRING)), '') AS "account_id",
+    NULLIF(TRIM(CAST("posted_date" AS STRING)), '') AS "posted_date",
+    NULLIF(TRIM(CAST("region" AS STRING)), '') AS "region",
+    NULLIF(TRIM(CAST("currency" AS STRING)), '') AS "currency",
+    TRY_CAST("amount" AS DOUBLE) AS "amount",
+    TRY_CAST("balance_after" AS DOUBLE) AS "balance_after"
+  FROM "delta_bronze"."finance"
+), ranked AS (
+  SELECT typed.*, ROW_NUMBER() OVER (PARTITION BY "txn_id" ORDER BY "txn_id") AS _rn
+  FROM typed
+)
+SELECT "txn_id", "account_id", "posted_date", "region", "currency", "amount", "balance_after", CURRENT_TIMESTAMP AS _silver_loaded_at
+FROM ranked
+WHERE _rn = 1;",
+}
+`;
+
+exports[`regression · dataset 7 > generated SQL is stable · azure 1`] = `
+{
+  "bronze": "CREATE EXTERNAL TABLE [delta_bronze].[dbo].[finance] (
+  [txn_id] NVARCHAR(4000),
+  [account_id] NVARCHAR(4000),
+  [posted_date] NVARCHAR(4000),
+  [region] NVARCHAR(4000),
+  [currency] NVARCHAR(4000),
+  [amount] FLOAT,
+  [balance_after] FLOAT
+)
+WITH (
+  LOCATION = 'bronze/finance/',
+  DATA_SOURCE = [delta_bronze_src],
+  FILE_FORMAT = [csv_with_header]
+);",
+  "gold": "IF OBJECT_ID('delta_gold.dbo.finance_agg', 'U') IS NOT NULL DROP TABLE [delta_gold].[dbo].[finance_agg];
+SELECT * INTO [delta_gold].[dbo].[finance_agg] FROM (
+SELECT
+    [txn_id],
+    [account_id],
+    SUM([amount]) AS [sum_amount],
+    COUNT(*) AS [row_count]
+FROM [delta_silver].[dbo].[finance]
+GROUP BY [txn_id], [account_id]
+) AS g;",
+  "quality": "SELECT COUNT(*) AS metric FROM [delta_silver].[dbo].[finance] WHERE [txn_id] IS NULL",
+  "silver": "IF OBJECT_ID('delta_silver.dbo.finance', 'U') IS NOT NULL DROP TABLE [delta_silver].[dbo].[finance];
+SELECT * INTO [delta_silver].[dbo].[finance] FROM (
+WITH typed AS (
+  SELECT
+    NULLIF(LTRIM(RTRIM(CAST([txn_id] AS NVARCHAR(4000)))), '') AS [txn_id],
+    NULLIF(LTRIM(RTRIM(CAST([account_id] AS NVARCHAR(4000)))), '') AS [account_id],
+    NULLIF(LTRIM(RTRIM(CAST([posted_date] AS NVARCHAR(4000)))), '') AS [posted_date],
+    NULLIF(LTRIM(RTRIM(CAST([region] AS NVARCHAR(4000)))), '') AS [region],
+    NULLIF(LTRIM(RTRIM(CAST([currency] AS NVARCHAR(4000)))), '') AS [currency],
+    TRY_CAST([amount] AS FLOAT) AS [amount],
+    TRY_CAST([balance_after] AS FLOAT) AS [balance_after]
+  FROM [delta_bronze].[dbo].[finance]
+), ranked AS (
+  SELECT typed.*, ROW_NUMBER() OVER (PARTITION BY [txn_id] ORDER BY [txn_id]) AS _rn
+  FROM typed
+)
+SELECT [txn_id], [account_id], [posted_date], [region], [currency], [amount], [balance_after], SYSUTCDATETIME() AS _silver_loaded_at
+FROM ranked
+WHERE _rn = 1
+) AS s;",
+}
+`;
+
+exports[`regression · dataset 7 > generated SQL is stable · gcp 1`] = `
+{
+  "bronze": "CREATE EXTERNAL TABLE IF NOT EXISTS \`delta_bronze.finance\` (
+  \`txn_id\` STRING,
+  \`account_id\` STRING,
+  \`posted_date\` STRING,
+  \`region\` STRING,
+  \`currency\` STRING,
+  \`amount\` FLOAT64,
+  \`balance_after\` FLOAT64
+)
+OPTIONS (
+  format = 'CSV',
+  skip_leading_rows = 1,
+  uris = ['gs://delta-finance/bronze/finance/*']
+);",
+  "gold": "CREATE OR REPLACE TABLE \`delta_gold.finance_agg\` AS
+SELECT
+    \`txn_id\`,
+    \`account_id\`,
+    SUM(\`amount\`) AS \`sum_amount\`,
+    COUNT(*) AS \`row_count\`
+FROM \`delta_silver.finance\`
+GROUP BY \`txn_id\`, \`account_id\`;",
+  "quality": "SELECT COUNT(*) AS metric FROM \`delta_silver.finance\` WHERE \`txn_id\` IS NULL",
+  "silver": "CREATE OR REPLACE TABLE \`delta_silver.finance\` AS
+WITH typed AS (
+  SELECT
+    NULLIF(TRIM(CAST(\`txn_id\` AS STRING)), '') AS \`txn_id\`,
+    NULLIF(TRIM(CAST(\`account_id\` AS STRING)), '') AS \`account_id\`,
+    NULLIF(TRIM(CAST(\`posted_date\` AS STRING)), '') AS \`posted_date\`,
+    NULLIF(TRIM(CAST(\`region\` AS STRING)), '') AS \`region\`,
+    NULLIF(TRIM(CAST(\`currency\` AS STRING)), '') AS \`currency\`,
+    SAFE_CAST(\`amount\` AS FLOAT64) AS \`amount\`,
+    SAFE_CAST(\`balance_after\` AS FLOAT64) AS \`balance_after\`
+  FROM \`delta_bronze.finance\`
+), ranked AS (
+  SELECT typed.*, ROW_NUMBER() OVER (PARTITION BY \`txn_id\` ORDER BY \`txn_id\`) AS _rn
+  FROM typed
+)
+SELECT \`txn_id\`, \`account_id\`, \`posted_date\`, \`region\`, \`currency\`, \`amount\`, \`balance_after\`, CURRENT_TIMESTAMP AS _silver_loaded_at
+FROM ranked
+WHERE _rn = 1;",
+}
+`;
+
+exports[`regression · dataset 7 > profile is stable 1`] = `
+{
+  "columnCount": 7,
+  "columnStats": [
+    {
+      "inferredType": "string",
+      "name": "txn_id",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "account_id",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "posted_date",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "region",
+      "nullPct": 0,
+    },
+    {
+      "inferredType": "string",
+      "name": "currency",
+      "nullPct": 40.7,
+    },
+    {
+      "inferredType": "numeric",
+      "name": "amount",
+      "nullPct": 39.1,
+    },
+    {
+      "inferredType": "numeric",
+      "name": "balance_after",
+      "nullPct": 0,
+    },
+  ],
+  "qualityIssues": [
+    {
+      "column": "currency",
+      "kind": "high_null_rate",
+    },
+    {
+      "column": "amount",
+      "kind": "high_null_rate",
+    },
+    {
+      "column": null,
+      "kind": "duplicate_rows",
+    },
+  ],
+  "rowCount": 1616,
 }
 `;

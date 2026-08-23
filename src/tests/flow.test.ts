@@ -59,9 +59,17 @@ describe.each(SYNTHETIC_DATASETS)("full flow: $name", (spec: SyntheticSpec) => {
       const kinds = profile.qualityIssues.map((q) => q.kind);
       expect(kinds.includes("duplicate_rows")).toBe(spec.expect.expectDuplicates);
       expect(kinds.includes("high_null_rate")).toBe(spec.expect.expectHighNullColumn);
+      if (spec.expect.expectConstantColumn !== undefined) {
+        expect(kinds.includes("constant_column")).toBe(spec.expect.expectConstantColumn);
+      }
+      if (spec.expect.minTopCardinality !== undefined) {
+        const top = Math.max(...profile.columnStats.map((s) => s.distinct));
+        expect(top).toBeGreaterThanOrEqual(spec.expect.minTopCardinality);
+      }
       return kinds.length ? kinds.join(", ") : "no issues (as expected)";
     });
   });
+
 
   it("step 3 · proposes non-distorting cleaning", () => {
     record(spec.name, "cleaning-proposals", () => {

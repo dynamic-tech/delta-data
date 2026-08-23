@@ -256,9 +256,9 @@ function hex(rand: () => number, len: number) {
   return s;
 }
 
-/** Zipf-ish pick: index 0 dominates, tail decays as 1/(rank+1). */
-function zipfPick<T>(rand: () => number, values: T[]): T {
-  const weights = values.map((_, i) => 1 / (i + 1));
+/** Zipf-ish pick: index 0 dominates, tail decays as 1/(rank+1)^exponent. */
+function zipfPick<T>(rand: () => number, values: T[], exponent = 1): T {
+  const weights = values.map((_, i) => 1 / Math.pow(i + 1, exponent));
   const total = weights.reduce((a, b) => a + b, 0);
   let r = rand() * total;
   for (let i = 0; i < values.length; i++) {
@@ -269,8 +269,8 @@ function zipfPick<T>(rand: () => number, values: T[]): T {
 }
 
 
-function pickRegion(rand: () => number, regions: Record<string, number>) {
-  const entries = Object.entries(regions);
+function pickRegion(rand: () => number, regions: Record<string, number>, exponent = 1) {
+  const entries = Object.entries(regions).map(([k, w]) => [k, Math.pow(w, exponent)] as const);
   const total = entries.reduce((a, [, w]) => a + w, 0);
   let r = rand() * total;
   for (const [k, w] of entries) {
@@ -281,7 +281,9 @@ function pickRegion(rand: () => number, regions: Record<string, number>) {
 }
 
 function buildRow(spec: SyntheticSpec, i: number, rand: () => number): string[] {
-  const region = pickRegion(rand, spec.regions);
+  const skew = spec.skewExponent ?? 1;
+  const card = spec.cardinalityScale ?? 1;
+  const region = pickRegion(rand, spec.regions, skew);
   const day = 1 + Math.floor(rand() * 28);
   const month = 1 + Math.floor(rand() * 9);
   const date = `2026-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
@@ -289,7 +291,7 @@ function buildRow(spec: SyntheticSpec, i: number, rand: () => number): string[] 
     case "orders":
       return [
         `ORD-${100000 + i}`,
-        `CUST-${String(1 + Math.floor(rand() * 300)).padStart(4, "0")}`,
+        `CUST-${String(1 + Math.floor(rand() * Math.round(300 * card))).padStart(4, "0")}`,
         date,
         region,
         ["web", "mobile", "partner"][Math.floor(rand() * 3)],

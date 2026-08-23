@@ -24,14 +24,19 @@ export type SyntheticSpec = {
   duplicateRate: number;
   /** region distribution; weights need not sum to 1 */
   regions: Record<string, number>;
-  schema: "orders" | "events" | "iot" | "finance";
+  schema: "orders" | "events" | "iot" | "finance" | "wide_events";
   /** expectations the flow suite asserts against */
   expect: {
     minColumns: number;
     expectDuplicates: boolean;
     expectHighNullColumn: boolean;
+    /** at least one column with a single distinct value */
+    expectConstantColumn?: boolean;
+    /** minimum distinct values on the highest-cardinality column */
+    minTopCardinality?: number;
   };
 };
+
 
 export const SYNTHETIC_DATASETS: SyntheticSpec[] = [
   {

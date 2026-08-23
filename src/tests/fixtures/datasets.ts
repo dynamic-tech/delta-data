@@ -25,6 +25,10 @@ export type SyntheticSpec = {
   /** region distribution; weights need not sum to 1 */
   regions: Record<string, number>;
   schema: "orders" | "events" | "iot" | "finance" | "wide_events";
+  /** multiplier applied to the fixture's on-disk size when estimating cost, so
+   * small deterministic fixtures can still stress production-scale pricing */
+  costScaleFactor?: number;
+
   /** expectations the flow suite asserts against */
   expect: {
     minColumns: number;

@@ -84,7 +84,7 @@ export async function downloadStressReport(results: StressResult[], fileName = "
     });
 
     autoTable(doc, {
-      head: [["Cloud", "Storage", "Query", "Compute", "ETL", "Egress", "Overhead", "Total", "Δ vs cheapest"]],
+      head: [["Cloud", "Storage", "Query", "Compute", "ETL", "Egress", "Overhead", "Total", "Diff vs cheapest"]],
       body: r.costs.map((c) => [
         c.cloud.toUpperCase(),
         usd(c.storage),

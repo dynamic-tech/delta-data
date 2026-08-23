@@ -301,8 +301,8 @@ function buildRow(spec: SyntheticSpec, i: number, rand: () => number): string[] 
     case "events":
       return [
         `EVT-${200000 + i}`,
-        `SESS-${String(1 + Math.floor(rand() * 800)).padStart(5, "0")}`,
-        `USR-${String(1 + Math.floor(rand() * 500)).padStart(5, "0")}`,
+        `SESS-${String(1 + Math.floor(rand() * Math.round(800 * card))).padStart(5, "0")}`,
+        `USR-${String(1 + Math.floor(rand() * Math.round(500 * card))).padStart(5, "0")}`,
         `${date}T${String(Math.floor(rand() * 24)).padStart(2, "0")}:00:00Z`,
         region,
         ["/", "/pricing", "/docs", "/checkout"][Math.floor(rand() * 4)],
@@ -312,7 +312,7 @@ function buildRow(spec: SyntheticSpec, i: number, rand: () => number): string[] 
     case "iot":
       return [
         `RD-${300000 + i}`,
-        `DEV-${String(1 + Math.floor(rand() * 60)).padStart(4, "0")}`,
+        `DEV-${String(1 + Math.floor(rand() * Math.round(60 * card))).padStart(4, "0")}`,
         `${date}T${String(Math.floor(rand() * 24)).padStart(2, "0")}:30:00Z`,
         region,
         (-10 + rand() * 55).toFixed(3),
@@ -321,7 +321,7 @@ function buildRow(spec: SyntheticSpec, i: number, rand: () => number): string[] 
     case "finance":
       return [
         `TXN-${400000 + i}`,
-        `ACC-${String(1 + Math.floor(rand() * 200)).padStart(5, "0")}`,
+        `ACC-${String(1 + Math.floor(rand() * Math.round(200 * card))).padStart(5, "0")}`,
         date,
         region,
         ["USD", "EUR", "GBP"][Math.floor(rand() * 3)],
@@ -334,16 +334,16 @@ function buildRow(spec: SyntheticSpec, i: number, rand: () => number): string[] 
         hex(rand, 32),
         `sess_${hex(rand, 12)}`,
         `usr_${hex(rand, 10)}`,
-        `acct_${String(1 + Math.floor(rand() * 25000)).padStart(6, "0")}`,
+        `acct_${String(1 + Math.floor(rand() * Math.round(25000 * card))).padStart(6, "0")}`,
         `${date}T${String(Math.floor(rand() * 24)).padStart(2, "0")}:${String(Math.floor(rand() * 60)).padStart(2, "0")}:00Z`,
         region,
         `${region}-${1 + Math.floor(rand() * 3)}`,
-        `https://app.example.com/${zipfPick(rand, ["", "pricing", "docs", "checkout", "settings", "admin", "beta"])}`,
-        zipfPick(rand, ["google.com", "x.com", "news.ycombinator.com", "reddit.com", "partner.example.net"]),
-        zipfPick(rand, ["desktop", "ios", "android", "tablet", "tv"]),
-        `${zipfPick(rand, ["17", "16", "15", "14"])}.${Math.floor(rand() * 9)}.${Math.floor(rand() * 9)}`,
-        `build-${2000 + Math.floor(rand() * 800)}`,
-        zipfPick(rand, ["control", "variant_a", "variant_b", "variant_c"]),
+        `https://app.example.com/${zipfPick(rand, ["", "pricing", "docs", "checkout", "settings", "admin", "beta"], skew)}`,
+        zipfPick(rand, ["google.com", "x.com", "news.ycombinator.com", "reddit.com", "partner.example.net"], skew),
+        zipfPick(rand, ["desktop", "ios", "android", "tablet", "tv"], skew),
+        `${zipfPick(rand, ["17", "16", "15", "14"], skew)}.${Math.floor(rand() * 9)}.${Math.floor(rand() * 9)}`,
+        `build-${2000 + Math.floor(rand() * Math.round(800 * card))}`,
+        zipfPick(rand, ["control", "variant_a", "variant_b", "variant_c"], skew),
         "v3",
         String(5 + Math.floor(rand() * 9000)),
         String(200 + Math.floor(rand() * 250000)),

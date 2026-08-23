@@ -94,6 +94,55 @@ export const SYNTHETIC_DATASETS: SyntheticSpec[] = [
     schema: "finance",
     expect: { minColumns: 7, expectDuplicates: true, expectHighNullColumn: false },
   },
+  {
+    name: "Wide clickstream (extreme cardinality, zipf region skew)",
+    fileName: "wide_events_skew.csv",
+    seed: 21,
+    rows: 4000,
+    nullRate: 0.03,
+    duplicateRate: 0,
+    regions: { "us-east": 100, "us-west": 12, emea: 4, apac: 2, latam: 1, mea: 1 },
+    schema: "wide_events",
+    expect: {
+      minColumns: 16,
+      expectDuplicates: false,
+      expectHighNullColumn: false,
+      expectConstantColumn: true,
+      minTopCardinality: 3500,
+    },
+  },
+  {
+    name: "Sparse telemetry (95% nulls, single region)",
+    fileName: "iot_sparse.csv",
+    seed: 22,
+    rows: 2500,
+    nullRate: 0.95,
+    duplicateRate: 0,
+    regions: { "us-west": 1 },
+    schema: "iot",
+    expect: {
+      minColumns: 6,
+      expectDuplicates: false,
+      expectHighNullColumn: true,
+      expectConstantColumn: true,
+    },
+  },
+  {
+    name: "Duplicate-heavy ledger (60% verbatim duplication)",
+    fileName: "finance_dupes.csv",
+    seed: 23,
+    rows: 1000,
+    nullRate: 0.4,
+    duplicateRate: 0.6,
+    regions: { emea: 40, "us-east": 1 },
+    schema: "finance",
+    expect: {
+      minColumns: 7,
+      expectDuplicates: true,
+      expectHighNullColumn: true,
+    },
+  },
+
 ];
 
 const SCHEMAS: Record<SyntheticSpec["schema"], { header: string[]; nullable: string[] }> = {

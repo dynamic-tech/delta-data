@@ -101,6 +101,8 @@ export const SYNTHETIC_DATASETS: SyntheticSpec[] = [
   {
     name: "Wide clickstream (extreme cardinality, zipf region skew)",
     fileName: "wide_events_skew.csv",
+    costScaleFactor: 250000,
+
     seed: 21,
     rows: 4000,
     nullRate: 0.03,

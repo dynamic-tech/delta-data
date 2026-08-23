@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -289,9 +289,8 @@ function StressPage() {
                   </TableHeader>
                   <TableBody>
                     {results.map((r) => (
-                      <>
+                      <Fragment key={r.fileName}>
                         <TableRow
-                          key={r.fileName}
                           className="cursor-pointer"
                           onClick={() => setOpenFixture(openFixture === r.fileName ? null : r.fileName)}
                         >
@@ -311,7 +310,7 @@ function StressPage() {
                           </TableCell>
                         </TableRow>
                         {openFixture === r.fileName && (
-                          <TableRow key={`${r.fileName}-detail`}>
+                          <TableRow>
                             <TableCell colSpan={10} className="bg-muted/30">
                               <div className="grid gap-4 md:grid-cols-2 py-2">
                                 <div>
@@ -379,7 +378,7 @@ function StressPage() {
                             </TableCell>
                           </TableRow>
                         )}
-                      </>
+                      </Fragment>
                     ))}
                   </TableBody>
                 </Table>

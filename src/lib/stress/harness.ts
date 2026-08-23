@@ -80,7 +80,8 @@ export function columnsFromProfile(profile: DatasetProfile): Col[] {
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
 function check(id: string, label: string, actual: number, bound: string, passed: boolean): Check {
-  return { id, label, actual: Number.isFinite(actual) ? +actual.toFixed(4) : 0, bound, passed };
+  const tidyBound = bound.replace(/\d+\.\d{3,}/g, (m) => String(+Number(m).toFixed(2)));
+  return { id, label, actual: Number.isFinite(actual) ? +actual.toFixed(4) : 0, bound: tidyBound, passed };
 }
 
 export function runStressFixture(spec: SyntheticSpec): StressResult {

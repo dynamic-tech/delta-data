@@ -104,8 +104,9 @@ describe.each(SYNTHETIC_DATASETS)("full flow: $name", (spec: SyntheticSpec) => {
         expect(b.total).toBeGreaterThan(0);
         expect(Number.isFinite(b.total)).toBe(true);
         const sum = b.storage + b.query + b.compute + b.etl + b.egress + b.overhead;
-        // relative tolerance: totals can reach millions on scaled fixtures
-        expect(Math.abs(sum - b.total) / Math.max(b.total, 1)).toBeLessThan(1e-6);
+        // relative tolerance: components are rounded, totals reach millions on scaled fixtures
+        expect(Math.abs(sum - b.total) / Math.max(b.total, 1)).toBeLessThan(1e-3);
+
 
       }
       return all.map((b) => `${b.cloud}=$${b.total.toFixed(2)}`).join(" ");

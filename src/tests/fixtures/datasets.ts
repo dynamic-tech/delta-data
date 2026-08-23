@@ -266,7 +266,29 @@ function buildRow(spec: SyntheticSpec, i: number, rand: () => number): string[] 
         ((rand() < 0.4 ? -1 : 1) * rand() * 5000).toFixed(2),
         (rand() * 90000).toFixed(2),
       ];
+    case "wide_events":
+      return [
+        `evt_${hex(rand, 16)}${i}`,
+        hex(rand, 32),
+        `sess_${hex(rand, 12)}`,
+        `usr_${hex(rand, 10)}`,
+        `acct_${String(1 + Math.floor(rand() * 25000)).padStart(6, "0")}`,
+        `${date}T${String(Math.floor(rand() * 24)).padStart(2, "0")}:${String(Math.floor(rand() * 60)).padStart(2, "0")}:00Z`,
+        region,
+        `${region}-${1 + Math.floor(rand() * 3)}`,
+        `https://app.example.com/${zipfPick(rand, ["", "pricing", "docs", "checkout", "settings", "admin", "beta"])}`,
+        zipfPick(rand, ["google.com", "x.com", "news.ycombinator.com", "reddit.com", "partner.example.net"]),
+        zipfPick(rand, ["desktop", "ios", "android", "tablet", "tv"]),
+        `${zipfPick(rand, ["17", "16", "15", "14"])}.${Math.floor(rand() * 9)}.${Math.floor(rand() * 9)}`,
+        `build-${2000 + Math.floor(rand() * 800)}`,
+        zipfPick(rand, ["control", "variant_a", "variant_b", "variant_c"]),
+        "v3",
+        String(5 + Math.floor(rand() * 9000)),
+        String(200 + Math.floor(rand() * 250000)),
+        (rand() < 0.85 ? 0 : rand() * 480).toFixed(2),
+      ];
   }
+
 }
 
 export function generateCsv(spec: SyntheticSpec): string {

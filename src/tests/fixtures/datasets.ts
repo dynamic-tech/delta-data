@@ -13,6 +13,30 @@ function mulberry32(seed: number) {
   };
 }
 
+/** Explicit, automatically-validated pass/fail bounds for a stress fixture. */
+export type StressThresholds = {
+  minRows: number;
+  maxRows: number;
+  minColumns: number;
+  /** band for the worst column's null percentage */
+  minMaxNullPct: number;
+  maxMaxNullPct: number;
+  /** band for duplicate rows as a percentage of profiled rows */
+  minDuplicatePct: number;
+  maxDuplicatePct: number;
+  minTopCardinality: number;
+  maxConstantColumns: number;
+  minIssues: number;
+  maxIssues: number;
+  /** band for the cheapest cloud's monthly estimate, USD */
+  minCheapestUsd: number;
+  maxCheapestUsd: number;
+  /** max acceptable (dearest - cheapest) / cheapest, percent */
+  maxSpreadPct: number;
+  maxRuntimeMs: number;
+  minCellsPerSecond: number;
+};
+
 export type SyntheticSpec = {
   name: string;
   fileName: string;
@@ -28,6 +52,12 @@ export type SyntheticSpec = {
   /** multiplier applied to the fixture's on-disk size when estimating cost, so
    * small deterministic fixtures can still stress production-scale pricing */
   costScaleFactor?: number;
+  /** multiplies the identifier key space on high-cardinality columns (default 1) */
+  cardinalityScale?: number;
+  /** exponent applied to zipf/region weights: >1 concentrates, <1 flattens (default 1) */
+  skewExponent?: number;
+  /** per-fixture overrides on top of defaultThresholds() */
+  thresholds?: Partial<StressThresholds>;
 
   /** expectations the flow suite asserts against */
   expect: {
@@ -40,6 +70,30 @@ export type SyntheticSpec = {
     minTopCardinality?: number;
   };
 };
+
+/** Bounds derived from the fixture's own knobs; per-fixture `thresholds` win. */
+export function defaultThresholds(spec: SyntheticSpec): StressThresholds {
+  const nullPct = spec.nullRate * 100;
+  const dupPct = (spec.duplicateRate / (1 + spec.duplicateRate)) * 100;
+  return {
+    minRows: spec.rows,
+    maxRows: Math.ceil(spec.rows * (1 + spec.duplicateRate) * 1.2) + 25,
+    minColumns: spec.expect.minColumns,
+    minMaxNullPct: spec.expect.expectHighNullColumn ? Math.max(nullPct - 12, 20.01) : 0,
+    maxMaxNullPct: spec.expect.expectHighNullColumn ? Math.min(nullPct + 12, 100) : 20,
+    minDuplicatePct: spec.expect.expectDuplicates ? Math.max(dupPct - 5, 0.01) : 0,
+    maxDuplicatePct: spec.expect.expectDuplicates ? dupPct + 8 : 0,
+    minTopCardinality: spec.expect.minTopCardinality ?? 2,
+    maxConstantColumns: spec.expect.expectConstantColumn === false ? 0 : 8,
+    minIssues: 0,
+    maxIssues: 60,
+    minCheapestUsd: 1,
+    maxCheapestUsd: 1e9,
+    maxSpreadPct: 400,
+    maxRuntimeMs: 8000,
+    minCellsPerSecond: 20000,
+  };
+}
 
 
 export const SYNTHETIC_DATASETS: SyntheticSpec[] = [

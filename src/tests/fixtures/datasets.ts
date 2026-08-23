@@ -160,9 +160,54 @@ const SCHEMAS: Record<SyntheticSpec["schema"], { header: string[]; nullable: str
   },
   finance: {
     header: ["txn_id", "account_id", "posted_date", "region", "currency", "amount", "balance_after"],
-    nullable: ["currency"],
+    nullable: ["currency", "amount"],
+  },
+  // Deliberately wide + high cardinality: hashed ids, a constant column, and a
+  // long-tail categorical to stress cost, cardinality and quality profiling.
+  wide_events: {
+    header: [
+      "event_uid",
+      "trace_id",
+      "session_id",
+      "user_id",
+      "account_id",
+      "event_ts",
+      "region",
+      "availability_zone",
+      "page_url",
+      "referrer_host",
+      "device",
+      "os_version",
+      "app_build",
+      "experiment_variant",
+      "schema_version",
+      "latency_ms",
+      "payload_bytes",
+      "revenue_usd",
+    ],
+    nullable: ["referrer_host", "revenue_usd"],
   },
 };
+
+/** Deterministic 32-bit hex hash, used for high-cardinality identifier columns. */
+function hex(rand: () => number, len: number) {
+  let s = "";
+  for (let i = 0; i < len; i++) s += "0123456789abcdef"[Math.floor(rand() * 16)];
+  return s;
+}
+
+/** Zipf-ish pick: index 0 dominates, tail decays as 1/(rank+1). */
+function zipfPick<T>(rand: () => number, values: T[]): T {
+  const weights = values.map((_, i) => 1 / (i + 1));
+  const total = weights.reduce((a, b) => a + b, 0);
+  let r = rand() * total;
+  for (let i = 0; i < values.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return values[i];
+  }
+  return values[values.length - 1];
+}
+
 
 function pickRegion(rand: () => number, regions: Record<string, number>) {
   const entries = Object.entries(regions);

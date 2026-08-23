@@ -13,6 +13,30 @@ function mulberry32(seed: number) {
   };
 }
 
+/** Explicit, automatically-validated pass/fail bounds for a stress fixture. */
+export type StressThresholds = {
+  minRows: number;
+  maxRows: number;
+  minColumns: number;
+  /** band for the worst column's null percentage */
+  minMaxNullPct: number;
+  maxMaxNullPct: number;
+  /** band for duplicate rows as a percentage of profiled rows */
+  minDuplicatePct: number;
+  maxDuplicatePct: number;
+  minTopCardinality: number;
+  maxConstantColumns: number;
+  minIssues: number;
+  maxIssues: number;
+  /** band for the cheapest cloud's monthly estimate, USD */
+  minCheapestUsd: number;
+  maxCheapestUsd: number;
+  /** max acceptable (dearest - cheapest) / cheapest, percent */
+  maxSpreadPct: number;
+  maxRuntimeMs: number;
+  minCellsPerSecond: number;
+};
+
 export type SyntheticSpec = {
   name: string;
   fileName: string;
@@ -28,6 +52,12 @@ export type SyntheticSpec = {
   /** multiplier applied to the fixture's on-disk size when estimating cost, so
    * small deterministic fixtures can still stress production-scale pricing */
   costScaleFactor?: number;
+  /** multiplies the identifier key space on high-cardinality columns (default 1) */
+  cardinalityScale?: number;
+  /** exponent applied to zipf/region weights: >1 concentrates, <1 flattens (default 1) */
+  skewExponent?: number;
+  /** per-fixture overrides on top of defaultThresholds() */
+  thresholds?: Partial<StressThresholds>;
 
   /** expectations the flow suite asserts against */
   expect: {
@@ -40,6 +70,30 @@ export type SyntheticSpec = {
     minTopCardinality?: number;
   };
 };
+
+/** Bounds derived from the fixture's own knobs; per-fixture `thresholds` win. */
+export function defaultThresholds(spec: SyntheticSpec): StressThresholds {
+  const nullPct = spec.nullRate * 100;
+  const dupPct = (spec.duplicateRate / (1 + spec.duplicateRate)) * 100;
+  return {
+    minRows: spec.rows,
+    maxRows: Math.ceil(spec.rows * (1 + spec.duplicateRate) * 1.2) + 25,
+    minColumns: spec.expect.minColumns,
+    minMaxNullPct: spec.expect.expectHighNullColumn ? Math.max(nullPct - 12, 20.01) : 0,
+    maxMaxNullPct: spec.expect.expectHighNullColumn ? Math.min(nullPct + 12, 100) : 20,
+    minDuplicatePct: spec.expect.expectDuplicates ? Math.max(dupPct - 5, 0.01) : 0,
+    maxDuplicatePct: spec.expect.expectDuplicates ? dupPct + 8 : 0,
+    minTopCardinality: spec.expect.minTopCardinality ?? 2,
+    maxConstantColumns: spec.expect.expectConstantColumn === false ? 0 : 8,
+    minIssues: 0,
+    maxIssues: 60,
+    minCheapestUsd: 5,
+    maxCheapestUsd: 5e6,
+    maxSpreadPct: 600,
+    maxRuntimeMs: 8000,
+    minCellsPerSecond: 20000,
+  };
+}
 
 
 export const SYNTHETIC_DATASETS: SyntheticSpec[] = [
@@ -109,6 +163,7 @@ export const SYNTHETIC_DATASETS: SyntheticSpec[] = [
     duplicateRate: 0,
     regions: { "us-east": 100, "us-west": 12, emea: 4, apac: 2, latam: 1, mea: 1 },
     schema: "wide_events",
+    thresholds: { minCheapestUsd: 550, maxCheapestUsd: 900, maxSpreadPct: 60 },
     expect: {
       minColumns: 16,
       expectDuplicates: false,
@@ -120,6 +175,7 @@ export const SYNTHETIC_DATASETS: SyntheticSpec[] = [
   {
     name: "Sparse telemetry (95% nulls, single region)",
     fileName: "iot_sparse.csv",
+    thresholds: { minCheapestUsd: 40, maxCheapestUsd: 70 },
     seed: 22,
     rows: 2500,
     nullRate: 0.95,
@@ -136,6 +192,7 @@ export const SYNTHETIC_DATASETS: SyntheticSpec[] = [
   {
     name: "Duplicate-heavy ledger (60% verbatim duplication)",
     fileName: "finance_dupes.csv",
+    thresholds: { minCheapestUsd: 40, maxCheapestUsd: 70, minDuplicatePct: 30, maxDuplicatePct: 45 },
     seed: 23,
     rows: 1000,
     nullRate: 0.4,
@@ -202,9 +259,9 @@ function hex(rand: () => number, len: number) {
   return s;
 }
 
-/** Zipf-ish pick: index 0 dominates, tail decays as 1/(rank+1). */
-function zipfPick<T>(rand: () => number, values: T[]): T {
-  const weights = values.map((_, i) => 1 / (i + 1));
+/** Zipf-ish pick: index 0 dominates, tail decays as 1/(rank+1)^exponent. */
+function zipfPick<T>(rand: () => number, values: T[], exponent = 1): T {
+  const weights = values.map((_, i) => 1 / Math.pow(i + 1, exponent));
   const total = weights.reduce((a, b) => a + b, 0);
   let r = rand() * total;
   for (let i = 0; i < values.length; i++) {
@@ -215,8 +272,8 @@ function zipfPick<T>(rand: () => number, values: T[]): T {
 }
 
 
-function pickRegion(rand: () => number, regions: Record<string, number>) {
-  const entries = Object.entries(regions);
+function pickRegion(rand: () => number, regions: Record<string, number>, exponent = 1) {
+  const entries = Object.entries(regions).map(([k, w]) => [k, Math.pow(w, exponent)] as const);
   const total = entries.reduce((a, [, w]) => a + w, 0);
   let r = rand() * total;
   for (const [k, w] of entries) {
@@ -227,7 +284,9 @@ function pickRegion(rand: () => number, regions: Record<string, number>) {
 }
 
 function buildRow(spec: SyntheticSpec, i: number, rand: () => number): string[] {
-  const region = pickRegion(rand, spec.regions);
+  const skew = spec.skewExponent ?? 1;
+  const card = spec.cardinalityScale ?? 1;
+  const region = pickRegion(rand, spec.regions, skew);
   const day = 1 + Math.floor(rand() * 28);
   const month = 1 + Math.floor(rand() * 9);
   const date = `2026-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
@@ -235,7 +294,7 @@ function buildRow(spec: SyntheticSpec, i: number, rand: () => number): string[] 
     case "orders":
       return [
         `ORD-${100000 + i}`,
-        `CUST-${String(1 + Math.floor(rand() * 300)).padStart(4, "0")}`,
+        `CUST-${String(1 + Math.floor(rand() * Math.round(300 * card))).padStart(4, "0")}`,
         date,
         region,
         ["web", "mobile", "partner"][Math.floor(rand() * 3)],
@@ -245,8 +304,8 @@ function buildRow(spec: SyntheticSpec, i: number, rand: () => number): string[] 
     case "events":
       return [
         `EVT-${200000 + i}`,
-        `SESS-${String(1 + Math.floor(rand() * 800)).padStart(5, "0")}`,
-        `USR-${String(1 + Math.floor(rand() * 500)).padStart(5, "0")}`,
+        `SESS-${String(1 + Math.floor(rand() * Math.round(800 * card))).padStart(5, "0")}`,
+        `USR-${String(1 + Math.floor(rand() * Math.round(500 * card))).padStart(5, "0")}`,
         `${date}T${String(Math.floor(rand() * 24)).padStart(2, "0")}:00:00Z`,
         region,
         ["/", "/pricing", "/docs", "/checkout"][Math.floor(rand() * 4)],
@@ -256,7 +315,7 @@ function buildRow(spec: SyntheticSpec, i: number, rand: () => number): string[] 
     case "iot":
       return [
         `RD-${300000 + i}`,
-        `DEV-${String(1 + Math.floor(rand() * 60)).padStart(4, "0")}`,
+        `DEV-${String(1 + Math.floor(rand() * Math.round(60 * card))).padStart(4, "0")}`,
         `${date}T${String(Math.floor(rand() * 24)).padStart(2, "0")}:30:00Z`,
         region,
         (-10 + rand() * 55).toFixed(3),
@@ -265,7 +324,7 @@ function buildRow(spec: SyntheticSpec, i: number, rand: () => number): string[] 
     case "finance":
       return [
         `TXN-${400000 + i}`,
-        `ACC-${String(1 + Math.floor(rand() * 200)).padStart(5, "0")}`,
+        `ACC-${String(1 + Math.floor(rand() * Math.round(200 * card))).padStart(5, "0")}`,
         date,
         region,
         ["USD", "EUR", "GBP"][Math.floor(rand() * 3)],
@@ -278,16 +337,16 @@ function buildRow(spec: SyntheticSpec, i: number, rand: () => number): string[] 
         hex(rand, 32),
         `sess_${hex(rand, 12)}`,
         `usr_${hex(rand, 10)}`,
-        `acct_${String(1 + Math.floor(rand() * 25000)).padStart(6, "0")}`,
+        `acct_${String(1 + Math.floor(rand() * Math.round(25000 * card))).padStart(6, "0")}`,
         `${date}T${String(Math.floor(rand() * 24)).padStart(2, "0")}:${String(Math.floor(rand() * 60)).padStart(2, "0")}:00Z`,
         region,
         `${region}-${1 + Math.floor(rand() * 3)}`,
-        `https://app.example.com/${zipfPick(rand, ["", "pricing", "docs", "checkout", "settings", "admin", "beta"])}`,
-        zipfPick(rand, ["google.com", "x.com", "news.ycombinator.com", "reddit.com", "partner.example.net"]),
-        zipfPick(rand, ["desktop", "ios", "android", "tablet", "tv"]),
-        `${zipfPick(rand, ["17", "16", "15", "14"])}.${Math.floor(rand() * 9)}.${Math.floor(rand() * 9)}`,
-        `build-${2000 + Math.floor(rand() * 800)}`,
-        zipfPick(rand, ["control", "variant_a", "variant_b", "variant_c"]),
+        `https://app.example.com/${zipfPick(rand, ["", "pricing", "docs", "checkout", "settings", "admin", "beta"], skew)}`,
+        zipfPick(rand, ["google.com", "x.com", "news.ycombinator.com", "reddit.com", "partner.example.net"], skew),
+        zipfPick(rand, ["desktop", "ios", "android", "tablet", "tv"], skew),
+        `${zipfPick(rand, ["17", "16", "15", "14"], skew)}.${Math.floor(rand() * 9)}.${Math.floor(rand() * 9)}`,
+        `build-${2000 + Math.floor(rand() * Math.round(800 * card))}`,
+        zipfPick(rand, ["control", "variant_a", "variant_b", "variant_c"], skew),
         "v3",
         String(5 + Math.floor(rand() * 9000)),
         String(200 + Math.floor(rand() * 250000)),

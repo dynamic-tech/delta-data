@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { listThreads, createThread, deleteThread } from "@/lib/threads.functions";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Database, Plus, MessageSquare, Trash2, LayoutGrid, PlugZap, LogOut, Rocket, Workflow, ShieldCheck } from "lucide-react";
+import { Database, Plus, MessageSquare, Trash2, LayoutGrid, PlugZap, LogOut, Rocket, Workflow, ShieldCheck, FlaskConical } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -102,6 +102,9 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
           </Link>
           <Link to="/governance" className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent">
             <ShieldCheck className="size-3.5" /> Cost & governance
+          </Link>
+          <Link to="/stress" className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent">
+            <FlaskConical className="size-3.5" /> Stress lab
           </Link>
           <Link to="/connections" className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent">
             <PlugZap className="size-3.5" /> Cloud connections

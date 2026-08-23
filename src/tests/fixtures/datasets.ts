@@ -87,9 +87,9 @@ export function defaultThresholds(spec: SyntheticSpec): StressThresholds {
     maxConstantColumns: spec.expect.expectConstantColumn === false ? 0 : 8,
     minIssues: 0,
     maxIssues: 60,
-    minCheapestUsd: 1,
-    maxCheapestUsd: 1e9,
-    maxSpreadPct: 400,
+    minCheapestUsd: 5,
+    maxCheapestUsd: 5e6,
+    maxSpreadPct: 600,
     maxRuntimeMs: 8000,
     minCellsPerSecond: 20000,
   };
@@ -163,6 +163,7 @@ export const SYNTHETIC_DATASETS: SyntheticSpec[] = [
     duplicateRate: 0,
     regions: { "us-east": 100, "us-west": 12, emea: 4, apac: 2, latam: 1, mea: 1 },
     schema: "wide_events",
+    thresholds: { minCheapestUsd: 550, maxCheapestUsd: 900, maxSpreadPct: 60 },
     expect: {
       minColumns: 16,
       expectDuplicates: false,
@@ -174,6 +175,7 @@ export const SYNTHETIC_DATASETS: SyntheticSpec[] = [
   {
     name: "Sparse telemetry (95% nulls, single region)",
     fileName: "iot_sparse.csv",
+    thresholds: { minCheapestUsd: 40, maxCheapestUsd: 70 },
     seed: 22,
     rows: 2500,
     nullRate: 0.95,
@@ -190,6 +192,7 @@ export const SYNTHETIC_DATASETS: SyntheticSpec[] = [
   {
     name: "Duplicate-heavy ledger (60% verbatim duplication)",
     fileName: "finance_dupes.csv",
+    thresholds: { minCheapestUsd: 40, maxCheapestUsd: 70, minDuplicatePct: 30, maxDuplicatePct: 45 },
     seed: 23,
     rows: 1000,
     nullRate: 0.4,

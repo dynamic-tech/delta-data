@@ -1,11 +1,13 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { Fragment, useMemo, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
+import { Tooltip as UiTooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -18,8 +20,14 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { SYNTHETIC_DATASETS, type SyntheticSpec } from "@/tests/fixtures/datasets";
 import { runStressFixture, type StressResult } from "@/lib/stress/harness";
 import { downloadStressReport } from "@/lib/stress/report";
+import { downloadStressCsv } from "@/lib/stress/csv";
+import { explainCheck, formatActual, summarizeResult } from "@/lib/stress/explain";
+import { listStressRuns, saveStressRun, type StressRun } from "@/lib/stress/history";
+import { DEFAULT_ALERT_CONFIG, evaluateStressAlerts, type AlertConfig, type StressAlert } from "@/lib/stress/alerts";
+import { AlertTriangle, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+
 
 export const Route = createFileRoute("/_authenticated/stress")({
   head: () => ({
@@ -96,6 +104,16 @@ function StressPage() {
   const [results, setResults] = useState<StressResult[] | null>(null);
   const [running, setRunning] = useState(false);
   const [openFixture, setOpenFixture] = useState<string | null>(null);
+  const [runs, setRuns] = useState<StressRun[]>([]);
+  const [baselineId, setBaselineId] = useState<string>("");
+  const [alertConfig, setAlertConfig] = useState<AlertConfig>(DEFAULT_ALERT_CONFIG);
+  const [alerts, setAlerts] = useState<StressAlert[] | null>(null);
+
+  useEffect(() => {
+    const list = listStressRuns();
+    setRuns(list);
+    if (list[0]) setBaselineId(list[0].id);
+  }, []);
 
   const specs = useMemo(
     () => (tuned ? SYNTHETIC_DATASETS.map((s) => applyOverrides(s, o)) : SYNTHETIC_DATASETS),
@@ -109,8 +127,19 @@ function StressPage() {
       try {
         const out = specs.map(runStressFixture);
         setResults(out);
+
+        const baseline = runs.find((r) => r.id === baselineId) ?? null;
+        const raised = evaluateStressAlerts(out, baseline, alertConfig);
+        setAlerts(raised);
+
+        const saved = saveStressRun({ tuned, params: tuned ? { ...o } : null, results: out });
+        const list = listStressRuns();
+        setRuns(list);
+        if (!baselineId) setBaselineId(saved.id);
+
         const failed = out.filter((r) => !r.passed).length;
         if (failed) toast.error(`${failed} of ${out.length} fixtures breached a threshold`);
+        else if (raised.length) toast.warning(`${raised.length} alert(s) vs baseline`);
         else toast.success(`${out.length} fixtures passed every threshold`);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Stress run failed");
@@ -119,6 +148,7 @@ function StressPage() {
       }
     }, 30);
   }
+
 
   const summary = useMemo(() => {
     if (!results) return null;
@@ -160,6 +190,7 @@ function StressPage() {
 
   return (
     <AppShell>
+     <TooltipProvider delayDuration={150}>
       <div className="flex-1 overflow-y-auto p-6 md:p-10">
         <div className="max-w-6xl mx-auto space-y-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -171,7 +202,7 @@ function StressPage() {
                 quality.
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button onClick={run} disabled={running}>
                 {running ? "Running…" : "Run stress suite"}
               </Button>
@@ -182,8 +213,96 @@ function StressPage() {
               >
                 Download PDF report
               </Button>
+              <Button
+                variant="outline"
+                disabled={!results}
+                onClick={() => {
+                  if (!results) return;
+                  downloadStressCsv(results);
+                  toast.success("CSV results downloaded");
+                }}
+              >
+                Download CSV
+              </Button>
+              <Button asChild variant="ghost">
+                <Link to="/stress-compare">Compare runs</Link>
+              </Button>
             </div>
+
           </div>
+
+          <Card className="p-4 space-y-4">
+            <div className="flex flex-wrap items-end gap-4 justify-between">
+              <div className="min-w-56 flex-1 space-y-2">
+                <div className="text-sm font-medium">Alert baseline</div>
+                <Select value={baselineId} onValueChange={setBaselineId}>
+                  <SelectTrigger aria-label="Alert baseline run">
+                    <SelectValue placeholder={runs.length ? "Select a baseline run" : "No previous runs recorded"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {runs.map((r) => (
+                      <SelectItem key={r.id} value={r.id}>
+                        {r.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="min-w-48 flex-1">
+                <Knob
+                  label="Cost delta tolerance"
+                  value={alertConfig.costTolerancePct}
+                  min={1}
+                  max={200}
+                  step={1}
+                  format={(v) => `±${v.toFixed(0)}%`}
+                  onChange={(v) => setAlertConfig({ ...alertConfig, costTolerancePct: v })}
+                />
+              </div>
+              <div className="min-w-48 flex-1">
+                <Knob
+                  label="Runtime regression tolerance"
+                  value={alertConfig.runtimeTolerancePct}
+                  min={5}
+                  max={500}
+                  step={5}
+                  format={(v) => `+${v.toFixed(0)}%`}
+                  onChange={(v) => setAlertConfig({ ...alertConfig, runtimeTolerancePct: v })}
+                />
+              </div>
+            </div>
+
+            {alerts && alerts.length === 0 && (
+              <div className="text-xs text-emerald-500">
+                No alerts: every fixture passed its thresholds and stayed inside the configured tolerances.
+              </div>
+            )}
+            {alerts && alerts.length > 0 && (
+              <div className="space-y-2">
+                {alerts.map((a) => (
+                  <div
+                    key={a.id}
+                    className={cn(
+                      "flex gap-3 rounded-md border p-3 text-xs",
+                      a.severity === "critical"
+                        ? "border-destructive/50 bg-destructive/10"
+                        : "border-amber-500/40 bg-amber-500/10",
+                    )}
+                  >
+                    <AlertTriangle
+                      className={cn("size-4 shrink-0", a.severity === "critical" ? "text-destructive" : "text-amber-500")}
+                    />
+                    <div>
+                      <div className="font-medium">{a.title}</div>
+                      <div className="text-muted-foreground mt-0.5">{a.detail}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+
 
           <Card className="p-4 space-y-4">
             <div className="flex items-center justify-between">
@@ -312,27 +431,59 @@ function StressPage() {
                         {openFixture === r.fileName && (
                           <TableRow>
                             <TableCell colSpan={10} className="bg-muted/30">
+                              <div className="text-xs mb-3 flex items-start gap-2">
+                                <Info className="size-3.5 mt-0.5 shrink-0 text-muted-foreground" />
+                                <span className={r.passed ? "text-muted-foreground" : "text-destructive"}>
+                                  {summarizeResult(r)}
+                                </span>
+                              </div>
                               <div className="grid gap-4 md:grid-cols-2 py-2">
                                 <div>
                                   <div className="text-[10px] uppercase tracking-widest text-muted-foreground mb-2">
                                     Threshold checks
                                   </div>
                                   <div className="space-y-1">
-                                    {r.checks.map((c) => (
-                                      <div key={c.id} className="flex items-center justify-between text-xs gap-3">
-                                        <span className={c.passed ? "text-muted-foreground" : "text-destructive"}>
-                                          {c.label}
-                                        </span>
-                                        <span className="tabular-nums">
-                                          {c.actual} <span className="text-muted-foreground">({c.bound})</span>{" "}
-                                          <span className={c.passed ? "text-emerald-500" : "text-destructive"}>
-                                            {c.passed ? "✓" : "✕"}
-                                          </span>
-                                        </span>
-                                      </div>
-                                    ))}
+                                    {r.checks.map((c) => {
+                                      const ex = explainCheck(c, r);
+                                      return (
+                                        <UiTooltip key={c.id}>
+                                          <TooltipTrigger asChild>
+                                            <div className="flex items-center justify-between text-xs gap-3 rounded px-1 py-0.5 hover:bg-muted cursor-help">
+                                              <span className={c.passed ? "text-muted-foreground" : "text-destructive"}>
+                                                {c.label}
+                                              </span>
+                                              <span className="tabular-nums">
+                                                {formatActual(c)}{" "}
+                                                <span className="text-muted-foreground">({c.bound})</span>{" "}
+                                                <span className={c.passed ? "text-emerald-500" : "text-destructive"}>
+                                                  {c.passed ? "✓" : "✕"}
+                                                </span>
+                                              </span>
+                                            </div>
+                                          </TooltipTrigger>
+                                          <TooltipContent side="right" className="max-w-sm space-y-1 text-xs">
+                                            <div className="font-medium">{ex.detail}</div>
+                                            <div className="text-muted-foreground">Signal: {ex.signal}</div>
+                                            <div className="text-muted-foreground">Rule: {ex.rule}</div>
+                                          </TooltipContent>
+                                        </UiTooltip>
+                                      );
+                                    })}
+                                  </div>
+                                  <div className="mt-3 space-y-1 text-[11px] text-muted-foreground">
+                                    <div className="text-[10px] uppercase tracking-widest mb-1">Profiling signals</div>
+                                    <div>avg null {r.quality.avgNullPct}% · worst column {r.quality.maxNullPct}%</div>
+                                    <div>
+                                      {r.quality.constantColumns} constant · {r.quality.numericColumns} numeric ·{" "}
+                                      {r.quality.issueCount} issue(s)
+                                    </div>
+                                    <div>
+                                      {r.quality.safeProposals} safe / {r.quality.destructiveProposals} destructive cleaning
+                                      proposals
+                                    </div>
                                   </div>
                                 </div>
+
                                 <div className="space-y-4">
                                   <div>
                                     <div className="text-[10px] uppercase tracking-widest text-muted-foreground mb-2">
@@ -393,7 +544,9 @@ function StressPage() {
           )}
         </div>
       </div>
+     </TooltipProvider>
     </AppShell>
+
   );
 }
 

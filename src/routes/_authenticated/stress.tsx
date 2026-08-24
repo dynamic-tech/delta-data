@@ -431,27 +431,59 @@ function StressPage() {
                         {openFixture === r.fileName && (
                           <TableRow>
                             <TableCell colSpan={10} className="bg-muted/30">
+                              <div className="text-xs mb-3 flex items-start gap-2">
+                                <Info className="size-3.5 mt-0.5 shrink-0 text-muted-foreground" />
+                                <span className={r.passed ? "text-muted-foreground" : "text-destructive"}>
+                                  {summarizeResult(r)}
+                                </span>
+                              </div>
                               <div className="grid gap-4 md:grid-cols-2 py-2">
                                 <div>
                                   <div className="text-[10px] uppercase tracking-widest text-muted-foreground mb-2">
                                     Threshold checks
                                   </div>
                                   <div className="space-y-1">
-                                    {r.checks.map((c) => (
-                                      <div key={c.id} className="flex items-center justify-between text-xs gap-3">
-                                        <span className={c.passed ? "text-muted-foreground" : "text-destructive"}>
-                                          {c.label}
-                                        </span>
-                                        <span className="tabular-nums">
-                                          {c.actual} <span className="text-muted-foreground">({c.bound})</span>{" "}
-                                          <span className={c.passed ? "text-emerald-500" : "text-destructive"}>
-                                            {c.passed ? "✓" : "✕"}
-                                          </span>
-                                        </span>
-                                      </div>
-                                    ))}
+                                    {r.checks.map((c) => {
+                                      const ex = explainCheck(c, r);
+                                      return (
+                                        <UiTooltip key={c.id}>
+                                          <TooltipTrigger asChild>
+                                            <div className="flex items-center justify-between text-xs gap-3 rounded px-1 py-0.5 hover:bg-muted cursor-help">
+                                              <span className={c.passed ? "text-muted-foreground" : "text-destructive"}>
+                                                {c.label}
+                                              </span>
+                                              <span className="tabular-nums">
+                                                {formatActual(c)}{" "}
+                                                <span className="text-muted-foreground">({c.bound})</span>{" "}
+                                                <span className={c.passed ? "text-emerald-500" : "text-destructive"}>
+                                                  {c.passed ? "✓" : "✕"}
+                                                </span>
+                                              </span>
+                                            </div>
+                                          </TooltipTrigger>
+                                          <TooltipContent side="right" className="max-w-sm space-y-1 text-xs">
+                                            <div className="font-medium">{ex.detail}</div>
+                                            <div className="text-muted-foreground">Signal: {ex.signal}</div>
+                                            <div className="text-muted-foreground">Rule: {ex.rule}</div>
+                                          </TooltipContent>
+                                        </UiTooltip>
+                                      );
+                                    })}
+                                  </div>
+                                  <div className="mt-3 space-y-1 text-[11px] text-muted-foreground">
+                                    <div className="text-[10px] uppercase tracking-widest mb-1">Profiling signals</div>
+                                    <div>avg null {r.quality.avgNullPct}% · worst column {r.quality.maxNullPct}%</div>
+                                    <div>
+                                      {r.quality.constantColumns} constant · {r.quality.numericColumns} numeric ·{" "}
+                                      {r.quality.issueCount} issue(s)
+                                    </div>
+                                    <div>
+                                      {r.quality.safeProposals} safe / {r.quality.destructiveProposals} destructive cleaning
+                                      proposals
+                                    </div>
                                   </div>
                                 </div>
+
                                 <div className="space-y-4">
                                   <div>
                                     <div className="text-[10px] uppercase tracking-widest text-muted-foreground mb-2">

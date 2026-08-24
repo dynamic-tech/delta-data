@@ -232,6 +232,79 @@ function StressPage() {
           </div>
 
           <Card className="p-4 space-y-4">
+            <div className="flex flex-wrap items-end gap-4 justify-between">
+              <div className="min-w-56 flex-1 space-y-2">
+                <div className="text-sm font-medium">Alert baseline</div>
+                <Select value={baselineId} onValueChange={setBaselineId}>
+                  <SelectTrigger aria-label="Alert baseline run">
+                    <SelectValue placeholder={runs.length ? "Select a baseline run" : "No previous runs recorded"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {runs.map((r) => (
+                      <SelectItem key={r.id} value={r.id}>
+                        {r.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="min-w-48 flex-1">
+                <Knob
+                  label="Cost delta tolerance"
+                  value={alertConfig.costTolerancePct}
+                  min={1}
+                  max={200}
+                  step={1}
+                  format={(v) => `±${v.toFixed(0)}%`}
+                  onChange={(v) => setAlertConfig({ ...alertConfig, costTolerancePct: v })}
+                />
+              </div>
+              <div className="min-w-48 flex-1">
+                <Knob
+                  label="Runtime regression tolerance"
+                  value={alertConfig.runtimeTolerancePct}
+                  min={5}
+                  max={500}
+                  step={5}
+                  format={(v) => `+${v.toFixed(0)}%`}
+                  onChange={(v) => setAlertConfig({ ...alertConfig, runtimeTolerancePct: v })}
+                />
+              </div>
+            </div>
+
+            {alerts && alerts.length === 0 && (
+              <div className="text-xs text-emerald-500">
+                No alerts: every fixture passed its thresholds and stayed inside the configured tolerances.
+              </div>
+            )}
+            {alerts && alerts.length > 0 && (
+              <div className="space-y-2">
+                {alerts.map((a) => (
+                  <div
+                    key={a.id}
+                    className={cn(
+                      "flex gap-3 rounded-md border p-3 text-xs",
+                      a.severity === "critical"
+                        ? "border-destructive/50 bg-destructive/10"
+                        : "border-amber-500/40 bg-amber-500/10",
+                    )}
+                  >
+                    <AlertTriangle
+                      className={cn("size-4 shrink-0", a.severity === "critical" ? "text-destructive" : "text-amber-500")}
+                    />
+                    <div>
+                      <div className="font-medium">{a.title}</div>
+                      <div className="text-muted-foreground mt-0.5">{a.detail}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+
+
+          <Card className="p-4 space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-sm font-medium">Generator parameters</div>

@@ -106,6 +106,10 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
           <Link to="/stress" className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent">
             <FlaskConical className="size-3.5" /> Stress lab
           </Link>
+          <Link to="/stress-compare" className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent">
+            <GitCompare className="size-3.5" /> Compare runs
+          </Link>
+
           <Link to="/connections" className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent">
             <PlugZap className="size-3.5" /> Cloud connections
           </Link>

@@ -544,7 +544,9 @@ function StressPage() {
           )}
         </div>
       </div>
+     </TooltipProvider>
     </AppShell>
+
   );
 }
 

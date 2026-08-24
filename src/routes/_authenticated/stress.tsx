@@ -104,6 +104,16 @@ function StressPage() {
   const [results, setResults] = useState<StressResult[] | null>(null);
   const [running, setRunning] = useState(false);
   const [openFixture, setOpenFixture] = useState<string | null>(null);
+  const [runs, setRuns] = useState<StressRun[]>([]);
+  const [baselineId, setBaselineId] = useState<string>("");
+  const [alertConfig, setAlertConfig] = useState<AlertConfig>(DEFAULT_ALERT_CONFIG);
+  const [alerts, setAlerts] = useState<StressAlert[] | null>(null);
+
+  useEffect(() => {
+    const list = listStressRuns();
+    setRuns(list);
+    if (list[0]) setBaselineId(list[0].id);
+  }, []);
 
   const specs = useMemo(
     () => (tuned ? SYNTHETIC_DATASETS.map((s) => applyOverrides(s, o)) : SYNTHETIC_DATASETS),
@@ -117,8 +127,19 @@ function StressPage() {
       try {
         const out = specs.map(runStressFixture);
         setResults(out);
+
+        const baseline = runs.find((r) => r.id === baselineId) ?? null;
+        const raised = evaluateStressAlerts(out, baseline, alertConfig);
+        setAlerts(raised);
+
+        const saved = saveStressRun({ tuned, params: tuned ? { ...o } : null, results: out });
+        const list = listStressRuns();
+        setRuns(list);
+        if (!baselineId) setBaselineId(saved.id);
+
         const failed = out.filter((r) => !r.passed).length;
         if (failed) toast.error(`${failed} of ${out.length} fixtures breached a threshold`);
+        else if (raised.length) toast.warning(`${raised.length} alert(s) vs baseline`);
         else toast.success(`${out.length} fixtures passed every threshold`);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Stress run failed");
@@ -127,6 +148,7 @@ function StressPage() {
       }
     }, 30);
   }
+
 
   const summary = useMemo(() => {
     if (!results) return null;

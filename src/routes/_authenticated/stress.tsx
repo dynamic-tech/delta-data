@@ -190,6 +190,7 @@ function StressPage() {
 
   return (
     <AppShell>
+     <TooltipProvider delayDuration={150}>
       <div className="flex-1 overflow-y-auto p-6 md:p-10">
         <div className="max-w-6xl mx-auto space-y-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -201,7 +202,7 @@ function StressPage() {
                 quality.
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button onClick={run} disabled={running}>
                 {running ? "Running…" : "Run stress suite"}
               </Button>
@@ -212,7 +213,22 @@ function StressPage() {
               >
                 Download PDF report
               </Button>
+              <Button
+                variant="outline"
+                disabled={!results}
+                onClick={() => {
+                  if (!results) return;
+                  downloadStressCsv(results);
+                  toast.success("CSV results downloaded");
+                }}
+              >
+                Download CSV
+              </Button>
+              <Button asChild variant="ghost">
+                <Link to="/stress-compare">Compare runs</Link>
+              </Button>
             </div>
+
           </div>
 
           <Card className="p-4 space-y-4">

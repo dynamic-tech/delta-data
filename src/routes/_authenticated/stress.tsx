@@ -1,11 +1,13 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { Fragment, useMemo, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
+import { Tooltip as UiTooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -18,8 +20,14 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { SYNTHETIC_DATASETS, type SyntheticSpec } from "@/tests/fixtures/datasets";
 import { runStressFixture, type StressResult } from "@/lib/stress/harness";
 import { downloadStressReport } from "@/lib/stress/report";
+import { downloadStressCsv } from "@/lib/stress/csv";
+import { explainCheck, formatActual, summarizeResult } from "@/lib/stress/explain";
+import { listStressRuns, saveStressRun, type StressRun } from "@/lib/stress/history";
+import { DEFAULT_ALERT_CONFIG, evaluateStressAlerts, type AlertConfig, type StressAlert } from "@/lib/stress/alerts";
+import { AlertTriangle, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+
 
 export const Route = createFileRoute("/_authenticated/stress")({
   head: () => ({

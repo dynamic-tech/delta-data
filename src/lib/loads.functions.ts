@@ -31,10 +31,15 @@ export const saveCredentials = createServerFn({ method: "POST" })
     if (!conn) throw new Error("Connection not found");
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { sealCredentials } = await import("@/lib/crypto/credentials.server");
     const { error } = await supabaseAdmin
       .from("cloud_credentials")
       .upsert(
-        { connection_id: data.connectionId, user_id: context.userId, payload: data.payload },
+        {
+          connection_id: data.connectionId,
+          user_id: context.userId,
+          payload: sealCredentials(data.payload) as never,
+        },
         { onConflict: "connection_id" },
       );
     if (error) throw new Error(error.message);

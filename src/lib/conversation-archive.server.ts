@@ -85,7 +85,7 @@ export async function restoreThreadFromArchive(userId: string, threadId: string)
       thread_id: threadId,
       user_id: userId,
       role: m.role,
-      parts: m.parts as unknown as Record<string, unknown>[],
+      parts: m.parts as never,
       ai_message_id: m.id,
       created_at: m.createdAt ?? new Date().toISOString(),
     })),

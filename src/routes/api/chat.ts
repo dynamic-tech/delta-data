@@ -70,16 +70,17 @@ export const Route = createFileRoute("/api/chat")({
         // Persist last user message (idempotent by ai_message_id)
         const lastUser = [...messages].reverse().find((m) => m.role === "user");
         if (lastUser) {
-          await supabase.from("messages").upsert(
+          const { error: userMsgErr } = await supabase.from("messages").upsert(
             {
               thread_id: threadId,
               user_id: userId,
               role: "user",
-              parts: lastUser.parts as unknown as Record<string, unknown>[],
+              parts: lastUser.parts as never,
               ai_message_id: lastUser.id,
             },
             { onConflict: "ai_message_id", ignoreDuplicates: true },
           );
+          if (userMsgErr) console.error("[chat] failed to persist user message", userMsgErr.message);
         }
 
         // Auto-title from first user message
@@ -433,16 +434,19 @@ export const Route = createFileRoute("/api/chat")({
           originalMessages: messages,
           onFinish: async ({ responseMessage }) => {
             try {
-              await supabase.from("messages").upsert(
+              const { error: asstErr } = await supabase.from("messages").upsert(
                 {
                   thread_id: threadId,
                   user_id: userId,
                   role: "assistant",
-                  parts: responseMessage.parts as unknown as Record<string, unknown>[],
+                  parts: responseMessage.parts as never,
                   ai_message_id: responseMessage.id,
                 },
                 { onConflict: "ai_message_id", ignoreDuplicates: true },
               );
+              if (asstErr) console.error("[chat] failed to persist assistant message", asstErr.message);
+              const { archiveThread } = await import("@/lib/conversation-archive.server");
+              await archiveThread(userId, threadId);
             } catch (err) {
               console.error("[chat] failed to persist assistant message", err);
             }

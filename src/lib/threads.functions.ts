@@ -58,7 +58,19 @@ export const loadThreadMessages = createServerFn({ method: "GET" })
       .eq("thread_id", data.threadId)
       .order("created_at", { ascending: true });
     if (error) throw new Error(error.message);
-    return (rows ?? []).map((r) => ({
+
+    if (!rows || rows.length === 0) {
+      // Nothing in the database — restore the conversation from the durable archive.
+      const { restoreThreadFromArchive } = await import("@/lib/conversation-archive.server");
+      const restored = await restoreThreadFromArchive(context.userId, data.threadId);
+      return restored.map((m) => ({
+        id: m.id,
+        role: m.role,
+        parts: m.parts as Array<{ type: string; text?: string }>,
+      }));
+    }
+
+    return rows.map((r) => ({
       id: (r.ai_message_id as string | null) ?? (r.id as string),
       role: r.role as "user" | "assistant" | "system",
       parts: r.parts as unknown as Array<{ type: string; text?: string }>,

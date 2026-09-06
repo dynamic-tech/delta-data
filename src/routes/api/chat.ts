@@ -263,19 +263,14 @@ export const Route = createFileRoute("/api/chat")({
                   .eq("id", input.connectionId)
                   .maybeSingle();
                 if (!conn) return { error: "Connection not found" };
-                const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-                const { data: cred } = await supabaseAdmin
-                  .from("cloud_credentials")
-                  .select("payload")
-                  .eq("connection_id", input.connectionId)
-                  .eq("user_id", userId)
-                  .maybeSingle();
+                const { loadCredentials } = await import("@/lib/crypto/credentials.server");
+                const cred = await loadCredentials(input.connectionId, userId);
                 if (!cred) return { error: "No credentials stored for this connection." };
                 const { preflightConnection } = await import("@/lib/cloud/preflight.server");
                 try {
                   return await preflightConnection({
                     provider: conn.provider as "aws" | "gcp" | "azure",
-                    credentials: cred.payload as Record<string, unknown>,
+                    credentials: cred,
                     target: { bucket: input.bucket, prefix: input.prefix, region: input.region || conn.region || undefined },
                   });
                 } catch (err) {

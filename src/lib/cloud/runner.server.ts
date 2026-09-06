@@ -49,11 +49,8 @@ export async function executeLoadRun(params: {
     .maybeSingle();
   if (!connection) throw new Error("Cloud connection not found");
 
-  const { data: cred } = await admin
-    .from("cloud_credentials")
-    .select("payload")
-    .eq("connection_id", params.connectionId)
-    .maybeSingle();
+  const { loadCredentials } = await import("@/lib/crypto/credentials.server");
+  const cred = await loadCredentials(params.connectionId, params.userId);
   if (!cred) throw new Error("No credentials stored for this connection. Add them on the Cloud connections page.");
 
   const provider = connection.provider as Provider;
@@ -128,7 +125,7 @@ export async function executeLoadRun(params: {
     try {
       const pre = await preflightConnection({
         provider,
-        credentials: cred.payload as Record<string, unknown>,
+        credentials: cred,
         target,
       });
       for (const s of pre.steps) {
@@ -143,7 +140,7 @@ export async function executeLoadRun(params: {
     }
 
     const input = {
-      credentials: cred.payload as Record<string, unknown>,
+      credentials: cred,
       target,
       file: { name: fileName, bytes, contentType: "text/csv" },
       columns,

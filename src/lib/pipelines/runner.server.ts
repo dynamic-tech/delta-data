@@ -212,11 +212,8 @@ export async function runPipeline(params: {
       .eq("id", pipeline.connection_id)
       .maybeSingle();
     if (!connection) throw new Error("Cloud connection not found");
-    const { data: cred } = await admin
-      .from("cloud_credentials")
-      .select("payload")
-      .eq("connection_id", pipeline.connection_id)
-      .maybeSingle();
+    const { loadCredentials } = await import("@/lib/crypto/credentials.server");
+    const cred = await loadCredentials(pipeline.connection_id);
     if (!cred) throw new Error("No credentials stored for this connection");
 
     const config = (pipeline.config ?? {}) as Dict;
@@ -224,9 +221,9 @@ export async function runPipeline(params: {
     const dialect = dialectForProvider(pipeline.provider);
     const ctx = {
       provider: pipeline.provider as "aws" | "gcp" | "azure",
-      credentials: cred.payload as Record<string, unknown>,
+      credentials: cred,
       region: connection.region,
-      workBucket: (cred.payload as Record<string, string>)["bucket"] ?? null,
+      workBucket: (cred as Record<string, string>)["bucket"] ?? null,
     };
 
     const steps = (pipeline.steps ?? []) as unknown as PipelineStep[];

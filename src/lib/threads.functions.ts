@@ -59,11 +59,25 @@ export const loadThreadMessages = createServerFn({ method: "GET" })
       .order("created_at", { ascending: true });
     if (error) throw new Error(error.message);
 
+    // If the durable archive holds more of the conversation than the database
+    // (e.g. rows were lost), restore from it and return the fuller transcript.
     if (!rows || rows.length === 0) {
-      // Nothing in the database — restore the conversation from the durable archive.
       const { restoreThreadFromArchive } = await import("@/lib/conversation-archive.server");
       const restored = await restoreThreadFromArchive(context.userId, data.threadId);
       return restored.map((m) => ({
+        id: m.id,
+        role: m.role,
+        parts: m.parts as Array<{ type: string; text?: string }>,
+      }));
+    }
+
+    const { readArchive } = await import("@/lib/conversation-archive.server");
+    const archive = await readArchive(context.userId, data.threadId);
+    if (archive && archive.userId === context.userId && archive.messages.length > rows.length) {
+      await (
+        await import("@/lib/conversation-archive.server")
+      ).restoreThreadFromArchive(context.userId, data.threadId);
+      return archive.messages.map((m) => ({
         id: m.id,
         role: m.role,
         parts: m.parts as Array<{ type: string; text?: string }>,

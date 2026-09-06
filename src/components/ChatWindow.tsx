@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
 import { Markdown } from "@/components/Markdown";
 import { toast } from "sonner";
-import { Paperclip, Send, Loader2, Wrench, ChevronDown, ChevronRight } from "lucide-react";
+import { Paperclip, Send, Loader2, Wrench, ChevronDown, ChevronRight, Copy, Printer } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { profileText, proposeCleaning } from "@/lib/profiling";
 
@@ -134,6 +134,28 @@ export function ChatWindow({
           {error && <div className="text-sm text-destructive">{error.message}</div>}
         </div>
       </div>
+      {messages.length > 0 && (
+        <div className="border-t border-border/40 px-4 md:px-8 py-1.5">
+          <div className="max-w-3xl mx-auto flex items-center justify-end gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 text-xs text-muted-foreground"
+              onClick={() => copyConversation(messages)}
+            >
+              <Copy className="size-3.5 mr-1.5" /> Copy conversation
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 text-xs text-muted-foreground"
+              onClick={() => printConversation(messages)}
+            >
+              <Printer className="size-3.5 mr-1.5" /> Print
+            </Button>
+          </div>
+        </div>
+      )}
       <div className="border-t border-border/60 bg-card/50 backdrop-blur px-4 md:px-8 py-3">
         <div className="max-w-3xl mx-auto">
           <div className="flex items-end gap-2">
@@ -294,4 +316,61 @@ async function profileFile(file: File) {
   const text = await slice.text();
   const profile = profileText(file.name, text, { totalBytes: file.size, readBytes: slice.size });
   return { ...profile, cleaningProposals: proposeCleaning(profile) };
+}
+
+function messageText(m: UIMessage): string {
+  return m.parts
+    .filter((p): p is { type: "text"; text: string } => p.type === "text")
+    .map((p) => p.text)
+    .join("\n");
+}
+
+function buildTranscript(messages: UIMessage[]): string {
+  return messages
+    .map((m) => `${m.role === "user" ? "You" : "Delta"}:\n${messageText(m)}`)
+    .join("\n\n---\n\n");
+}
+
+async function copyConversation(messages: UIMessage[]) {
+  try {
+    await navigator.clipboard.writeText(buildTranscript(messages));
+    toast.success("Conversation copied to clipboard");
+  } catch {
+    toast.error("Copy failed — your browser blocked clipboard access");
+  }
+}
+
+function printConversation(messages: UIMessage[]) {
+  const escape = (s: string) =>
+    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const body = messages
+    .map(
+      (m) => `
+      <div class="msg ${m.role}">
+        <div class="who">${m.role === "user" ? "You" : "Delta"}</div>
+        <div class="text">${escape(messageText(m)).replace(/\n/g, "<br/>")}</div>
+      </div>`,
+    )
+    .join("");
+  const win = window.open("", "_blank", "width=800,height=900");
+  if (!win) {
+    toast.error("Print failed — allow pop-ups for this site");
+    return;
+  }
+  win.document.write(`<!doctype html><html><head><title>Delta conversation</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 40px; color: #111; }
+      h1 { font-size: 18px; }
+      .msg { margin: 0 0 18px; padding: 10px 14px; border: 1px solid #ddd; border-radius: 10px; }
+      .msg.user { background: #f3f6ff; }
+      .who { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #666; margin-bottom: 4px; }
+      .text { font-size: 13px; line-height: 1.5; white-space: pre-wrap; }
+      .meta { font-size: 11px; color: #888; margin-bottom: 20px; }
+    </style></head><body>
+    <h1>Delta conversation transcript</h1>
+    <div class="meta">Exported ${new Date().toLocaleString()}</div>
+    ${body}
+    <script>window.onload = () => { window.print(); };</script>
+    </body></html>`);
+  win.document.close();
 }

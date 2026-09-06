@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
 import { Markdown } from "@/components/Markdown";
 import { toast } from "sonner";
-import { Paperclip, Send, Loader2, Wrench, ChevronDown, ChevronRight } from "lucide-react";
+import { Paperclip, Send, Loader2, Wrench, ChevronDown, ChevronRight, Copy, Printer } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { profileText, proposeCleaning } from "@/lib/profiling";
 

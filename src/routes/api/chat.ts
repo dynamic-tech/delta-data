@@ -203,7 +203,7 @@ export const Route = createFileRoute("/api/chat")({
                 repo: loaded.connection.repo_name,
                 branch: loaded.connection.default_branch,
               });
-              const paths = tree
+              const paths = tree.entries
                 .filter((t) => t.type === "blob")
                 .map((t) => t.path)
                 .slice(0, 400);

@@ -18,6 +18,7 @@ import {
 } from "@/lib/platform.functions";
 import { describeCron } from "@/lib/pipelines/cron";
 import { cn } from "@/lib/utils";
+import { DeployPanel } from "@/components/DeployPanel";
 
 export const Route = createFileRoute("/_authenticated/pipelines/$pipelineId")({
   head: () => ({
@@ -161,6 +162,8 @@ function PipelineDetail() {
               {pipeline.next_run_at ? ` · next ${new Date(pipeline.next_run_at).toLocaleString()}` : ""}
             </div>
           </Card>
+
+          <DeployPanel pipelineId={pipelineId} />
 
           <Card className="p-4 space-y-4">
             <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Generated SQL</div>

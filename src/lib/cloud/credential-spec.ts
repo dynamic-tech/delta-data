@@ -116,7 +116,7 @@ export const CREDENTIAL_SPECS: Record<Provider, ProviderSpec> = {
     summary:
       "Delta authenticates as a service account using its JSON key, then calls Cloud Storage and BigQuery directly.",
     docsUrl: "https://console.cloud.google.com/iam-admin/serviceaccounts",
-    summaryOverride: undefined as never,
+    
     groups: [
       {
         id: "service-account",

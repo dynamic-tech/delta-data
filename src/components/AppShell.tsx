@@ -44,6 +44,7 @@ const NAV_ITEMS = [
   { to: "/runs", label: "Load runs", icon: Rocket },
   { to: "/catalog", label: "Catalog & lineage", icon: Database },
   { to: "/pipelines", label: "Pipelines", icon: Workflow },
+  { to: "/pipelines/new", label: "Build a pipeline", icon: Rocket },
   { to: "/console", label: "Provider console", icon: MonitorPlay },
   { to: "/governance", label: "Cost & governance", icon: ShieldCheck },
   { to: "/governance-rules", label: "Governance rules", icon: SlidersHorizontal },

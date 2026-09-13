@@ -108,6 +108,48 @@ export const createPipeline = createServerFn({ method: "POST" })
     return generatePipeline({ userId: context.userId, workspaceId: ws.id, ...data });
   });
 
+/** Build a full medallion pipeline straight from an uploaded dataset. */
+export const createPipelineFromDataset = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        datasetId: z.string().uuid(),
+        provider: z.enum(["aws", "gcp", "azure"]),
+        connectionId: z.string().uuid().nullable().optional(),
+        name: z.string().optional(),
+        bronzeDatabase: z.string().optional(),
+        bronzeTable: z.string().optional(),
+        bucket: z.string().optional(),
+        prefix: z.string().optional(),
+        silverDatabase: z.string().optional(),
+        goldDatabase: z.string().optional(),
+        dedupeKeys: z.array(z.string()).optional(),
+        orderBy: z.string().nullable().optional(),
+        dimensions: z.array(z.string()).optional(),
+        measures: z.array(measureSchema).optional(),
+        incrementalMode: z.enum(["full_refresh", "merge", "append"]).optional(),
+        mergeKeys: z.array(z.string()).optional(),
+        watermarkColumn: z.string().nullable().optional(),
+        scheduleCron: z.string().nullable().optional(),
+        planId: z.string().uuid().nullable().optional(),
+        threadId: z.string().uuid().nullable().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const ws = await requireWorkspaceWrite(context.supabase, context.userId);
+    if (data.scheduleCron) {
+      const { isValidCron } = await import("@/lib/pipelines/cron");
+      if (!isValidCron(data.scheduleCron)) throw new Error("Invalid schedule — use a 5-field cron expression.");
+    }
+    const { generatePipelineFromDataset } = await import("@/lib/pipelines/runner.server");
+    const pipeline = await generatePipelineFromDataset({ userId: context.userId, workspaceId: ws.id, ...data });
+    return { id: pipeline.id as string, name: pipeline.name as string, provider: pipeline.provider as string };
+  });
+
+
+
 export const runPipelineNow = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ pipelineId: z.string().uuid() }).parse(d))

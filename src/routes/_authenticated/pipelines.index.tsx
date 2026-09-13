@@ -89,12 +89,18 @@ function PipelinesPage() {
     <AppShell>
       <div className="flex-1 overflow-y-auto p-6 md:p-10">
         <div className="max-w-3xl mx-auto space-y-6">
-          <div>
-            <h1 className="text-2xl font-semibold">Medallion pipelines</h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              Generated bronze → silver → gold SQL, run on demand or on a schedule against your warehouse.
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h1 className="text-2xl font-semibold">Medallion pipelines</h1>
+              <p className="text-sm text-muted-foreground mt-1">
+                Generated bronze → silver → gold SQL, run on demand or on a schedule against your warehouse.
+              </p>
+            </div>
+            <Button asChild>
+              <Link to="/pipelines/new">Build from a dataset</Link>
+            </Button>
           </div>
+
 
           <Card className="p-4 space-y-3">
             <div className="text-[10px] uppercase tracking-widest text-muted-foreground">New pipeline</div>

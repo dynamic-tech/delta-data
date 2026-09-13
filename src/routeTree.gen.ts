@@ -31,6 +31,7 @@ import { Route as AuthenticatedChatIndexRouteImport } from './routes/_authentica
 import { Route as ApiPublicRunSchedulesRouteImport } from './routes/api/public/run-schedules'
 import { Route as AuthenticatedRunsRunIdRouteImport } from './routes/_authenticated/runs.$runId'
 import { Route as AuthenticatedPlansPlanIdRouteImport } from './routes/_authenticated/plans.$planId'
+import { Route as AuthenticatedPipelinesNewRouteImport } from './routes/_authenticated/pipelines.new'
 import { Route as AuthenticatedPipelinesPipelineIdRouteImport } from './routes/_authenticated/pipelines.$pipelineId'
 import { Route as AuthenticatedDatasetsDatasetIdRouteImport } from './routes/_authenticated/datasets.$datasetId'
 import { Route as AuthenticatedChatThreadIdRouteImport } from './routes/_authenticated/chat.$threadId'
@@ -151,6 +152,12 @@ const AuthenticatedPlansPlanIdRoute =
     path: '/plans/$planId',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedPipelinesNewRoute =
+  AuthenticatedPipelinesNewRouteImport.update({
+    id: '/pipelines/new',
+    path: '/pipelines/new',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedPipelinesPipelineIdRoute =
   AuthenticatedPipelinesPipelineIdRouteImport.update({
     id: '/pipelines/$pipelineId',
@@ -187,6 +194,7 @@ export interface FileRoutesByFullPath {
   '/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
   '/datasets/$datasetId': typeof AuthenticatedDatasetsDatasetIdRoute
   '/pipelines/$pipelineId': typeof AuthenticatedPipelinesPipelineIdRoute
+  '/pipelines/new': typeof AuthenticatedPipelinesNewRoute
   '/plans/$planId': typeof AuthenticatedPlansPlanIdRoute
   '/runs/$runId': typeof AuthenticatedRunsRunIdRoute
   '/api/public/run-schedules': typeof ApiPublicRunSchedulesRoute
@@ -213,6 +221,7 @@ export interface FileRoutesByTo {
   '/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
   '/datasets/$datasetId': typeof AuthenticatedDatasetsDatasetIdRoute
   '/pipelines/$pipelineId': typeof AuthenticatedPipelinesPipelineIdRoute
+  '/pipelines/new': typeof AuthenticatedPipelinesNewRoute
   '/plans/$planId': typeof AuthenticatedPlansPlanIdRoute
   '/runs/$runId': typeof AuthenticatedRunsRunIdRoute
   '/api/public/run-schedules': typeof ApiPublicRunSchedulesRoute
@@ -241,6 +250,7 @@ export interface FileRoutesById {
   '/_authenticated/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
   '/_authenticated/datasets/$datasetId': typeof AuthenticatedDatasetsDatasetIdRoute
   '/_authenticated/pipelines/$pipelineId': typeof AuthenticatedPipelinesPipelineIdRoute
+  '/_authenticated/pipelines/new': typeof AuthenticatedPipelinesNewRoute
   '/_authenticated/plans/$planId': typeof AuthenticatedPlansPlanIdRoute
   '/_authenticated/runs/$runId': typeof AuthenticatedRunsRunIdRoute
   '/api/public/run-schedules': typeof ApiPublicRunSchedulesRoute
@@ -269,6 +279,7 @@ export interface FileRouteTypes {
     | '/chat/$threadId'
     | '/datasets/$datasetId'
     | '/pipelines/$pipelineId'
+    | '/pipelines/new'
     | '/plans/$planId'
     | '/runs/$runId'
     | '/api/public/run-schedules'
@@ -295,6 +306,7 @@ export interface FileRouteTypes {
     | '/chat/$threadId'
     | '/datasets/$datasetId'
     | '/pipelines/$pipelineId'
+    | '/pipelines/new'
     | '/plans/$planId'
     | '/runs/$runId'
     | '/api/public/run-schedules'
@@ -322,6 +334,7 @@ export interface FileRouteTypes {
     | '/_authenticated/chat/$threadId'
     | '/_authenticated/datasets/$datasetId'
     | '/_authenticated/pipelines/$pipelineId'
+    | '/_authenticated/pipelines/new'
     | '/_authenticated/plans/$planId'
     | '/_authenticated/runs/$runId'
     | '/api/public/run-schedules'
@@ -496,6 +509,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPlansPlanIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/pipelines/new': {
+      id: '/_authenticated/pipelines/new'
+      path: '/pipelines/new'
+      fullPath: '/pipelines/new'
+      preLoaderRoute: typeof AuthenticatedPipelinesNewRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/pipelines/$pipelineId': {
       id: '/_authenticated/pipelines/$pipelineId'
       path: '/pipelines/$pipelineId'
@@ -534,6 +554,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedChatThreadIdRoute: typeof AuthenticatedChatThreadIdRoute
   AuthenticatedDatasetsDatasetIdRoute: typeof AuthenticatedDatasetsDatasetIdRoute
   AuthenticatedPipelinesPipelineIdRoute: typeof AuthenticatedPipelinesPipelineIdRoute
+  AuthenticatedPipelinesNewRoute: typeof AuthenticatedPipelinesNewRoute
   AuthenticatedPlansPlanIdRoute: typeof AuthenticatedPlansPlanIdRoute
   AuthenticatedRunsRunIdRoute: typeof AuthenticatedRunsRunIdRoute
   AuthenticatedChatIndexRoute: typeof AuthenticatedChatIndexRoute
@@ -557,6 +578,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedChatThreadIdRoute: AuthenticatedChatThreadIdRoute,
   AuthenticatedDatasetsDatasetIdRoute: AuthenticatedDatasetsDatasetIdRoute,
   AuthenticatedPipelinesPipelineIdRoute: AuthenticatedPipelinesPipelineIdRoute,
+  AuthenticatedPipelinesNewRoute: AuthenticatedPipelinesNewRoute,
   AuthenticatedPlansPlanIdRoute: AuthenticatedPlansPlanIdRoute,
   AuthenticatedRunsRunIdRoute: AuthenticatedRunsRunIdRoute,
   AuthenticatedChatIndexRoute: AuthenticatedChatIndexRoute,

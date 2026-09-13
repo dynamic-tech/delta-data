@@ -180,6 +180,161 @@ export async function generatePipeline(params: {
   return pipeline;
 }
 
+/* ------------------- Dataset -> bronze object -> pipeline ------------------- */
+
+const STAT_TYPE: Record<string, Col["type"]> = {
+  numeric: "float",
+  number: "float",
+  float: "float",
+  integer: "integer",
+  boolean: "boolean",
+  timestamp: "timestamp",
+  date: "date",
+  string: "string",
+  unknown: "string",
+};
+
+function bronzeLocation(provider: string, opts: { bucket: string; prefix: string; table: string; account?: string | null }) {
+  const path = `${opts.prefix.replace(/^\/+|\/+$/g, "")}/${opts.table}`;
+  if (provider === "gcp") return `gs://${opts.bucket}/${path}`;
+  if (provider === "azure") return `abfss://${opts.bucket}@${opts.account ?? "storageaccount"}.dfs.core.windows.net/${path}`;
+  return `s3://${opts.bucket}/${path}`;
+}
+
+/**
+ * Turns an uploaded/profiled dataset straight into a deployable medallion
+ * pipeline: registers a bronze catalog object from the dataset's profiled
+ * columns, then generates the silver/gold steps for it.
+ */
+export async function generatePipelineFromDataset(params: {
+  userId: string;
+  workspaceId?: string | null;
+  datasetId: string;
+  provider: "aws" | "gcp" | "azure";
+  connectionId?: string | null;
+  name?: string;
+  bronzeDatabase?: string;
+  bronzeTable?: string;
+  bucket?: string;
+  prefix?: string;
+  silverDatabase?: string;
+  goldDatabase?: string;
+  dedupeKeys?: string[];
+  orderBy?: string | null;
+  dimensions?: string[];
+  measures?: { column: string; agg: "sum" | "avg" | "min" | "max" | "count" | "count_distinct"; alias?: string }[];
+  incrementalMode?: "full_refresh" | "merge" | "append";
+  mergeKeys?: string[];
+  watermarkColumn?: string | null;
+  scheduleCron?: string | null;
+  planId?: string | null;
+  threadId?: string | null;
+}) {
+  const { data: ds } = await supabaseAdmin
+    .from("datasets")
+    .select("id, name, workspace_id, row_count, size_bytes, sample_rows, storage_path")
+    .eq("id", params.datasetId)
+    .maybeSingle();
+  if (!ds) throw new Error("Dataset not found");
+  if (params.workspaceId && ds.workspace_id && ds.workspace_id !== params.workspaceId) {
+    throw new Error("That dataset belongs to another workspace.");
+  }
+  const workspaceId = params.workspaceId ?? (ds.workspace_id as string | null);
+
+  const { data: profile } = await supabaseAdmin
+    .from("dataset_profiles")
+    .select("column_stats")
+    .eq("dataset_id", ds.id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const stats = Array.isArray(profile?.column_stats)
+    ? (profile.column_stats as Array<Record<string, unknown>>)
+    : [];
+  let columns: Col[] = stats.map((s) => ({
+    name: String(s["name"] ?? "col"),
+    type: STAT_TYPE[String(s["inferredType"] ?? s["type"] ?? "string").toLowerCase()] ?? "string",
+  }));
+  if (columns.length === 0) {
+    const rows = Array.isArray(ds.sample_rows) ? (ds.sample_rows as Array<Record<string, unknown>>) : [];
+    const names = Array.from(new Set(rows.flatMap((r) => Object.keys(r ?? {}))));
+    columns = names.map((name) => {
+      const values = rows.map((r) => r?.[name]).filter((v) => v !== null && v !== undefined && v !== "");
+      const allNum = values.length > 0 && values.every((v) => !isNaN(Number(v)));
+      const allInt = allNum && values.every((v) => Number.isInteger(Number(v)));
+      return { name, type: allNum ? (allInt ? "integer" : "float") : "string" };
+    });
+  }
+  if (columns.length === 0) {
+    throw new Error("This dataset has no profiled columns yet — profile it in chat first, then build the pipeline.");
+  }
+
+  const table =
+    (params.bronzeTable || ds.name).toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_|_$/g, "") || "dataset";
+  const bronzeDb = params.bronzeDatabase || "delta_bronze";
+  const bucket = params.bucket || `delta-${table.replace(/_/g, "-")}`;
+  const prefix = params.prefix || "bronze";
+  const connectionId = params.connectionId ?? (await resolveConnectionId(workspaceId, params.userId, params.provider));
+
+  const account: string | null = null;
+
+
+  const bronzeObjectId = await upsertCatalogObject({
+    userId: params.userId,
+    workspaceId,
+    provider: params.provider,
+    layer: "bronze",
+    databaseName: bronzeDb,
+    tableName: table,
+    location: bronzeLocation(params.provider, { bucket, prefix, table, account }),
+    columns,
+    rowCount: ds.row_count,
+    sizeBytes: ds.size_bytes,
+    connectionId,
+    datasetId: ds.id,
+  });
+
+  const pipeline = await generatePipeline({
+    userId: params.userId,
+    workspaceId,
+    bronzeObjectId,
+    ...(params.name ? { name: params.name } : {}),
+    ...(params.silverDatabase ? { silverDatabase: params.silverDatabase } : {}),
+    ...(params.goldDatabase ? { goldDatabase: params.goldDatabase } : {}),
+    dedupeKeys: params.dedupeKeys ?? [],
+    orderBy: params.orderBy ?? null,
+    dimensions: params.dimensions ?? [],
+    measures: params.measures ?? [],
+    incrementalMode: params.incrementalMode ?? "full_refresh",
+    mergeKeys: params.mergeKeys ?? [],
+    watermarkColumn: params.watermarkColumn ?? null,
+    scheduleCron: params.scheduleCron ?? null,
+    planId: params.planId ?? null,
+    threadId: params.threadId ?? null,
+  });
+
+  // Record the deployment target so the Terraform/CLI generator has real values.
+  const cfg = { ...((pipeline.config ?? {}) as Dict), bucket, prefix, datasetId: ds.id };
+  await supabaseAdmin
+    .from("pipelines")
+    .update({ config: JSON.parse(JSON.stringify(cfg)) as never, dataset_id: ds.id })
+    .eq("id", pipeline.id);
+
+  await addLineage({
+    userId: params.userId,
+    workspaceId,
+    sourceLabel: ds.storage_path ?? ds.name,
+    targetObjectId: bronzeObjectId,
+    transform: "dataset upload → bronze",
+    pipelineId: pipeline.id,
+  });
+
+  return { ...pipeline, dataset_id: ds.id, bronzeObjectId };
+}
+
+
+
 export async function runPipeline(params: {
   userId: string;
   workspaceId?: string | null;

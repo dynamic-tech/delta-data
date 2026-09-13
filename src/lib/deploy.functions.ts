@@ -95,3 +95,29 @@ export const refreshDeployment = createServerFn({ method: "POST" })
       deploymentId: data.id,
     });
   });
+
+/** Re-runs a previous deployment with the same target, connection and source. */
+export const restartDeployment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { requireWorkspaceWrite } = await import("@/lib/workspace.server");
+    const ws = await requireWorkspaceWrite(context.supabase, context.userId);
+    const { data: prev, error } = await context.supabase
+      .from("cloud_deployments")
+      .select("id, workspace_id, connection_id, load_run_id, pipeline_id")
+      .eq("id", data.id)
+      .single();
+    if (error) throw new Error(error.message);
+    if (prev.workspace_id !== ws.id) throw new Error("That deployment belongs to another workspace.");
+    if (!prev.connection_id) throw new Error("This deployment has no cloud account attached — deploy again from the run page.");
+    const { executeDeployment } = await import("@/lib/deploy/apply.server");
+    return executeDeployment({
+      sb: context.supabase,
+      userId: context.userId,
+      workspaceId: ws.id,
+      connectionId: prev.connection_id,
+      ...(prev.load_run_id ? { loadRunId: prev.load_run_id } : {}),
+      ...(prev.pipeline_id ? { pipelineId: prev.pipeline_id } : {}),
+    });
+  });

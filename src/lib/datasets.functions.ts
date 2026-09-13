@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { requireWorkspaceWrite } from "@/lib/workspace.server";
+import type { ColumnStat, QualityIssue } from "@/lib/profiling";
 
 const SampleRow = z.record(z.string(), z.any());
 
@@ -60,6 +61,52 @@ export const listDatasets = createServerFn({ method: "GET" })
     const { data: rows, error } = await q;
     if (error) throw new Error(error.message);
     return rows ?? [];
+  });
+
+/**
+ * Every dataset in the active workspace with its latest profile, stored sample
+ * rows, catalogued warehouse objects and the pipelines built from it. Powers the
+ * dataset explorer inside the catalog page.
+ */
+export const catalogDatasets = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data: datasets, error } = await context.supabase
+      .from("datasets")
+      .select("id, name, source_type, size_bytes, row_count, column_count, created_at, description, sample_rows")
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (error) throw new Error(error.message);
+
+    const ids = (datasets ?? []).map((d) => d.id);
+    if (ids.length === 0) return [];
+
+    const [{ data: profiles }, { data: pipelines }, { data: objects }] = await Promise.all([
+      context.supabase
+        .from("dataset_profiles")
+        .select("dataset_id, column_stats, quality_issues, created_at")
+        .in("dataset_id", ids)
+        .order("created_at", { ascending: false }),
+      context.supabase
+        .from("pipelines")
+        .select("id, name, provider, dataset_id, enabled, last_run_at")
+        .in("dataset_id", ids),
+      context.supabase
+        .from("catalog_objects")
+        .select("id, dataset_id, layer, provider, database_name, table_name, row_count")
+        .in("dataset_id", ids),
+    ]);
+
+    const latest = new Map<string, { column_stats: unknown; quality_issues: unknown }>();
+    for (const p of profiles ?? []) if (!latest.has(p.dataset_id)) latest.set(p.dataset_id, p);
+
+    return (datasets ?? []).map((d) => ({
+      ...d,
+      columnStats: (latest.get(d.id)?.column_stats ?? []) as ColumnStat[],
+      qualityIssues: (latest.get(d.id)?.quality_issues ?? []) as QualityIssue[],
+      pipelines: (pipelines ?? []).filter((p) => p.dataset_id === d.id),
+      objects: (objects ?? []).filter((o) => o.dataset_id === d.id),
+    }));
   });
 
 export const getDataset = createServerFn({ method: "GET" })

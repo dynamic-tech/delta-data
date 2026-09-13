@@ -14,10 +14,13 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as AuthenticatedTeamRouteImport } from './routes/_authenticated/team'
+import { Route as AuthenticatedStressDatasetsRouteImport } from './routes/_authenticated/stress-datasets'
 import { Route as AuthenticatedStressCompareRouteImport } from './routes/_authenticated/stress-compare'
 import { Route as AuthenticatedStressRouteImport } from './routes/_authenticated/stress'
 import { Route as AuthenticatedJoinRouteImport } from './routes/_authenticated/join'
+import { Route as AuthenticatedGovernanceRulesRouteImport } from './routes/_authenticated/governance-rules'
 import { Route as AuthenticatedGovernanceRouteImport } from './routes/_authenticated/governance'
+import { Route as AuthenticatedConsoleRouteImport } from './routes/_authenticated/console'
 import { Route as AuthenticatedConnectionsRouteImport } from './routes/_authenticated/connections'
 import { Route as AuthenticatedCatalogRouteImport } from './routes/_authenticated/catalog'
 import { Route as AuthenticatedRunsIndexRouteImport } from './routes/_authenticated/runs.index'
@@ -56,6 +59,12 @@ const AuthenticatedTeamRoute = AuthenticatedTeamRouteImport.update({
   path: '/team',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedStressDatasetsRoute =
+  AuthenticatedStressDatasetsRouteImport.update({
+    id: '/stress-datasets',
+    path: '/stress-datasets',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedStressCompareRoute =
   AuthenticatedStressCompareRouteImport.update({
     id: '/stress-compare',
@@ -72,9 +81,20 @@ const AuthenticatedJoinRoute = AuthenticatedJoinRouteImport.update({
   path: '/join',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedGovernanceRulesRoute =
+  AuthenticatedGovernanceRulesRouteImport.update({
+    id: '/governance-rules',
+    path: '/governance-rules',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedGovernanceRoute = AuthenticatedGovernanceRouteImport.update({
   id: '/governance',
   path: '/governance',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedConsoleRoute = AuthenticatedConsoleRouteImport.update({
+  id: '/console',
+  path: '/console',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedConnectionsRoute =
@@ -155,10 +175,13 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/catalog': typeof AuthenticatedCatalogRoute
   '/connections': typeof AuthenticatedConnectionsRoute
+  '/console': typeof AuthenticatedConsoleRoute
   '/governance': typeof AuthenticatedGovernanceRoute
+  '/governance-rules': typeof AuthenticatedGovernanceRulesRoute
   '/join': typeof AuthenticatedJoinRoute
   '/stress': typeof AuthenticatedStressRoute
   '/stress-compare': typeof AuthenticatedStressCompareRoute
+  '/stress-datasets': typeof AuthenticatedStressDatasetsRoute
   '/team': typeof AuthenticatedTeamRoute
   '/api/chat': typeof ApiChatRoute
   '/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
@@ -178,10 +201,13 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/catalog': typeof AuthenticatedCatalogRoute
   '/connections': typeof AuthenticatedConnectionsRoute
+  '/console': typeof AuthenticatedConsoleRoute
   '/governance': typeof AuthenticatedGovernanceRoute
+  '/governance-rules': typeof AuthenticatedGovernanceRulesRoute
   '/join': typeof AuthenticatedJoinRoute
   '/stress': typeof AuthenticatedStressRoute
   '/stress-compare': typeof AuthenticatedStressCompareRoute
+  '/stress-datasets': typeof AuthenticatedStressDatasetsRoute
   '/team': typeof AuthenticatedTeamRoute
   '/api/chat': typeof ApiChatRoute
   '/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
@@ -203,10 +229,13 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/_authenticated/catalog': typeof AuthenticatedCatalogRoute
   '/_authenticated/connections': typeof AuthenticatedConnectionsRoute
+  '/_authenticated/console': typeof AuthenticatedConsoleRoute
   '/_authenticated/governance': typeof AuthenticatedGovernanceRoute
+  '/_authenticated/governance-rules': typeof AuthenticatedGovernanceRulesRoute
   '/_authenticated/join': typeof AuthenticatedJoinRoute
   '/_authenticated/stress': typeof AuthenticatedStressRoute
   '/_authenticated/stress-compare': typeof AuthenticatedStressCompareRoute
+  '/_authenticated/stress-datasets': typeof AuthenticatedStressDatasetsRoute
   '/_authenticated/team': typeof AuthenticatedTeamRoute
   '/api/chat': typeof ApiChatRoute
   '/_authenticated/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
@@ -228,10 +257,13 @@ export interface FileRouteTypes {
     | '/auth'
     | '/catalog'
     | '/connections'
+    | '/console'
     | '/governance'
+    | '/governance-rules'
     | '/join'
     | '/stress'
     | '/stress-compare'
+    | '/stress-datasets'
     | '/team'
     | '/api/chat'
     | '/chat/$threadId'
@@ -251,10 +283,13 @@ export interface FileRouteTypes {
     | '/auth'
     | '/catalog'
     | '/connections'
+    | '/console'
     | '/governance'
+    | '/governance-rules'
     | '/join'
     | '/stress'
     | '/stress-compare'
+    | '/stress-datasets'
     | '/team'
     | '/api/chat'
     | '/chat/$threadId'
@@ -275,10 +310,13 @@ export interface FileRouteTypes {
     | '/auth'
     | '/_authenticated/catalog'
     | '/_authenticated/connections'
+    | '/_authenticated/console'
     | '/_authenticated/governance'
+    | '/_authenticated/governance-rules'
     | '/_authenticated/join'
     | '/_authenticated/stress'
     | '/_authenticated/stress-compare'
+    | '/_authenticated/stress-datasets'
     | '/_authenticated/team'
     | '/api/chat'
     | '/_authenticated/chat/$threadId'
@@ -339,6 +377,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedTeamRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/stress-datasets': {
+      id: '/_authenticated/stress-datasets'
+      path: '/stress-datasets'
+      fullPath: '/stress-datasets'
+      preLoaderRoute: typeof AuthenticatedStressDatasetsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/stress-compare': {
       id: '/_authenticated/stress-compare'
       path: '/stress-compare'
@@ -360,11 +405,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedJoinRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/governance-rules': {
+      id: '/_authenticated/governance-rules'
+      path: '/governance-rules'
+      fullPath: '/governance-rules'
+      preLoaderRoute: typeof AuthenticatedGovernanceRulesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/governance': {
       id: '/_authenticated/governance'
       path: '/governance'
       fullPath: '/governance'
       preLoaderRoute: typeof AuthenticatedGovernanceRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/console': {
+      id: '/_authenticated/console'
+      path: '/console'
+      fullPath: '/console'
+      preLoaderRoute: typeof AuthenticatedConsoleRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/connections': {
@@ -464,10 +523,13 @@ declare module '@tanstack/react-router' {
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedCatalogRoute: typeof AuthenticatedCatalogRoute
   AuthenticatedConnectionsRoute: typeof AuthenticatedConnectionsRoute
+  AuthenticatedConsoleRoute: typeof AuthenticatedConsoleRoute
   AuthenticatedGovernanceRoute: typeof AuthenticatedGovernanceRoute
+  AuthenticatedGovernanceRulesRoute: typeof AuthenticatedGovernanceRulesRoute
   AuthenticatedJoinRoute: typeof AuthenticatedJoinRoute
   AuthenticatedStressRoute: typeof AuthenticatedStressRoute
   AuthenticatedStressCompareRoute: typeof AuthenticatedStressCompareRoute
+  AuthenticatedStressDatasetsRoute: typeof AuthenticatedStressDatasetsRoute
   AuthenticatedTeamRoute: typeof AuthenticatedTeamRoute
   AuthenticatedChatThreadIdRoute: typeof AuthenticatedChatThreadIdRoute
   AuthenticatedDatasetsDatasetIdRoute: typeof AuthenticatedDatasetsDatasetIdRoute
@@ -484,10 +546,13 @@ interface AuthenticatedRouteRouteChildren {
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedCatalogRoute: AuthenticatedCatalogRoute,
   AuthenticatedConnectionsRoute: AuthenticatedConnectionsRoute,
+  AuthenticatedConsoleRoute: AuthenticatedConsoleRoute,
   AuthenticatedGovernanceRoute: AuthenticatedGovernanceRoute,
+  AuthenticatedGovernanceRulesRoute: AuthenticatedGovernanceRulesRoute,
   AuthenticatedJoinRoute: AuthenticatedJoinRoute,
   AuthenticatedStressRoute: AuthenticatedStressRoute,
   AuthenticatedStressCompareRoute: AuthenticatedStressCompareRoute,
+  AuthenticatedStressDatasetsRoute: AuthenticatedStressDatasetsRoute,
   AuthenticatedTeamRoute: AuthenticatedTeamRoute,
   AuthenticatedChatThreadIdRoute: AuthenticatedChatThreadIdRoute,
   AuthenticatedDatasetsDatasetIdRoute: AuthenticatedDatasetsDatasetIdRoute,

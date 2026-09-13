@@ -1,0 +1,223 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { useState } from "react";
+import { AppShell } from "@/components/AppShell";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { listDeployments, getDeployment, refreshDeployment, restartDeployment } from "@/lib/deploy.functions";
+import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+import { RefreshCw, RotateCcw } from "lucide-react";
+
+export const Route = createFileRoute("/_authenticated/console")({
+  head: () => ({
+    meta: [
+      { title: "Provider console · Delta" },
+      {
+        name: "description",
+        content: "Every pipeline Delta deployed to your clouds, with live status, step logs, metrics, refresh and restart.",
+      },
+      { property: "og:title", content: "Provider console · Delta" },
+      { property: "og:description", content: "Live status, logs and metrics for each deployed pipeline." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: ConsolePage,
+});
+
+const statusStyle: Record<string, string> = {
+  succeeded: "text-emerald-400 border-emerald-400/40",
+  running: "text-sky-400 border-sky-400/40",
+  pending: "text-muted-foreground border-border",
+  failed: "text-destructive border-destructive/40",
+};
+
+const levelStyle: Record<string, string> = {
+  error: "text-destructive",
+  warn: "text-amber-400",
+  info: "text-muted-foreground",
+};
+
+function duration(startedAt: string, finishedAt: string | null) {
+  const end = finishedAt ? new Date(finishedAt).getTime() : Date.now();
+  const ms = Math.max(end - new Date(startedAt).getTime(), 0);
+  if (ms < 1000) return `${ms} ms`;
+  if (ms < 60000) return `${(ms / 1000).toFixed(1)} s`;
+  return `${Math.floor(ms / 60000)}m ${Math.round((ms % 60000) / 1000)}s`;
+}
+
+function ConsolePage() {
+  const qc = useQueryClient();
+  const listFn = useServerFn(listDeployments);
+  const getFn = useServerFn(getDeployment);
+  const refreshFn = useServerFn(refreshDeployment);
+  const restartFn = useServerFn(restartDeployment);
+
+  const [selected, setSelected] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const { data: deployments, isLoading } = useQuery({
+    queryKey: ["deployments"],
+    queryFn: () => listFn(),
+    refetchInterval: 20000,
+  });
+
+  const { data: detail } = useQuery({
+    queryKey: ["deployment", selected],
+    queryFn: () => getFn({ data: { id: selected! } }),
+    enabled: !!selected,
+    refetchInterval: 15000,
+  });
+
+  async function onRefresh(id: string) {
+    setBusy(true);
+    try {
+      await refreshFn({ data: { id } });
+      await qc.invalidateQueries({ queryKey: ["deployments"] });
+      await qc.invalidateQueries({ queryKey: ["deployment", id] });
+      toast.success("Status refreshed from the provider");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not refresh status");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onRestart(id: string) {
+    setBusy(true);
+    try {
+      const res = await restartFn({ data: { id } });
+      await qc.invalidateQueries({ queryKey: ["deployments"] });
+      setSelected(res.deploymentId ?? id);
+      toast.success("Deployment restarted");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not restart the deployment");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const rows = deployments ?? [];
+  const events = detail?.events ?? [];
+  const errorEvents = events.filter((e) => e.level === "error").length;
+  const resources = Array.isArray(detail?.deployment?.resources)
+    ? (detail!.deployment!.resources as Array<Record<string, unknown>>)
+    : [];
+
+  return (
+    <AppShell>
+      <div className="flex-1 overflow-y-auto p-6 md:p-10">
+        <div className="max-w-5xl mx-auto space-y-6">
+          <div>
+            <h1 className="text-2xl font-semibold">Provider console</h1>
+            <p className="text-sm text-muted-foreground mt-1">
+              Everything Delta deployed into your cloud accounts — status, step logs, created resources and timings.
+            </p>
+          </div>
+
+          {isLoading && <div className="text-sm text-muted-foreground">Loading deployments…</div>}
+
+          {!isLoading && rows.length === 0 && (
+            <Card className="p-6 text-sm text-muted-foreground">
+              No deployments yet. Finish a load and use “Deploy directly to your cloud” on the{" "}
+              <Link to="/runs" className="underline">
+                run page
+              </Link>
+              .
+            </Card>
+          )}
+
+          <div className="space-y-3">
+            {rows.map((d) => (
+              <Card key={d.id} className={cn("p-4", selected === d.id && "border-primary")}>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button className="text-left flex-1 min-w-0" onClick={() => setSelected(selected === d.id ? null : d.id)}>
+                    <div className="font-mono text-sm truncate">{d.project_name ?? d.id.slice(0, 8)}</div>
+                    <div className="text-xs text-muted-foreground mt-1">
+                      {d.provider.toUpperCase()} · {d.mode} · started {new Date(d.started_at).toLocaleString()} ·{" "}
+                      {duration(d.started_at, d.finished_at)}
+                    </div>
+                    {d.error && <div className="text-xs text-destructive mt-1">{d.error}</div>}
+                  </button>
+                  <span
+                    className={cn(
+                      "text-[10px] uppercase tracking-widest border rounded px-1.5 py-0.5",
+                      statusStyle[d.status] ?? statusStyle["pending"],
+                    )}
+                  >
+                    {d.status}
+                  </span>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => onRefresh(d.id)}>
+                    <RefreshCw className="size-3.5 mr-1" /> Refresh
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => onRestart(d.id)}>
+                    <RotateCcw className="size-3.5 mr-1" /> Restart
+                  </Button>
+                </div>
+
+                {selected === d.id && detail && (
+                  <div className="mt-4 space-y-4 border-t border-border/60 pt-4">
+                    <div className="grid gap-3 sm:grid-cols-4">
+                      <Metric label="Steps logged" value={String(events.length)} />
+                      <Metric label="Errors" value={String(errorEvents)} />
+                      <Metric label="Resources" value={String(resources.length)} />
+                      <Metric label="Duration" value={duration(d.started_at, d.finished_at)} />
+                    </div>
+
+                    {detail.deployment?.external_ref && (
+                      <div className="text-xs font-mono text-muted-foreground break-all">
+                        {detail.deployment.external_ref}
+                      </div>
+                    )}
+
+                    {resources.length > 0 && (
+                      <div>
+                        <div className="text-[10px] uppercase tracking-widest text-muted-foreground mb-1">
+                          Created resources
+                        </div>
+                        <div className="grid gap-1 sm:grid-cols-2">
+                          {resources.map((r, i) => (
+                            <div key={i} className="font-mono text-xs border-b border-border/40 py-1 truncate">
+                              {String(r["type"] ?? "resource")}: {String(r["name"] ?? r["id"] ?? "")}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <div className="text-[10px] uppercase tracking-widest text-muted-foreground mb-1">Logs</div>
+                      <div className="max-h-72 overflow-y-auto space-y-1">
+                        {events.map((e) => (
+                          <div key={e.id} className="text-xs font-mono flex gap-2">
+                            <span className="text-muted-foreground shrink-0">
+                              {new Date(e.created_at).toLocaleTimeString()}
+                            </span>
+                            <span className="shrink-0 text-muted-foreground">{e.step}</span>
+                            <span className={levelStyle[e.level] ?? ""}>{e.message}</span>
+                          </div>
+                        ))}
+                        {events.length === 0 && <div className="text-xs text-muted-foreground">No log lines yet.</div>}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </Card>
+            ))}
+          </div>
+        </div>
+      </div>
+    </AppShell>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-md border border-border/60 p-3">
+      <div className="text-[10px] uppercase tracking-widest text-muted-foreground">{label}</div>
+      <div className="text-lg font-semibold mt-0.5">{value}</div>
+    </div>
+  );
+}

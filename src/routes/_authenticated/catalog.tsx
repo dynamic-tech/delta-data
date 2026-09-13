@@ -1,12 +1,16 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { listCatalog } from "@/lib/platform.functions";
+import { catalogDatasets } from "@/lib/datasets.functions";
 import { Card } from "@/components/ui/card";
 import { Markdown } from "@/components/Markdown";
 import { formatBytes } from "@/lib/governance";
+import { ColumnTable, SampleRowsTable } from "@/components/DatasetSchema";
+import { columnNamesFrom, summarizeColumns, type Row } from "@/lib/dataset-columns";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/catalog")({
@@ -34,8 +38,11 @@ const layerStyle: Record<string, string> = {
 
 function CatalogPage() {
   const fn = useServerFn(listCatalog);
+  const datasetsFn = useServerFn(catalogDatasets);
   const { data } = useQuery({ queryKey: ["catalog"], queryFn: () => fn(), refetchInterval: 15000 });
+  const { data: datasets } = useQuery({ queryKey: ["catalog-datasets"], queryFn: () => datasetsFn() });
   const [selected, setSelected] = useState<string | null>(null);
+  const [openDataset, setOpenDataset] = useState<string | null>(null);
 
   const objects = data?.objects ?? [];
   const edges = data?.edges ?? [];
@@ -140,6 +147,76 @@ function CatalogPage() {
               </div>
             </Card>
           )}
+
+          <div className="pt-2">
+            <h2 className="text-lg font-semibold">Source datasets</h2>
+            <p className="text-sm text-muted-foreground mt-1">
+              Every uploaded dataset in this workspace with its columns, sample rows and the pipelines built from it.
+            </p>
+          </div>
+
+          {(datasets ?? []).length === 0 && (
+            <Card className="p-6 text-sm text-muted-foreground">
+              No datasets yet. Upload one in chat and it will be listed here.
+            </Card>
+          )}
+
+          <div className="space-y-3">
+            {(datasets ?? []).map((d) => {
+              const stats = Array.isArray(d.columnStats) ? d.columnStats : [];
+              const rows = (Array.isArray(d.sample_rows) ? (d.sample_rows as Row[]) : []) ?? [];
+              const columns = summarizeColumns(stats, rows);
+              const names = columnNamesFrom(stats, rows);
+              const open = openDataset === d.id;
+              return (
+                <Card key={d.id} className="p-4">
+                  <div className="flex items-start gap-3">
+                    <button
+                      className="text-left flex-1 min-w-0"
+                      onClick={() => setOpenDataset(open ? null : d.id)}
+                      aria-expanded={open}
+                    >
+                      <div className="flex items-center gap-2">
+                        {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                        <span className="text-sm font-medium truncate">{d.name}</span>
+                      </div>
+                      <div className="text-xs text-muted-foreground mt-1">
+                        {(d.row_count ?? 0).toLocaleString()} rows · {d.column_count ?? columns.length} columns ·{" "}
+                        {formatBytes(d.size_bytes)} · {d.source_type}
+                      </div>
+                      <div className="text-xs text-muted-foreground mt-1">
+                        {d.pipelines.length
+                          ? `Pipelines: ${d.pipelines.map((p) => `${p.name} (${p.provider.toUpperCase()}${p.enabled ? "" : ", paused"})`).join(", ")}`
+                          : "No pipeline built from this dataset yet"}
+                      </div>
+                      {d.objects.length > 0 && (
+                        <div className="text-xs text-muted-foreground mt-1">
+                          Objects: {d.objects.map((o) => `${o.layer}/${o.database_name}.${o.table_name}`).join(", ")}
+                        </div>
+                      )}
+                    </button>
+                    <Link
+                      to="/datasets/$datasetId"
+                      params={{ datasetId: d.id }}
+                      className="text-xs text-muted-foreground hover:text-foreground shrink-0 underline"
+                    >
+                      Open
+                    </Link>
+                  </div>
+
+                  {open && (
+                    <div className="mt-4 space-y-3">
+                      <ColumnTable
+                        columns={columns}
+                        note={stats.length ? "From the saved profile." : "Inferred from the stored sample rows."}
+                      />
+                      <SampleRowsTable columnNames={names} rows={rows} />
+                    </div>
+                  )}
+                </Card>
+              );
+            })}
+          </div>
         </div>
       </div>
     </AppShell>

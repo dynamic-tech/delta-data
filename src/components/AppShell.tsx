@@ -30,9 +30,14 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
   });
 
   async function onNewThread() {
-    const t = await createFn({ data: { title: "New conversation" } });
-    await qc.invalidateQueries({ queryKey: ["threads"] });
-    navigate({ to: "/chat/$threadId", params: { threadId: t.id } });
+    try {
+      const t = await createFn({ data: { title: "New conversation" } });
+      // Refetch (not just invalidate) so the new thread is in the list before we navigate.
+      await qc.refetchQueries({ queryKey: ["threads"] });
+      await navigate({ to: "/chat/$threadId", params: { threadId: t.id } });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not start a new conversation");
+    }
   }
 
   async function onDelete(id: string) {

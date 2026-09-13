@@ -69,6 +69,25 @@ function FixtureExplorerPage() {
     [compareId, fixture.columns, realColumns],
   );
 
+  const rulesFn = useServerFn(getGovernanceRules);
+  const { data: governance } = useQuery({ queryKey: ["governance-rules"], queryFn: () => rulesFn({ data: {} }) });
+  const rules = (governance?.rules ?? DEFAULT_RULES) as GovernanceRuleValues;
+
+  const grades = useMemo(() => {
+    const map = new Map<string, FixtureGrade>();
+    for (const s of SYNTHETIC_DATASETS) {
+      try {
+        map.set(s.name, gradeFixture(runStressFixture(s), rules));
+      } catch {
+        // a fixture that cannot be generated simply has no score
+      }
+    }
+    return map;
+  }, [rules]);
+
+  const selectedGrade = grades.get(spec.name);
+  const passing = [...grades.values()].filter((g) => g.passed).length;
+
   return (
     <AppShell>
       <div className="flex-1 overflow-y-auto p-6 md:p-10">

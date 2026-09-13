@@ -6,7 +6,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { listThreads, createThread, deleteThread } from "@/lib/threads.functions";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Database, Plus, MessageSquare, Trash2, LayoutGrid, PlugZap, LogOut, Rocket, Workflow, ShieldCheck, FlaskConical, GitCompare } from "lucide-react";
+import { Database, Plus, MessageSquare, Trash2, LayoutGrid, PlugZap, LogOut, Rocket, Workflow, ShieldCheck, FlaskConical, GitCompare, Users } from "lucide-react";
+import { WorkspaceSwitcher } from "@/components/WorkspaceSwitcher";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -55,7 +56,10 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
           <Database className="size-5 text-primary" />
           <span className="font-mono text-base tracking-tight">Delta</span>
         </div>
-        <div className="p-3">
+        <div className="pt-3">
+          <WorkspaceSwitcher />
+        </div>
+        <div className="px-3 pb-3">
           <Button size="sm" className="w-full justify-start gap-2" onClick={onNewThread}>
             <Plus className="size-4" /> New conversation
           </Button>
@@ -110,6 +114,9 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
             <GitCompare className="size-3.5" /> Compare runs
           </Link>
 
+          <Link to="/team" className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent">
+            <Users className="size-3.5" /> Team & workspace
+          </Link>
           <Link to="/connections" className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent">
             <PlugZap className="size-3.5" /> Cloud connections
           </Link>

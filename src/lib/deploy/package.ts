@@ -822,10 +822,19 @@ Authenticate first: \`${
 `;
 }
 
-export function buildDeploymentPackage(spec: DeploySpec): DeployFile[] {
-  return [
-    { filename: "README.md", content: buildDeployReadme(spec) },
-    ...buildTerraformProject(spec).map((f) => ({ filename: `terraform/${f.filename}`, content: f.content })),
-    { filename: "deploy.sh", content: buildCliScript(spec) },
-  ];
+export type DeployFormat = "terraform" | "yaml" | "both";
+
+export function buildDeploymentPackage(spec: DeploySpec, format: DeployFormat = "terraform"): DeployFile[] {
+  const files: DeployFile[] = [{ filename: "README.md", content: buildDeployReadme(spec) }];
+  if (format !== "yaml") {
+    files.push(
+      ...buildTerraformProject(spec).map((f) => ({ filename: `terraform/${f.filename}`, content: f.content })),
+      { filename: "deploy.sh", content: buildCliScript(spec) },
+    );
+  }
+  if (format !== "terraform") {
+    // Imported lazily-by-reference: yaml.ts only depends on package.ts types.
+    files.push(...buildYamlFiles(spec));
+  }
+  return files;
 }

@@ -13,6 +13,7 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
+import { Route as AuthenticatedTeamRouteImport } from './routes/_authenticated/team'
 import { Route as AuthenticatedStressCompareRouteImport } from './routes/_authenticated/stress-compare'
 import { Route as AuthenticatedStressRouteImport } from './routes/_authenticated/stress'
 import { Route as AuthenticatedGovernanceRouteImport } from './routes/_authenticated/governance'
@@ -46,6 +47,11 @@ const ApiChatRoute = ApiChatRouteImport.update({
   id: '/api/chat',
   path: '/api/chat',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedTeamRoute = AuthenticatedTeamRouteImport.update({
+  id: '/team',
+  path: '/team',
+  getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedStressCompareRoute =
   AuthenticatedStressCompareRouteImport.update({
@@ -132,6 +138,7 @@ export interface FileRoutesByFullPath {
   '/governance': typeof AuthenticatedGovernanceRoute
   '/stress': typeof AuthenticatedStressRoute
   '/stress-compare': typeof AuthenticatedStressCompareRoute
+  '/team': typeof AuthenticatedTeamRoute
   '/api/chat': typeof ApiChatRoute
   '/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
   '/pipelines/$pipelineId': typeof AuthenticatedPipelinesPipelineIdRoute
@@ -151,6 +158,7 @@ export interface FileRoutesByTo {
   '/governance': typeof AuthenticatedGovernanceRoute
   '/stress': typeof AuthenticatedStressRoute
   '/stress-compare': typeof AuthenticatedStressCompareRoute
+  '/team': typeof AuthenticatedTeamRoute
   '/api/chat': typeof ApiChatRoute
   '/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
   '/pipelines/$pipelineId': typeof AuthenticatedPipelinesPipelineIdRoute
@@ -172,6 +180,7 @@ export interface FileRoutesById {
   '/_authenticated/governance': typeof AuthenticatedGovernanceRoute
   '/_authenticated/stress': typeof AuthenticatedStressRoute
   '/_authenticated/stress-compare': typeof AuthenticatedStressCompareRoute
+  '/_authenticated/team': typeof AuthenticatedTeamRoute
   '/api/chat': typeof ApiChatRoute
   '/_authenticated/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
   '/_authenticated/pipelines/$pipelineId': typeof AuthenticatedPipelinesPipelineIdRoute
@@ -193,6 +202,7 @@ export interface FileRouteTypes {
     | '/governance'
     | '/stress'
     | '/stress-compare'
+    | '/team'
     | '/api/chat'
     | '/chat/$threadId'
     | '/pipelines/$pipelineId'
@@ -212,6 +222,7 @@ export interface FileRouteTypes {
     | '/governance'
     | '/stress'
     | '/stress-compare'
+    | '/team'
     | '/api/chat'
     | '/chat/$threadId'
     | '/pipelines/$pipelineId'
@@ -232,6 +243,7 @@ export interface FileRouteTypes {
     | '/_authenticated/governance'
     | '/_authenticated/stress'
     | '/_authenticated/stress-compare'
+    | '/_authenticated/team'
     | '/api/chat'
     | '/_authenticated/chat/$threadId'
     | '/_authenticated/pipelines/$pipelineId'
@@ -281,6 +293,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/chat'
       preLoaderRoute: typeof ApiChatRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/team': {
+      id: '/_authenticated/team'
+      path: '/team'
+      fullPath: '/team'
+      preLoaderRoute: typeof AuthenticatedTeamRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/stress-compare': {
       id: '/_authenticated/stress-compare'
@@ -389,6 +408,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedGovernanceRoute: typeof AuthenticatedGovernanceRoute
   AuthenticatedStressRoute: typeof AuthenticatedStressRoute
   AuthenticatedStressCompareRoute: typeof AuthenticatedStressCompareRoute
+  AuthenticatedTeamRoute: typeof AuthenticatedTeamRoute
   AuthenticatedChatThreadIdRoute: typeof AuthenticatedChatThreadIdRoute
   AuthenticatedPipelinesPipelineIdRoute: typeof AuthenticatedPipelinesPipelineIdRoute
   AuthenticatedPlansPlanIdRoute: typeof AuthenticatedPlansPlanIdRoute
@@ -405,6 +425,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedGovernanceRoute: AuthenticatedGovernanceRoute,
   AuthenticatedStressRoute: AuthenticatedStressRoute,
   AuthenticatedStressCompareRoute: AuthenticatedStressCompareRoute,
+  AuthenticatedTeamRoute: AuthenticatedTeamRoute,
   AuthenticatedChatThreadIdRoute: AuthenticatedChatThreadIdRoute,
   AuthenticatedPipelinesPipelineIdRoute: AuthenticatedPipelinesPipelineIdRoute,
   AuthenticatedPlansPlanIdRoute: AuthenticatedPlansPlanIdRoute,

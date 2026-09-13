@@ -277,15 +277,8 @@ export async function generatePipelineFromDataset(params: {
   const prefix = params.prefix || "bronze";
   const connectionId = params.connectionId ?? (await resolveConnectionId(workspaceId, params.userId, params.provider));
 
-  let account: string | null = null;
-  if (connectionId) {
-    const { data: conn } = await supabaseAdmin
-      .from("cloud_connections")
-      .select("account_label")
-      .eq("id", connectionId)
-      .maybeSingle();
-    account = (conn?.account_label as string | null) ?? null;
-  }
+  const account: string | null = null;
+
 
   const bronzeObjectId = await upsertCatalogObject({
     userId: params.userId,

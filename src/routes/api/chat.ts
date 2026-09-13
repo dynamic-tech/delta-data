@@ -580,24 +580,9 @@ export const Route = createFileRoute("/api/chat")({
         return result.toUIMessageStreamResponse({
           originalMessages: messages,
           onFinish: async ({ responseMessage }) => {
-            try {
-              const { error: asstErr } = await supabase.from("messages").upsert(
-                {
-                  thread_id: threadId,
-                  user_id: userId,
-                  workspace_id: workspaceId,
-                  role: "assistant",
-                  parts: responseMessage.parts as never,
-                  ai_message_id: responseMessage.id,
-                },
-                { onConflict: "ai_message_id", ignoreDuplicates: true },
-              );
-              if (asstErr) console.error("[chat] failed to persist assistant message", asstErr.message);
-              const { archiveThread } = await import("@/lib/conversation-archive.server");
-              await archiveThread(threadId);
-            } catch (err) {
-              console.error("[chat] failed to persist assistant message", err);
-            }
+            // Fallback: if the model-side finish handler didn't run, store the
+            // full assembled reply (text + tool parts) from the UI message.
+            await persistAssistant(responseMessage.parts as unknown[], responseMessage.id);
           },
         });
       },

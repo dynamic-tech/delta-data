@@ -130,6 +130,23 @@ function ConnectionsPage() {
                   </Select>
                 </div>
               </div>
+              <div className="rounded-md border border-border/60 bg-muted/20 p-3">
+                <div className="text-xs font-medium">{CREDENTIAL_SPECS[provider].name} needs</div>
+                <p className="text-xs text-muted-foreground mt-1">{CREDENTIAL_SPECS[provider].summary}</p>
+                <ul className="mt-2 space-y-1">
+                  {CREDENTIAL_SPECS[provider].groups
+                    .filter((g) => g.requiredForCapability && g.fields.length > 0)
+                    .map((g) => (
+                      <li key={g.id} className="text-xs text-muted-foreground">
+                        <span className="font-mono text-foreground">{g.title}</span>{" "}
+                        <span className="font-mono">
+                          ({g.capability === "load" ? "for loads" : "for deployment"})
+                        </span>
+                        : {g.fields.filter((f) => f.required).map((f) => f.label).join(", ")}
+                      </li>
+                    ))}
+                </ul>
+              </div>
               <Button type="submit" disabled={busy || !label} className="justify-self-start">
                 Save connection
               </Button>

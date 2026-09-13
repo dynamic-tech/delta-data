@@ -7,6 +7,7 @@
  * byte-for-byte.
  */
 import type { Col } from "@/lib/pipelines/sql";
+import { buildYamlProject as buildYamlFiles } from "./yaml";
 
 export type DeployStep = {
   id: string;

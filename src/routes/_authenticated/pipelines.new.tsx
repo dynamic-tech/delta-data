@@ -198,7 +198,7 @@ function NewPipelinePage() {
                 {sampleRows.length > 0 && (
                   <div className="space-y-2">
                     <p className="text-xs font-medium text-muted-foreground">Sample rows</p>
-                    <SampleRowsTable rows={sampleRows} columns={columns.map((c) => c.name)} />
+                    <SampleRowsTable rows={sampleRows} columnNames={columns.map((c) => c.name)} />
                   </div>
                 )}
               </Card>

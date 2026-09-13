@@ -1270,6 +1270,62 @@ export type Database = {
         }
         Relationships: []
       }
+      workspace_governance_rules: {
+        Row: {
+          block_on_fail: boolean
+          cost_tolerance_pct: number
+          created_at: string
+          id: string
+          max_duplicate_pct: number
+          max_monthly_cost_usd: number
+          max_null_pct: number
+          min_row_count: number
+          notes: string | null
+          require_preflight: boolean
+          updated_at: string
+          updated_by: string | null
+          workspace_id: string
+        }
+        Insert: {
+          block_on_fail?: boolean
+          cost_tolerance_pct?: number
+          created_at?: string
+          id?: string
+          max_duplicate_pct?: number
+          max_monthly_cost_usd?: number
+          max_null_pct?: number
+          min_row_count?: number
+          notes?: string | null
+          require_preflight?: boolean
+          updated_at?: string
+          updated_by?: string | null
+          workspace_id: string
+        }
+        Update: {
+          block_on_fail?: boolean
+          cost_tolerance_pct?: number
+          created_at?: string
+          id?: string
+          max_duplicate_pct?: number
+          max_monthly_cost_usd?: number
+          max_null_pct?: number
+          min_row_count?: number
+          notes?: string | null
+          require_preflight?: boolean
+          updated_at?: string
+          updated_by?: string | null
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workspace_governance_rules_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: true
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       workspace_invites: {
         Row: {
           accepted_at: string | null

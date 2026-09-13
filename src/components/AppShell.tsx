@@ -1,5 +1,5 @@
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
@@ -111,7 +111,7 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
     }
   }, []);
 
-  function startResize(e: React.PointerEvent<HTMLDivElement>) {
+  function startResize(e: ReactPointerEvent<HTMLDivElement>) {
     e.preventDefault();
     const startX = e.clientX;
     const startWidth = sidebarWidth;

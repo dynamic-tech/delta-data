@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
@@ -11,6 +11,9 @@ import { generateCsv } from "@/tests/fixtures/datasets";
 import { profileText } from "@/lib/profiling";
 import { columnNamesFrom, summarizeColumns, diffColumns, type Row } from "@/lib/dataset-columns";
 import { listDatasets, getDataset } from "@/lib/datasets.functions";
+import { getGovernanceRules, DEFAULT_RULES } from "@/lib/governance-rules.functions";
+import { runStressFixture } from "@/lib/stress/harness";
+import { gradeFixture, scoreTone, type FixtureGrade, type GovernanceRuleValues } from "@/lib/stress/governance";
 import type { ColumnStat } from "@/lib/profiling";
 import { cn } from "@/lib/utils";
 
@@ -66,6 +69,25 @@ function FixtureExplorerPage() {
     [compareId, fixture.columns, realColumns],
   );
 
+  const rulesFn = useServerFn(getGovernanceRules);
+  const { data: governance } = useQuery({ queryKey: ["governance-rules"], queryFn: () => rulesFn() });
+  const rules = (governance?.rules ?? DEFAULT_RULES) as GovernanceRuleValues;
+
+  const grades = useMemo(() => {
+    const map = new Map<string, FixtureGrade>();
+    for (const s of SYNTHETIC_DATASETS) {
+      try {
+        map.set(s.name, gradeFixture(runStressFixture(s), rules));
+      } catch {
+        // a fixture that cannot be generated simply has no score
+      }
+    }
+    return map;
+  }, [rules]);
+
+  const selectedGrade = grades.get(spec.name);
+  const passing = [...grades.values()].filter((g) => g.passed).length;
+
   return (
     <AppShell>
       <div className="flex-1 overflow-y-auto p-6 md:p-10">
@@ -85,11 +107,15 @@ function FixtureExplorerPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {SYNTHETIC_DATASETS.map((s) => (
-                    <SelectItem key={s.name} value={s.name}>
-                      {s.name}
-                    </SelectItem>
-                  ))}
+                  {SYNTHETIC_DATASETS.map((s) => {
+                    const g = grades.get(s.name);
+                    return (
+                      <SelectItem key={s.name} value={s.name}>
+                        {s.name}
+                        {g ? ` — ${g.score}/100 (${g.grade})` : ""}
+                      </SelectItem>
+                    );
+                  })}
                 </SelectContent>
               </Select>
             </div>
@@ -123,6 +149,87 @@ function FixtureExplorerPage() {
               Schema {spec.schema} · seed {spec.seed} · null rate {(spec.nullRate * 100).toFixed(0)}% · duplicate rate{" "}
               {(spec.duplicateRate * 100).toFixed(0)}% · cardinality ×{spec.cardinalityScale ?? 1} · skew exponent{" "}
               {spec.skewExponent ?? 1}
+            </div>
+          </Card>
+
+          <Card className="p-4 space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-sm font-semibold">Governance score</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Every fixture is graded automatically against{" "}
+                  <Link to="/governance-rules" className="underline">
+                    your workspace rules
+                  </Link>
+                  {governance?.saved ? "" : " (workspace defaults — none saved yet)"}. {passing} of {grades.size} fixtures
+                  currently meet every rule.
+                </p>
+              </div>
+              {selectedGrade && <ScoreBadge score={selectedGrade.score} grade={selectedGrade.grade} />}
+            </div>
+
+            {selectedGrade && (
+              <div className="space-y-1.5">
+                {selectedGrade.checks.map((c) => (
+                  <div
+                    key={c.id}
+                    className={cn(
+                      "flex items-start justify-between gap-3 rounded-md border px-3 py-2 text-xs",
+                      c.passed ? "border-emerald-500/30 bg-emerald-500/5" : "border-destructive/40 bg-destructive/5",
+                    )}
+                    title={c.explanation}
+                  >
+                    <div>
+                      <div className="font-medium">{c.label}</div>
+                      <div className="text-muted-foreground">{c.explanation}</div>
+                    </div>
+                    <span className={cn("font-semibold shrink-0", c.passed ? "text-emerald-500" : "text-destructive")}>
+                      {c.passed ? "Pass" : "Fail"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/40 text-xs text-muted-foreground">
+                  <tr>
+                    <th className="text-left font-medium px-3 py-2">Fixture</th>
+                    <th className="text-right font-medium px-3 py-2">Score</th>
+                    <th className="text-left font-medium px-3 py-2">Grade</th>
+                    <th className="text-left font-medium px-3 py-2">Rules not met</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {SYNTHETIC_DATASETS.map((s) => {
+                    const g = grades.get(s.name);
+                    if (!g) return null;
+                    const tone = scoreTone(g.score);
+                    return (
+                      <tr
+                        key={s.name}
+                        className={cn("border-t border-border/40 cursor-pointer hover:bg-muted/30", s.name === spec.name && "bg-muted/40")}
+                        onClick={() => setFixtureName(s.name)}
+                      >
+                        <td className="px-3 py-2">{s.name}</td>
+                        <td
+                          className={cn(
+                            "px-3 py-2 text-right font-mono font-semibold",
+                            tone === "pass" ? "text-emerald-500" : tone === "warn" ? "text-amber-500" : "text-destructive",
+                          )}
+                        >
+                          {g.score}
+                        </td>
+                        <td className="px-3 py-2">{g.grade}</td>
+                        <td className="px-3 py-2 text-xs text-muted-foreground">
+                          {g.failed.length === 0 ? "All rules met" : g.failed.map((f) => f.label).join(", ")}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           </Card>
 
@@ -193,6 +300,25 @@ function Stat({ label, value }: { label: string; value: string }) {
     <div>
       <div className="text-[10px] uppercase tracking-widest text-muted-foreground">{label}</div>
       <div className="text-lg font-semibold">{value}</div>
+    </div>
+  );
+}
+
+function ScoreBadge({ score, grade }: { score: number; grade: string }) {
+  const tone = scoreTone(score);
+  return (
+    <div
+      className={cn(
+        "shrink-0 rounded-lg border px-3 py-2 text-center",
+        tone === "pass"
+          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-500"
+          : tone === "warn"
+            ? "border-amber-500/40 bg-amber-500/10 text-amber-500"
+            : "border-destructive/40 bg-destructive/10 text-destructive",
+      )}
+    >
+      <div className="text-xl font-semibold leading-none">{score}</div>
+      <div className="text-[10px] uppercase tracking-widest mt-1">Grade {grade}</div>
     </div>
   );
 }

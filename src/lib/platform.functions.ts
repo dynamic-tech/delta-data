@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { requireWorkspaceWrite } from "@/lib/workspace.server";
 
 /* ---------------------------------- Catalog --------------------------------- */
 
@@ -102,16 +103,23 @@ export const createPipeline = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
+    const ws = await requireWorkspaceWrite(context.supabase, context.userId);
     const { generatePipeline } = await import("@/lib/pipelines/runner.server");
-    return generatePipeline({ userId: context.userId, ...data });
+    return generatePipeline({ userId: context.userId, workspaceId: ws.id, ...data });
   });
 
 export const runPipelineNow = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ pipelineId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
+    const ws = await requireWorkspaceWrite(context.supabase, context.userId);
     const { runPipeline } = await import("@/lib/pipelines/runner.server");
-    return runPipeline({ userId: context.userId, pipelineId: data.pipelineId, trigger: "manual" });
+    return runPipeline({
+      userId: context.userId,
+      workspaceId: ws.id,
+      pipelineId: data.pipelineId,
+      trigger: "manual",
+    });
   });
 
 export const updateSchedule = createServerFn({ method: "POST" })
@@ -173,6 +181,7 @@ export const addQualityCheck = createServerFn({ method: "POST" })
       .from("quality_checks")
       .insert({
         user_id: context.userId,
+        workspace_id: (await requireWorkspaceWrite(context.supabase, context.userId)).id,
         pipeline_id: data.pipelineId,
         object_id: data.objectId ?? null,
         name: data.name,

@@ -5,9 +5,12 @@ import { z } from "zod";
 export const listThreads = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
+    const { resolveWorkspace } = await import("@/lib/workspace.server");
+    const ws = await resolveWorkspace(context.supabase, context.userId);
     const { data, error } = await context.supabase
       .from("threads")
-      .select("id, title, updated_at, created_at")
+      .select("id, title, updated_at, created_at, user_id")
+      .eq("workspace_id", ws.id)
       .order("updated_at", { ascending: false })
       .limit(200);
     if (error) throw new Error(error.message);
@@ -18,9 +21,11 @@ export const createThread = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ title: z.string().optional() }).parse(d))
   .handler(async ({ data, context }) => {
+    const { requireWorkspaceWrite } = await import("@/lib/workspace.server");
+    const ws = await requireWorkspaceWrite(context.supabase, context.userId);
     const { data: row, error } = await context.supabase
       .from("threads")
-      .insert({ user_id: context.userId, title: data.title ?? "New conversation" })
+      .insert({ user_id: context.userId, workspace_id: ws.id, title: data.title ?? "New conversation" })
       .select("id, title, updated_at, created_at")
       .single();
     if (error) throw new Error(error.message);
@@ -63,7 +68,7 @@ export const loadThreadMessages = createServerFn({ method: "GET" })
     // (e.g. rows were lost), restore from it and return the fuller transcript.
     if (!rows || rows.length === 0) {
       const { restoreThreadFromArchive } = await import("@/lib/conversation-archive.server");
-      const restored = await restoreThreadFromArchive(context.userId, data.threadId);
+      const restored = await restoreThreadFromArchive(data.threadId);
       return restored.map((m) => ({
         id: m.id,
         role: m.role,
@@ -72,11 +77,11 @@ export const loadThreadMessages = createServerFn({ method: "GET" })
     }
 
     const { readArchive } = await import("@/lib/conversation-archive.server");
-    const archive = await readArchive(context.userId, data.threadId);
-    if (archive && archive.userId === context.userId && archive.messages.length > rows.length) {
+    const archive = await readArchive(data.threadId);
+    if (archive && archive.messages.length > rows.length) {
       await (
         await import("@/lib/conversation-archive.server")
-      ).restoreThreadFromArchive(context.userId, data.threadId);
+      ).restoreThreadFromArchive(data.threadId);
       return archive.messages.map((m) => ({
         id: m.id,
         role: m.role,

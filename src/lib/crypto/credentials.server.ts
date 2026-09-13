@@ -59,17 +59,21 @@ export function openCredentials(stored: unknown): Record<string, unknown> {
 }
 
 /**
- * Load and decrypt the credentials for a connection owned by `userId`.
+ * Load and decrypt the credentials for a connection, scoped to a workspace.
  * Transparently re-seals legacy plaintext rows on first read.
  */
 export async function loadCredentials(
   connectionId: string,
-  userId?: string,
+  scope?: { workspaceId?: string | null; userId?: string | null } | string,
 ): Promise<Record<string, unknown> | null> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  let q = supabaseAdmin.from("cloud_credentials").select("payload").eq("connection_id", connectionId);
-  if (userId) q = q.eq("user_id", userId);
-  const { data } = await q.maybeSingle();
+  const workspaceId = typeof scope === "string" ? null : (scope?.workspaceId ?? null);
+  const { data } = await supabaseAdmin
+    .from("cloud_credentials")
+    .select("payload, workspace_id")
+    .eq("connection_id", connectionId)
+    .maybeSingle();
+  if (workspaceId && data && data.workspace_id && data.workspace_id !== workspaceId) return null;
   if (!data) return null;
   const opened = openCredentials(data.payload);
   if (!isSealed(data.payload)) {

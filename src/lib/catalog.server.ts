@@ -3,6 +3,7 @@ import { CLOUD_PRICING, type CloudProvider } from "@/lib/cost-tables";
 
 export type CatalogUpsert = {
   userId: string;
+  workspaceId?: string | null;
   provider: string;
   layer: "bronze" | "silver" | "gold";
   objectType?: "table" | "view" | "file";
@@ -23,6 +24,7 @@ export async function upsertCatalogObject(o: CatalogUpsert) {
     .upsert(
       {
         user_id: o.userId,
+        workspace_id: o.workspaceId ?? null,
         provider: o.provider,
         layer: o.layer,
         object_type: o.objectType ?? "table",
@@ -37,7 +39,7 @@ export async function upsertCatalogObject(o: CatalogUpsert) {
         dataset_id: o.datasetId ?? null,
         last_loaded_at: new Date().toISOString(),
       },
-      { onConflict: "user_id,provider,database_name,table_name" },
+      { onConflict: "workspace_id,provider,database_name,table_name" },
     )
     .select("id")
     .single();
@@ -47,6 +49,7 @@ export async function upsertCatalogObject(o: CatalogUpsert) {
 
 export async function addLineage(params: {
   userId: string;
+  workspaceId?: string | null;
   sourceObjectId?: string | null;
   sourceLabel?: string | null;
   targetObjectId: string;
@@ -55,6 +58,7 @@ export async function addLineage(params: {
 }) {
   await supabaseAdmin.from("lineage_edges").insert({
     user_id: params.userId,
+    workspace_id: params.workspaceId ?? null,
     source_object_id: params.sourceObjectId ?? null,
     source_label: params.sourceLabel ?? null,
     target_object_id: params.targetObjectId,
@@ -65,6 +69,7 @@ export async function addLineage(params: {
 
 export async function recordCost(params: {
   userId: string;
+  workspaceId?: string | null;
   provider: string;
   category: "storage" | "query" | "etl" | "egress" | "compute";
   amountUsd: number;
@@ -76,6 +81,7 @@ export async function recordCost(params: {
 }) {
   await supabaseAdmin.from("cost_records").insert({
     user_id: params.userId,
+    workspace_id: params.workspaceId ?? null,
     provider: params.provider,
     category: params.category,
     amount_usd: Math.round(params.amountUsd * 10000) / 10000,
@@ -99,6 +105,7 @@ export function scanCost(provider: string, bytesScanned: number) {
 
 export async function writeAudit(params: {
   userId: string;
+  workspaceId?: string | null;
   action: string;
   entity: string;
   entityId?: string | null;
@@ -106,6 +113,7 @@ export async function writeAudit(params: {
 }) {
   await supabaseAdmin.from("audit_log").insert({
     user_id: params.userId,
+    workspace_id: params.workspaceId ?? null,
     action: params.action,
     entity: params.entity,
     entity_id: params.entityId ?? null,

@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { requireWorkspaceAdmin } from "@/lib/workspace.server";
 
 export const listPlans = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -60,6 +61,7 @@ export const createConnection = createServerFn({ method: "POST" })
       .from("cloud_connections")
       .insert({
         user_id: context.userId,
+        workspace_id: (await requireWorkspaceAdmin(context.supabase, context.userId)).id,
         provider: data.provider,
         label: data.label,
         region: data.region ?? null,

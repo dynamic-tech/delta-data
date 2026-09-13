@@ -59,13 +59,14 @@ export const Route = createFileRoute("/api/chat")({
         if (userErr || !userData?.user) return new Response("Unauthorized", { status: 401 });
         const userId = userData.user.id;
 
-        // Verify thread ownership
+        // Thread must be visible to this user (RLS scopes it to their workspaces)
         const { data: thread } = await supabase
           .from("threads")
-          .select("id, user_id, title")
+          .select("id, user_id, title, workspace_id")
           .eq("id", threadId)
           .maybeSingle();
-        if (!thread || thread.user_id !== userId) return new Response("Forbidden", { status: 403 });
+        if (!thread) return new Response("Forbidden", { status: 403 });
+        const workspaceId = thread.workspace_id as string | null;
 
         // Persist last user message (idempotent by ai_message_id)
         const lastUser = [...messages].reverse().find((m) => m.role === "user");
@@ -74,6 +75,7 @@ export const Route = createFileRoute("/api/chat")({
             {
               thread_id: threadId,
               user_id: userId,
+              workspace_id: workspaceId,
               role: "user",
               parts: lastUser.parts as never,
               ai_message_id: lastUser.id,
@@ -194,6 +196,7 @@ export const Route = createFileRoute("/api/chat")({
                   .from("architecture_plans")
                   .insert({
                     user_id: userId,
+                    workspace_id: workspaceId,
                     thread_id: threadId,
                     dataset_id: input.datasetId ?? null,
                     title: input.title,
@@ -226,6 +229,7 @@ export const Route = createFileRoute("/api/chat")({
                   .insert({
                     plan_id: input.planId,
                     user_id: userId,
+                    workspace_id: workspaceId,
                     kind: input.kind,
                     filename: input.filename,
                     content: input.content,
@@ -264,7 +268,7 @@ export const Route = createFileRoute("/api/chat")({
                   .maybeSingle();
                 if (!conn) return { error: "Connection not found" };
                 const { loadCredentials } = await import("@/lib/crypto/credentials.server");
-                const cred = await loadCredentials(input.connectionId, userId);
+                const cred = await loadCredentials(input.connectionId, { workspaceId });
                 if (!cred) return { error: "No credentials stored for this connection." };
                 const { preflightConnection } = await import("@/lib/cloud/preflight.server");
                 try {
@@ -296,6 +300,7 @@ export const Route = createFileRoute("/api/chat")({
                 const { executeLoadRun } = await import("@/lib/cloud/runner.server");
                 const result = await executeLoadRun({
                   userId,
+                  workspaceId,
                   datasetId: input.datasetId,
                   connectionId: input.connectionId,
                   planId: input.planId ?? null,
@@ -355,7 +360,7 @@ export const Route = createFileRoute("/api/chat")({
               }),
               execute: async (input) => {
                 const { generatePipeline } = await import("@/lib/pipelines/runner.server");
-                const res = await generatePipeline({ userId, threadId, ...input });
+                const res = await generatePipeline({ userId, workspaceId, threadId, ...input });
                 return { pipelineId: res.id, name: res.name, provider: res.provider, steps: res.steps, url: `/pipelines/${res.id}` };
               },
             }),
@@ -364,7 +369,7 @@ export const Route = createFileRoute("/api/chat")({
               inputSchema: z.object({ pipelineId: z.string().uuid() }),
               execute: async ({ pipelineId }) => {
                 const { runPipeline } = await import("@/lib/pipelines/runner.server");
-                return runPipeline({ userId, pipelineId, trigger: "agent" });
+                return runPipeline({ userId, workspaceId, pipelineId, trigger: "agent" });
               },
             }),
             addQualityCheck: tool({
@@ -383,6 +388,7 @@ export const Route = createFileRoute("/api/chat")({
                   .from("quality_checks")
                   .insert({
                     user_id: userId,
+                    workspace_id: workspaceId,
                     pipeline_id: input.pipelineId,
                     name: input.name,
                     kind: input.kind,
@@ -433,6 +439,7 @@ export const Route = createFileRoute("/api/chat")({
                 {
                   thread_id: threadId,
                   user_id: userId,
+                  workspace_id: workspaceId,
                   role: "assistant",
                   parts: responseMessage.parts as never,
                   ai_message_id: responseMessage.id,
@@ -441,7 +448,7 @@ export const Route = createFileRoute("/api/chat")({
               );
               if (asstErr) console.error("[chat] failed to persist assistant message", asstErr.message);
               const { archiveThread } = await import("@/lib/conversation-archive.server");
-              await archiveThread(userId, threadId);
+              await archiveThread(threadId);
             } catch (err) {
               console.error("[chat] failed to persist assistant message", err);
             }

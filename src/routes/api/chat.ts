@@ -37,6 +37,60 @@ async function getSupabaseForUser(bearer: string) {
   });
 }
 
+type RawStep = {
+  content?: Array<Record<string, unknown>>;
+  text?: string;
+  toolCalls?: Array<{ toolCallId?: string; toolName?: string; input?: unknown; args?: unknown }>;
+  toolResults?: Array<{ toolCallId?: string; toolName?: string; output?: unknown; result?: unknown }>;
+};
+
+/**
+ * Rebuild the assistant UI message parts (text, reasoning, tool calls with their
+ * results) from the completed model steps so the whole reply — not just its final
+ * text — is stored and replayed when the conversation is reopened.
+ */
+function buildAssistantParts(steps: RawStep[]): unknown[] {
+  const parts: unknown[] = [];
+  for (const step of steps ?? []) {
+    const outputs = new Map<string, unknown>();
+    for (const r of step.toolResults ?? []) {
+      if (r.toolCallId) outputs.set(r.toolCallId, "output" in r ? r.output : r.result);
+    }
+    const content = step.content;
+    if (Array.isArray(content) && content.length > 0) {
+      for (const c of content) {
+        const type = c["type"];
+        if (type === "text" && typeof c["text"] === "string" && c["text"]) {
+          parts.push({ type: "text", text: c["text"] });
+        } else if (type === "reasoning" && typeof c["text"] === "string" && c["text"]) {
+          parts.push({ type: "reasoning", text: c["text"] });
+        } else if (type === "tool-call") {
+          const callId = c["toolCallId"] as string | undefined;
+          parts.push({
+            type: `tool-${String(c["toolName"] ?? "unknown")}`,
+            toolCallId: callId,
+            state: "output-available",
+            input: c["input"] ?? c["args"],
+            output: callId ? outputs.get(callId) : undefined,
+          });
+        }
+      }
+      continue;
+    }
+    for (const call of step.toolCalls ?? []) {
+      parts.push({
+        type: `tool-${String(call.toolName ?? "unknown")}`,
+        toolCallId: call.toolCallId,
+        state: "output-available",
+        input: call.input ?? call.args,
+        output: call.toolCallId ? outputs.get(call.toolCallId) : undefined,
+      });
+    }
+    if (typeof step.text === "string" && step.text) parts.push({ type: "text", text: step.text });
+  }
+  return parts;
+}
+
 export const Route = createFileRoute("/api/chat")({
   server: {
     handlers: {
@@ -105,11 +159,42 @@ export const Route = createFileRoute("/api/chat")({
         const gateway = createLovableAiGatewayProvider(apiKey);
         const model = gateway("google/gemini-3-flash-preview");
 
+        const tid: string = threadId;
+        const assistantMessageId = `asst-${threadId}-${Date.now()}`;
+        let assistantPersisted = false;
+
+        async function persistAssistant(parts: unknown[], aiMessageId: string) {
+          if (assistantPersisted) return;
+          if (!Array.isArray(parts) || parts.length === 0) return;
+          assistantPersisted = true;
+          try {
+            const { error: asstErr } = await supabase.from("messages").upsert(
+              {
+                thread_id: threadId,
+                user_id: userId,
+                workspace_id: workspaceId,
+                role: "assistant",
+                parts: parts as never,
+                ai_message_id: aiMessageId,
+              },
+              { onConflict: "ai_message_id", ignoreDuplicates: true },
+            );
+            if (asstErr) console.error("[chat] failed to persist assistant message", asstErr.message);
+            const { archiveThread } = await import("@/lib/conversation-archive.server");
+            await archiveThread(tid);
+          } catch (err) {
+            console.error("[chat] failed to persist assistant message", err);
+          }
+        }
+
         const result = streamText({
           model,
           system: `${DATA_ENGINEER_SYSTEM_PROMPT}\n${PLATFORM_DOCTRINE}\n${ARTIFACT_FIDELITY}`,
           messages: await convertToModelMessages(messages),
           stopWhen: stepCountIs(50),
+          onFinish: async ({ steps }) => {
+            await persistAssistant(buildAssistantParts(steps as unknown as RawStep[]), assistantMessageId);
+          },
           tools: {
             profileDataset: tool({
               description:
@@ -495,24 +580,9 @@ export const Route = createFileRoute("/api/chat")({
         return result.toUIMessageStreamResponse({
           originalMessages: messages,
           onFinish: async ({ responseMessage }) => {
-            try {
-              const { error: asstErr } = await supabase.from("messages").upsert(
-                {
-                  thread_id: threadId,
-                  user_id: userId,
-                  workspace_id: workspaceId,
-                  role: "assistant",
-                  parts: responseMessage.parts as never,
-                  ai_message_id: responseMessage.id,
-                },
-                { onConflict: "ai_message_id", ignoreDuplicates: true },
-              );
-              if (asstErr) console.error("[chat] failed to persist assistant message", asstErr.message);
-              const { archiveThread } = await import("@/lib/conversation-archive.server");
-              await archiveThread(threadId);
-            } catch (err) {
-              console.error("[chat] failed to persist assistant message", err);
-            }
+            // Fallback: if the model-side finish handler didn't run, store the
+            // full assembled reply (text + tool parts) from the UI message.
+            await persistAssistant(responseMessage.parts as unknown[], responseMessage.id);
           },
         });
       },

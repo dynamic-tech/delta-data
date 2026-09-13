@@ -17,9 +17,11 @@ import { Route as AuthenticatedTeamRouteImport } from './routes/_authenticated/t
 import { Route as AuthenticatedStressDatasetsRouteImport } from './routes/_authenticated/stress-datasets'
 import { Route as AuthenticatedStressCompareRouteImport } from './routes/_authenticated/stress-compare'
 import { Route as AuthenticatedStressRouteImport } from './routes/_authenticated/stress'
+import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticated/profile'
 import { Route as AuthenticatedJoinRouteImport } from './routes/_authenticated/join'
 import { Route as AuthenticatedGovernanceRulesRouteImport } from './routes/_authenticated/governance-rules'
 import { Route as AuthenticatedGovernanceRouteImport } from './routes/_authenticated/governance'
+import { Route as AuthenticatedGithubRouteImport } from './routes/_authenticated/github'
 import { Route as AuthenticatedConsoleRouteImport } from './routes/_authenticated/console'
 import { Route as AuthenticatedConnectionsRouteImport } from './routes/_authenticated/connections'
 import { Route as AuthenticatedCatalogRouteImport } from './routes/_authenticated/catalog'
@@ -78,6 +80,11 @@ const AuthenticatedStressRoute = AuthenticatedStressRouteImport.update({
   path: '/stress',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedProfileRoute = AuthenticatedProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedJoinRoute = AuthenticatedJoinRouteImport.update({
   id: '/join',
   path: '/join',
@@ -92,6 +99,11 @@ const AuthenticatedGovernanceRulesRoute =
 const AuthenticatedGovernanceRoute = AuthenticatedGovernanceRouteImport.update({
   id: '/governance',
   path: '/governance',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedGithubRoute = AuthenticatedGithubRouteImport.update({
+  id: '/github',
+  path: '/github',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedConsoleRoute = AuthenticatedConsoleRouteImport.update({
@@ -189,9 +201,11 @@ export interface FileRoutesByFullPath {
   '/catalog': typeof AuthenticatedCatalogRoute
   '/connections': typeof AuthenticatedConnectionsRoute
   '/console': typeof AuthenticatedConsoleRoute
+  '/github': typeof AuthenticatedGithubRoute
   '/governance': typeof AuthenticatedGovernanceRoute
   '/governance-rules': typeof AuthenticatedGovernanceRulesRoute
   '/join': typeof AuthenticatedJoinRoute
+  '/profile': typeof AuthenticatedProfileRoute
   '/stress': typeof AuthenticatedStressRoute
   '/stress-compare': typeof AuthenticatedStressCompareRoute
   '/stress-datasets': typeof AuthenticatedStressDatasetsRoute
@@ -217,9 +231,11 @@ export interface FileRoutesByTo {
   '/catalog': typeof AuthenticatedCatalogRoute
   '/connections': typeof AuthenticatedConnectionsRoute
   '/console': typeof AuthenticatedConsoleRoute
+  '/github': typeof AuthenticatedGithubRoute
   '/governance': typeof AuthenticatedGovernanceRoute
   '/governance-rules': typeof AuthenticatedGovernanceRulesRoute
   '/join': typeof AuthenticatedJoinRoute
+  '/profile': typeof AuthenticatedProfileRoute
   '/stress': typeof AuthenticatedStressRoute
   '/stress-compare': typeof AuthenticatedStressCompareRoute
   '/stress-datasets': typeof AuthenticatedStressDatasetsRoute
@@ -247,9 +263,11 @@ export interface FileRoutesById {
   '/_authenticated/catalog': typeof AuthenticatedCatalogRoute
   '/_authenticated/connections': typeof AuthenticatedConnectionsRoute
   '/_authenticated/console': typeof AuthenticatedConsoleRoute
+  '/_authenticated/github': typeof AuthenticatedGithubRoute
   '/_authenticated/governance': typeof AuthenticatedGovernanceRoute
   '/_authenticated/governance-rules': typeof AuthenticatedGovernanceRulesRoute
   '/_authenticated/join': typeof AuthenticatedJoinRoute
+  '/_authenticated/profile': typeof AuthenticatedProfileRoute
   '/_authenticated/stress': typeof AuthenticatedStressRoute
   '/_authenticated/stress-compare': typeof AuthenticatedStressCompareRoute
   '/_authenticated/stress-datasets': typeof AuthenticatedStressDatasetsRoute
@@ -277,9 +295,11 @@ export interface FileRouteTypes {
     | '/catalog'
     | '/connections'
     | '/console'
+    | '/github'
     | '/governance'
     | '/governance-rules'
     | '/join'
+    | '/profile'
     | '/stress'
     | '/stress-compare'
     | '/stress-datasets'
@@ -305,9 +325,11 @@ export interface FileRouteTypes {
     | '/catalog'
     | '/connections'
     | '/console'
+    | '/github'
     | '/governance'
     | '/governance-rules'
     | '/join'
+    | '/profile'
     | '/stress'
     | '/stress-compare'
     | '/stress-datasets'
@@ -334,9 +356,11 @@ export interface FileRouteTypes {
     | '/_authenticated/catalog'
     | '/_authenticated/connections'
     | '/_authenticated/console'
+    | '/_authenticated/github'
     | '/_authenticated/governance'
     | '/_authenticated/governance-rules'
     | '/_authenticated/join'
+    | '/_authenticated/profile'
     | '/_authenticated/stress'
     | '/_authenticated/stress-compare'
     | '/_authenticated/stress-datasets'
@@ -424,6 +448,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedStressRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/profile': {
+      id: '/_authenticated/profile'
+      path: '/profile'
+      fullPath: '/profile'
+      preLoaderRoute: typeof AuthenticatedProfileRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/join': {
       id: '/_authenticated/join'
       path: '/join'
@@ -443,6 +474,13 @@ declare module '@tanstack/react-router' {
       path: '/governance'
       fullPath: '/governance'
       preLoaderRoute: typeof AuthenticatedGovernanceRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/github': {
+      id: '/_authenticated/github'
+      path: '/github'
+      fullPath: '/github'
+      preLoaderRoute: typeof AuthenticatedGithubRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/console': {
@@ -564,9 +602,11 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedCatalogRoute: typeof AuthenticatedCatalogRoute
   AuthenticatedConnectionsRoute: typeof AuthenticatedConnectionsRoute
   AuthenticatedConsoleRoute: typeof AuthenticatedConsoleRoute
+  AuthenticatedGithubRoute: typeof AuthenticatedGithubRoute
   AuthenticatedGovernanceRoute: typeof AuthenticatedGovernanceRoute
   AuthenticatedGovernanceRulesRoute: typeof AuthenticatedGovernanceRulesRoute
   AuthenticatedJoinRoute: typeof AuthenticatedJoinRoute
+  AuthenticatedProfileRoute: typeof AuthenticatedProfileRoute
   AuthenticatedStressRoute: typeof AuthenticatedStressRoute
   AuthenticatedStressCompareRoute: typeof AuthenticatedStressCompareRoute
   AuthenticatedStressDatasetsRoute: typeof AuthenticatedStressDatasetsRoute
@@ -588,9 +628,11 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedCatalogRoute: AuthenticatedCatalogRoute,
   AuthenticatedConnectionsRoute: AuthenticatedConnectionsRoute,
   AuthenticatedConsoleRoute: AuthenticatedConsoleRoute,
+  AuthenticatedGithubRoute: AuthenticatedGithubRoute,
   AuthenticatedGovernanceRoute: AuthenticatedGovernanceRoute,
   AuthenticatedGovernanceRulesRoute: AuthenticatedGovernanceRulesRoute,
   AuthenticatedJoinRoute: AuthenticatedJoinRoute,
+  AuthenticatedProfileRoute: AuthenticatedProfileRoute,
   AuthenticatedStressRoute: AuthenticatedStressRoute,
   AuthenticatedStressCompareRoute: AuthenticatedStressCompareRoute,
   AuthenticatedStressDatasetsRoute: AuthenticatedStressDatasetsRoute,

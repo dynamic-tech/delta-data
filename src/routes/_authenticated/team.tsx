@@ -255,6 +255,8 @@ function TeamPage() {
             </Card>
           )}
 
+          <GithubRepoPanel fixedScope="workspace" title="Shared GitHub repositories" />
+
           <Card className="p-4 text-xs text-muted-foreground space-y-1">
             {ROLES.map((r) => (
               <div key={r}>

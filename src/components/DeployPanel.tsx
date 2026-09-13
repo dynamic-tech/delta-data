@@ -265,7 +265,7 @@ function GithubSync(props: { loadRunId?: string; pipelineId?: string; format: De
                 <SelectContent>
                   {repos.map((r) => (
                     <SelectItem key={r.id} value={r.id}>
-                      {r.repoOwner}/{r.repoName} · {r.scope === "workspace" ? "shared" : "personal"}
+                      {r.repo} · {r.scope === "workspace" ? "shared" : "personal"}
                     </SelectItem>
                   ))}
                 </SelectContent>

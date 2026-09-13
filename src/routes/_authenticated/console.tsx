@@ -15,7 +15,7 @@ import {
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { RefreshCw, RotateCcw, ExternalLink } from "lucide-react";
-import type { LiveResource } from "@/lib/deploy/describe.server";
+import type { LiveResource } from "@/lib/deploy/live";
 
 type LiveState = LiveResource["state"];
 
@@ -109,6 +109,7 @@ function ConsolePage() {
       await refreshFn({ data: { id } });
       await qc.invalidateQueries({ queryKey: ["deployments"] });
       await qc.invalidateQueries({ queryKey: ["deployment", id] });
+      await qc.invalidateQueries({ queryKey: ["deployment-live", id] });
       toast.success("Status refreshed from the provider");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not refresh status");

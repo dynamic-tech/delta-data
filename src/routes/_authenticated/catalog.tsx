@@ -38,8 +38,11 @@ const layerStyle: Record<string, string> = {
 
 function CatalogPage() {
   const fn = useServerFn(listCatalog);
+  const datasetsFn = useServerFn(catalogDatasets);
   const { data } = useQuery({ queryKey: ["catalog"], queryFn: () => fn(), refetchInterval: 15000 });
+  const { data: datasets } = useQuery({ queryKey: ["catalog-datasets"], queryFn: () => datasetsFn() });
   const [selected, setSelected] = useState<string | null>(null);
+  const [openDataset, setOpenDataset] = useState<string | null>(null);
 
   const objects = data?.objects ?? [];
   const edges = data?.edges ?? [];

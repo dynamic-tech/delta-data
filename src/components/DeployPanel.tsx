@@ -14,7 +14,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
-import { Download, Rocket, Copy, CloudUpload } from "lucide-react";
+import { Download, Rocket, Copy, CloudUpload, Github, GitPullRequestArrow } from "lucide-react";
+import { listGithubRepos, pushDeploymentToGithub, pullDeploymentFromGithub } from "@/lib/github.functions";
 
 type DeployFile = { filename: string; content: string };
 

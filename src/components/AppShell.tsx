@@ -104,10 +104,40 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
     try {
       setCollapsed(window.localStorage.getItem(COLLAPSED_KEY) === "1");
       setNavCollapsed(window.localStorage.getItem(NAV_COLLAPSED_KEY) === "1");
+      const saved = Number(window.localStorage.getItem(WIDTH_KEY));
+      if (Number.isFinite(saved) && saved > 0) setSidebarWidth(clampWidth(saved));
     } catch {
       // ignore storage errors
     }
   }, []);
+
+  function startResize(e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = sidebarWidth;
+    setDragging(true);
+    setCollapsed(false);
+    try {
+      window.localStorage.setItem(COLLAPSED_KEY, "0");
+    } catch {
+      // ignore storage errors
+    }
+    const onMove = (ev: PointerEvent) => {
+      setSidebarWidth(clampWidth(startWidth + (ev.clientX - startX)));
+    };
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      setDragging(false);
+      try {
+        window.localStorage.setItem(WIDTH_KEY, String(clampWidth(startWidth + (ev.clientX - startX))));
+      } catch {
+        // ignore storage errors
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
 
   function toggleNavCollapsed() {
     setNavCollapsed((c) => {

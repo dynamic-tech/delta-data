@@ -1,86 +1,49 @@
-# Data Engineering Expert Agent
+# Team workspaces + full deployment code generation
 
-A threaded chat agent that guides users from raw dataset → cleaned data → deployed pipeline in AWS/GCP/Azure, with architecture recommendations, cost estimates, and generated IaC.
+Two features:
 
-## Stack
+1. **Team accounts / shared workspace** — datasets, pipelines, plans, runs, catalog and governance become shared within a team instead of private to one login.
+2. **Deploy code generation after a live load** — once a load succeeds, Delta produces the complete Terraform project plus copy-paste cloud CLI commands for the chosen provider, covering both the tables and the pipeline schedule.
 
-- TanStack Start + Lovable Cloud (Postgres, auth, storage)
-- Lovable AI Gateway, default model `google/gemini-3-flash-preview` (reasoning-capable for tradeoff discussions)
-- AI SDK `streamText` + `useChat`, tool-calling for profiling/costing/codegen
-- DuckDB-WASM in the browser for fast local profiling of uploaded files (no upload cost until user commits)
+## 1. Team accounts and shared workspace
 
-## Data model (Lovable Cloud)
+What you'll see:
+- Every account gets a personal workspace automatically; nothing existing is lost.
+- A **Team** page: workspace name, member list with roles (owner, admin, analyst, viewer), invite by email, change role, remove member.
+- A workspace switcher in the top bar. All pages (Chat, Datasets, Plans, Runs, Catalog, Pipelines, Governance, Stress Lab) show the active workspace's data.
+- Roles control actions: viewers read only; analysts create datasets, plans and pipelines and run them; admins also manage cloud sign-in details and members; owners can rename or delete the workspace.
+- Cloud credentials stay server-side and encrypted, shared at the workspace level so the team can run loads without re-entering them; only admins and owners can add or replace them.
+- Governance and audit history show which member did what.
 
-- `threads` — id, user_id, title, updated_at
-- `messages` — id (uuid), thread_id, role, parts (jsonb UIMessage), created_at
-- `datasets` — id, thread_id, source_type (upload/described/cloud), storage_path, size_bytes, row_count, column_count, sample_rows (jsonb)
-- `dataset_profiles` — id, dataset_id, column_stats (jsonb: nulls, distinct, min/max/mean, inferred type, PII flags), quality_issues (jsonb), created_at
-- `architecture_plans` — id, thread_id, cloud (aws/gcp/azure), pattern (star/snowflake/medallion/lakehouse), tier (simple/standard/enterprise), diagram_md, rationale, monthly_cost_estimate (jsonb breakdown)
-- `generated_artifacts` — id, plan_id, kind (sql_ddl/dbt/terraform/cloudformation/bicep/airflow_dag), filename, content
-- `cloud_connections` — id, user_id, provider, label, credential_secret_name, status
-- `load_runs` — id, plan_id, connection_id, status, started_at, finished_at, log_url
+Technical notes:
+- New tables: `workspaces`, `workspace_members` (role enum), `workspace_invites`. Security-definer helpers `current_workspace_role(ws)` / `is_workspace_member(ws)` to avoid recursive policies.
+- Add `workspace_id` to `datasets`, `threads`, `messages`, `architecture_plans`, `generated_artifacts`, `dataset_profiles`, `cloud_connections`, `cloud_credentials`, `load_runs`, `load_run_events`, `catalog_objects`, `lineage_edges`, `pipelines`, `pipeline_runs`, `quality_checks`, `quality_results`, `cost_records`, `audit_log`.
+- Backfill migration: create one workspace per existing user (owner), stamp all their existing rows with it. `user_id` is retained as "created by".
+- Rewrite RLS on those tables from `user_id = auth.uid()` to workspace membership, with write policies gated on role. GRANTs re-issued per rules.
+- Server functions in `platform.functions.ts`, `datasets.functions.ts`, `loads.functions.ts`, `plans.functions.ts`, `threads.functions.ts` resolve the active workspace from a request header/cookie set by the switcher, validate membership, and stamp `workspace_id` on insert. Admin-client paths (`runner.server.ts`, `pipelines/runner.server.ts`, `conversation-archive.server.ts`) take `workspaceId` explicitly.
+- Conversation archives move to `<workspaceId>/<threadId>.json` with fallback read of the old `<userId>/` path.
+- Invites: token row + accept route `/invite/$token`; accepting adds membership.
 
-Storage bucket `datasets` (private) for uploaded CSV/JSON/Parquet.
+## 2. Full Terraform + CLI deployment package
 
-RLS: everything scoped to `auth.uid()`; separate `user_roles` table + `has_role` for future admin.
+What you'll see:
+- On a successful load run, a **Deploy this pipeline** panel on the run page with tabs: Terraform, CLI commands, README, and a "Download all" button.
+- The same package is offered in chat right after a live load completes, and from any pipeline detail page.
+- Terraform is a complete project (not a snippet): `main.tf`, `variables.tf`, `outputs.tf`, `versions.tf`, plus bronze/silver/gold tables, IAM/service identity, scheduling and the transformation SQL as managed resources.
+- CLI commands are a runnable ordered script for the provider (`aws`/`gcloud`/`az`), including bucket creation, upload, catalog/table registration, query/job execution, and schedule creation, with real values from the run substituted in.
 
-## Routes
+Technical notes:
+- Extend `src/lib/artifacts.ts` with pure `buildTerraformProject(spec)` returning a file map and `buildCliScript(spec)`, driven by a spec that now includes silver/gold databases, pipeline steps, merge keys, watermark, cron schedule and IAM naming. Keeps the deterministic/pure shape so the regression snapshots cover them.
+- Per provider: AWS (S3, Glue database + tables, Athena workgroup + named queries, EventBridge Scheduler, IAM role/policy), GCP (GCS, BigQuery datasets + tables, scheduled queries, service account + bindings), Azure (Storage account/container, Synapse serverless database + external tables, pipeline schedule, role assignments).
+- New server function `generateDeploymentPackage({ loadRunId | pipelineId })` reads the run/pipeline, catalog columns and connection region, builds the file map, stores rows in `generated_artifacts`, and returns them for display and download (zip built client-side).
+- Chat tool `generate_deployment_package` so the agent can offer it conversationally.
+- Regression snapshots added for each provider's Terraform project and CLI script.
 
-- `/auth` — sign-in/up (email + Google)
-- `/` (public) — landing explaining agent
-- `/_authenticated/chat` — redirects to newest thread or creates one
-- `/_authenticated/chat/$threadId` — main chat surface
-- `/_authenticated/datasets/$datasetId` — detailed profile / quality report view
-- `/_authenticated/plans/$planId` — architecture plan, diagrams, cost table, downloadable artifacts
-- `/_authenticated/connections` — manage cloud credentials
-- `/api/chat` — streaming AI SDK route
+## Order of work
 
-## Agent capabilities (server-side tools)
-
-The system prompt encodes expertise in star/snowflake schemas, medallion (bronze/silver/gold), lakehouse patterns, and cross-cloud tradeoffs, plus a Socratic questioning style that probes: latency needs, freshness (batch/streaming), query patterns, budget, team skills, compliance. It must push back with reasoned counter-arguments when the user pivots.
-
-Tools registered on the chat route (`stopWhen: stepCountIs(50)`):
-- `profileDataset({ datasetId })` — reads sample_rows + column_stats, returns quality summary + cleaning proposals (no distortion: flags rather than auto-transforms outliers/dupes/nulls; explains impact of each proposed cleaning step)
-- `proposeCleaningPlan({ datasetId, choices })` — deterministic SQL/pandas-style transform list with before/after row counts
-- `recommendArchitecture({ datasetId, requirements })` — outputs 2–3 ranked options across chosen cloud(s) with pattern (star/snowflake/medallion/lakehouse), services, and rationale
-- `estimateCost({ planId })` — per-service monthly cost using a built-in pricing table (storage $/GB, compute $/hr, query $/TB) parameterized by dataset size and access pattern; returns AWS/GCP/Azure comparison
-- `generateArtifacts({ planId, kinds })` — emits SQL DDL, dbt project skeleton, Terraform/Bicep, and Airflow/Composer/Data Factory DAG
-- `executeLoad({ planId, connectionId })` — provisions and runs; see execution model below
-
-Client-side: DuckDB-WASM tool `profileUploadedFile` runs before any server call so a 500MB CSV is summarized locally; only the profile + a small sample is sent to the model.
-
-## Execution model ("Execute the load")
-
-Real cross-cloud provisioning from a browser agent is a heavy build. Approach:
-1. User adds a cloud connection at `/connections` — stored via `add_secret` (AWS access key/secret, GCP service account JSON, Azure service principal).
-2. `executeLoad` server function validates credentials, then runs provider SDKs (`@aws-sdk/*`, `@google-cloud/*`, `@azure/*`) inside the server function to: create bucket/container, upload cleaned dataset from Lovable Cloud storage, create warehouse resources (Redshift/BigQuery/Synapse dataset), run generated DDL, kick off initial load job.
-3. Progress streamed back to the chat via `load_runs` polling + realtime subscription.
-4. Terraform/Bicep artifacts remain the "portable" path for anything the SDK route can't cover (VPC, IAM at scale) — the agent tells the user which parts are SDK-provisioned vs IaC-only.
-
-## UI
-
-- AI Elements chat composition, markdown rendering, tool-call activity cards ("Profiling dataset…", "Estimating cost…") that expand to show tool output
-- Left thread sidebar (collapsible) with new-thread button
-- Right-side context panel that surfaces the active dataset, current plan, and cost comparison table while chatting
-- File upload dropzone in composer; describe-in-chat and connect-cloud-source are alternate entry points offered by the agent's first questions
-- Cost estimates rendered as a comparison table + stacked bar chart (recharts)
-- Architecture diagrams rendered as Mermaid
-
-## Design direction
-
-Dark, technical, "control plane" feel. Deep slate background (#0B1220), electric cyan primary (#22D3EE), amber accent (#F59E0B) for cost/warning highlights. JetBrains Mono for code/diagrams, Inter for UI. Dense but readable — data-tool aesthetic, not marketing gradient.
-
-## Build phases
-
-1. Enable Lovable Cloud, migrations (tables + RLS + grants + storage bucket), auth pages, `_authenticated` gate
-2. Threaded chat shell (`/chat/$threadId`), `/api/chat` streaming route, message persistence in `onFinish`, thread sidebar
-3. System prompt + expert persona + Socratic questioning; DuckDB-WASM local profiling; upload flow → `datasets` + `dataset_profiles`
-4. Tools: `profileDataset`, `proposeCleaningPlan`, `recommendArchitecture`, `estimateCost`, `generateArtifacts`; plan/dataset detail routes; Mermaid + recharts
-5. Cloud connections page + secret storage; `executeLoad` with AWS/GCP/Azure SDK provisioning + progress streaming
-6. Polish: markdown rendering, tool activity cards, sign-out hygiene, error boundaries on every route
-
-## Notes / open items
-
-- Pricing tables are approximations refreshed manually; agent states this to the user when quoting costs
-- "Execute the load" for enterprise-grade networking (VPC peering, private endpoints) is delivered as IaC only — surfaced honestly in the plan
-- Google OAuth uses the Lovable broker; email/password also enabled
+1. Workspace tables, backfill, RLS/GRANT migration.
+2. Workspace resolution in server functions + admin paths.
+3. Team page, switcher, invite/accept flow, role gating in the UI.
+4. Deployment package generation (artifacts, server function, chat tool).
+5. Run/pipeline deploy panel with download.
+6. Typecheck, regression suite, authenticated end-to-end check.

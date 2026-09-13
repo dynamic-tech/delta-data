@@ -188,6 +188,128 @@ export function DeployPanel(props: { loadRunId?: string; pipelineId?: string; ti
   );
 }
 
+/** Saves the generated files to a connected GitHub repository, and reads them back. */
+function GithubSync(props: { loadRunId?: string; pipelineId?: string; format: DeployFormat }) {
+  const reposFn = useServerFn(listGithubRepos);
+  const pushFn = useServerFn(pushDeploymentToGithub);
+  const pullFn = useServerFn(pullDeploymentFromGithub);
+  const { data } = useQuery({ queryKey: ["github-repos"], queryFn: () => reposFn() });
+  const [connectionId, setConnectionId] = useState("");
+  const [busy, setBusy] = useState<"push" | "pull" | null>(null);
+  const [pushed, setPushed] = useState<{ url: string; folder: string; files: string[] } | null>(null);
+  const [pulled, setPulled] = useState<Array<{ path: string }> | null>(null);
+
+  const repos = (data?.repos ?? []).filter((r) => r.hasToken);
+  const target = repos.find((r) => r.id === connectionId) ?? repos[0];
+
+  async function onPush() {
+    if (!target) return;
+    setBusy("push");
+    setPulled(null);
+    try {
+      const res = await pushFn({
+        data: {
+          connectionId: target.id,
+          format: props.format,
+          ...(props.loadRunId ? { loadRunId: props.loadRunId } : {}),
+          ...(props.pipelineId ? { pipelineId: props.pipelineId } : {}),
+        },
+      });
+      setPushed({ url: res.url, folder: res.folder, files: res.pushed });
+      if (res.ok) toast.success(`Saved ${res.pushed.length} files to ${res.repo}`);
+      else toast.error(`Saved ${res.pushed.length} files; ${res.failed.length} could not be written`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save to GitHub");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onPull() {
+    if (!target) return;
+    setBusy("pull");
+    setPushed(null);
+    try {
+      const res = await pullFn({ data: { connectionId: target.id } });
+      setPulled(res.files.map((f: { path: string }) => ({ path: f.path })));
+      toast.success(`Read ${res.files.length} files from ${res.repo}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not read from GitHub");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div>
+      <h3 className="text-sm font-semibold flex items-center gap-2">
+        <Github className="size-4" /> GitHub
+      </h3>
+      {repos.length === 0 ? (
+        <p className="text-xs text-muted-foreground mt-1">
+          Connect a repository on the GitHub page to save these files into your own repository and pull team edits back.
+        </p>
+      ) : (
+        <>
+          <p className="text-xs text-muted-foreground mt-1">
+            Saves the {props.format === "terraform" ? "Terraform" : props.format === "yaml" ? "YAML" : "Terraform and YAML"}{" "}
+            files into your repository, and reads the current files back out.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto] items-end mt-3">
+            <div>
+              <Label className="text-xs">Repository</Label>
+              <Select value={target?.id ?? ""} onValueChange={setConnectionId}>
+                <SelectTrigger className="h-9">
+                  <SelectValue placeholder="Pick a repository" />
+                </SelectTrigger>
+                <SelectContent>
+                  {repos.map((r) => (
+                    <SelectItem key={r.id} value={r.id}>
+                      {r.repoOwner}/{r.repoName} · {r.scope === "workspace" ? "shared" : "personal"}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button size="sm" onClick={onPush} disabled={busy !== null}>
+              <CloudUpload className="size-3.5 mr-1" /> {busy === "push" ? "Saving…" : "Save to GitHub"}
+            </Button>
+            <Button size="sm" variant="outline" onClick={onPull} disabled={busy !== null}>
+              <GitPullRequestArrow className="size-3.5 mr-1" /> {busy === "pull" ? "Reading…" : "Pull from GitHub"}
+            </Button>
+          </div>
+          {pushed && (
+            <div className="mt-3 rounded-md border border-border/60 p-3 text-xs">
+              <a href={pushed.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                Open {pushed.folder} on GitHub
+              </a>
+              <ul className="mt-1.5 space-y-0.5 text-muted-foreground max-h-40 overflow-y-auto">
+                {pushed.files.map((f) => (
+                  <li key={f} className="font-mono">
+                    {f}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {pulled && (
+            <div className="mt-3 rounded-md border border-border/60 p-3 text-xs">
+              <div className="font-medium">Files in the repository</div>
+              <ul className="mt-1.5 space-y-0.5 text-muted-foreground max-h-40 overflow-y-auto">
+                {pulled.map((f) => (
+                  <li key={f.path} className="font-mono">
+                    {f.path}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 /** Applies the generated infrastructure directly to the user's cloud account. */
 function DirectDeploy(props: { loadRunId?: string; pipelineId?: string; provider: string | null }) {
   const listFn = useServerFn(listConnections);

@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { AppShell } from "@/components/AppShell";
 import { getRun } from "@/lib/loads.functions";
 import { Card } from "@/components/ui/card";
+import { DeployPanel } from "@/components/DeployPanel";
 
 export const Route = createFileRoute("/_authenticated/runs/$runId")({
   head: () => ({
@@ -53,6 +54,8 @@ function RunDetail() {
               {typeof target.table === "string" && <div>table: {target.table}</div>}
             </Card>
           )}
+
+          {run?.status === "succeeded" && <DeployPanel loadRunId={runId} />}
 
           {typeof target.ddl === "string" && (
             <Card className="p-4">

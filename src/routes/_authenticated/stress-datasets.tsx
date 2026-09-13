@@ -303,3 +303,22 @@ function Stat({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
+
+function ScoreBadge({ score, grade }: { score: number; grade: string }) {
+  const tone = scoreTone(score);
+  return (
+    <div
+      className={cn(
+        "shrink-0 rounded-lg border px-3 py-2 text-center",
+        tone === "pass"
+          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-500"
+          : tone === "warn"
+            ? "border-amber-500/40 bg-amber-500/10 text-amber-500"
+            : "border-destructive/40 bg-destructive/10 text-destructive",
+      )}
+    >
+      <div className="text-xl font-semibold leading-none">{score}</div>
+      <div className="text-[10px] uppercase tracking-widest mt-1">Grade {grade}</div>
+    </div>
+  );
+}

@@ -30,6 +30,8 @@ import {
   PanelLeftOpen,
   ChevronDown,
   ChevronUp,
+  Github,
+  UserCircle,
 } from "lucide-react";
 import { WorkspaceSwitcher } from "@/components/WorkspaceSwitcher";
 import { cn } from "@/lib/utils";
@@ -60,6 +62,8 @@ const NAV_ITEMS = [
   { to: "/stress-datasets", label: "Fixture explorer", icon: Table2 },
   { to: "/stress-compare", label: "Compare runs", icon: GitCompare },
   { to: "/team", label: "Team & workspace", icon: Users },
+  { to: "/github", label: "GitHub repositories", icon: Github },
+  { to: "/profile", label: "Your profile", icon: UserCircle },
   { to: "/connections", label: "Cloud connections", icon: PlugZap },
 ] as const;
 

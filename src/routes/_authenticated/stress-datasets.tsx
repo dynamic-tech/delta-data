@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
@@ -11,6 +11,9 @@ import { generateCsv } from "@/tests/fixtures/datasets";
 import { profileText } from "@/lib/profiling";
 import { columnNamesFrom, summarizeColumns, diffColumns, type Row } from "@/lib/dataset-columns";
 import { listDatasets, getDataset } from "@/lib/datasets.functions";
+import { getGovernanceRules, DEFAULT_RULES } from "@/lib/governance-rules.functions";
+import { runStressFixture } from "@/lib/stress/harness";
+import { gradeFixture, scoreTone, type FixtureGrade, type GovernanceRuleValues } from "@/lib/stress/governance";
 import type { ColumnStat } from "@/lib/profiling";
 import { cn } from "@/lib/utils";
 

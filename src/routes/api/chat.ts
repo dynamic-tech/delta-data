@@ -188,9 +188,43 @@ export const Route = createFileRoute("/api/chat")({
           }
         }
 
+        // Repository context for this conversation, so file references in the
+        // prompt ("look at delta/orders/terraform/main.tf") resolve without the
+        // user having to name the repository.
+        let repoContext = "";
+        if (threadRepoId) {
+          try {
+            const { loadGithubConnection } = await import("@/lib/github/token.server");
+            const loaded = await loadGithubConnection(threadRepoId, { workspaceId, userId });
+            if (loaded) {
+              const { listTree } = await import("@/lib/github/client.server");
+              const tree = await listTree(loaded.token, {
+                owner: loaded.connection.repo_owner,
+                repo: loaded.connection.repo_name,
+                branch: loaded.connection.default_branch,
+              });
+              const paths = tree
+                .filter((t) => t.type === "blob")
+                .map((t) => t.path)
+                .slice(0, 400);
+              repoContext =
+                `\n\nGITHUB REPOSITORY CONTEXT\n` +
+                `The user selected the repository ${loaded.connection.repo_owner}/${loaded.connection.repo_name} ` +
+                `(branch ${loaded.connection.default_branch}, deployment folder ${loaded.connection.base_path}) as the context ` +
+                `for this conversation; its connection id is ${threadRepoId}.\n` +
+                `When the user mentions a file or path, match it against this file list and read it with readRepoFile ` +
+                `before answering. If they describe a file loosely, pick the closest match and say which file you read. ` +
+                `Use browseRepo when you need the current list again, and saveDeploymentToRepo to commit generated code.\n` +
+                `Files:\n${paths.join("\n")}`;
+            }
+          } catch (err) {
+            console.error("[chat] repo context unavailable", err);
+          }
+        }
+
         const result = streamText({
           model,
-          system: `${DATA_ENGINEER_SYSTEM_PROMPT}\n${PLATFORM_DOCTRINE}\n${ARTIFACT_FIDELITY}`,
+          system: `${DATA_ENGINEER_SYSTEM_PROMPT}\n${PLATFORM_DOCTRINE}\n${ARTIFACT_FIDELITY}${repoContext}`,
           messages: await convertToModelMessages(messages),
           stopWhen: stepCountIs(50),
           onFinish: async ({ steps }) => {

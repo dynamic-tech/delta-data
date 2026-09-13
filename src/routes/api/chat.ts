@@ -268,7 +268,7 @@ export const Route = createFileRoute("/api/chat")({
                   .maybeSingle();
                 if (!conn) return { error: "Connection not found" };
                 const { loadCredentials } = await import("@/lib/crypto/credentials.server");
-                const cred = await loadCredentials(input.connectionId, userId);
+                const cred = await loadCredentials(input.connectionId, { workspaceId });
                 if (!cred) return { error: "No credentials stored for this connection." };
                 const { preflightConnection } = await import("@/lib/cloud/preflight.server");
                 try {
@@ -300,6 +300,7 @@ export const Route = createFileRoute("/api/chat")({
                 const { executeLoadRun } = await import("@/lib/cloud/runner.server");
                 const result = await executeLoadRun({
                   userId,
+                  workspaceId,
                   datasetId: input.datasetId,
                   connectionId: input.connectionId,
                   planId: input.planId ?? null,
@@ -359,7 +360,7 @@ export const Route = createFileRoute("/api/chat")({
               }),
               execute: async (input) => {
                 const { generatePipeline } = await import("@/lib/pipelines/runner.server");
-                const res = await generatePipeline({ userId, threadId, ...input });
+                const res = await generatePipeline({ userId, workspaceId, threadId, ...input });
                 return { pipelineId: res.id, name: res.name, provider: res.provider, steps: res.steps, url: `/pipelines/${res.id}` };
               },
             }),
@@ -368,7 +369,7 @@ export const Route = createFileRoute("/api/chat")({
               inputSchema: z.object({ pipelineId: z.string().uuid() }),
               execute: async ({ pipelineId }) => {
                 const { runPipeline } = await import("@/lib/pipelines/runner.server");
-                return runPipeline({ userId, pipelineId, trigger: "agent" });
+                return runPipeline({ userId, workspaceId, pipelineId, trigger: "agent" });
               },
             }),
             addQualityCheck: tool({

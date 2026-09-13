@@ -662,6 +662,103 @@ export type Database = {
           },
         ]
       }
+      github_connections: {
+        Row: {
+          account_login: string | null
+          auth_type: string
+          base_path: string
+          created_at: string
+          default_branch: string
+          id: string
+          label: string
+          last_synced_at: string | null
+          repo_name: string
+          repo_owner: string
+          scope: string
+          status: string
+          updated_at: string
+          user_id: string
+          workspace_id: string
+        }
+        Insert: {
+          account_login?: string | null
+          auth_type?: string
+          base_path?: string
+          created_at?: string
+          default_branch?: string
+          id?: string
+          label: string
+          last_synced_at?: string | null
+          repo_name: string
+          repo_owner: string
+          scope?: string
+          status?: string
+          updated_at?: string
+          user_id: string
+          workspace_id: string
+        }
+        Update: {
+          account_login?: string | null
+          auth_type?: string
+          base_path?: string
+          created_at?: string
+          default_branch?: string
+          id?: string
+          label?: string
+          last_synced_at?: string | null
+          repo_name?: string
+          repo_owner?: string
+          scope?: string
+          status?: string
+          updated_at?: string
+          user_id?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "github_connections_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      github_credentials: {
+        Row: {
+          connection_id: string
+          created_at: string
+          payload: Json
+          updated_at: string
+          user_id: string
+          workspace_id: string | null
+        }
+        Insert: {
+          connection_id: string
+          created_at?: string
+          payload: Json
+          updated_at?: string
+          user_id: string
+          workspace_id?: string | null
+        }
+        Update: {
+          connection_id?: string
+          created_at?: string
+          payload?: Json
+          updated_at?: string
+          user_id?: string
+          workspace_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "github_credentials_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: true
+            referencedRelation: "github_connections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       lineage_edges: {
         Row: {
           created_at: string
@@ -1220,6 +1317,7 @@ export type Database = {
       threads: {
         Row: {
           created_at: string
+          github_connection_id: string | null
           id: string
           title: string
           updated_at: string
@@ -1228,6 +1326,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string
+          github_connection_id?: string | null
           id?: string
           title?: string
           updated_at?: string
@@ -1236,6 +1335,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          github_connection_id?: string | null
           id?: string
           title?: string
           updated_at?: string
@@ -1243,6 +1343,13 @@ export type Database = {
           workspace_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "threads_github_connection_id_fkey"
+            columns: ["github_connection_id"]
+            isOneToOne: false
+            referencedRelation: "github_connections"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "threads_workspace_id_fkey"
             columns: ["workspace_id"]

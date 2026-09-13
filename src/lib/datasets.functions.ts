@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { requireWorkspaceWrite } from "@/lib/workspace.server";
+import type { ColumnStat, QualityIssue } from "@/lib/profiling";
 
 const SampleRow = z.record(z.string(), z.any());
 
@@ -101,8 +102,8 @@ export const catalogDatasets = createServerFn({ method: "GET" })
 
     return (datasets ?? []).map((d) => ({
       ...d,
-      columnStats: (latest.get(d.id)?.column_stats ?? []) as unknown[],
-      qualityIssues: (latest.get(d.id)?.quality_issues ?? []) as unknown[],
+      columnStats: (latest.get(d.id)?.column_stats ?? []) as ColumnStat[],
+      qualityIssues: (latest.get(d.id)?.quality_issues ?? []) as QualityIssue[],
       pipelines: (pipelines ?? []).filter((p) => p.dataset_id === d.id),
       objects: (objects ?? []).filter((o) => o.dataset_id === d.id),
     }));

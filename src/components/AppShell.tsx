@@ -216,7 +216,7 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
               className="w-full flex items-center gap-2 px-2 py-1 text-[10px] uppercase tracking-widest text-muted-foreground hover:text-foreground"
             >
               <span className="flex-1 text-left">Menu</span>
-              {navCollapsed ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
+              {navCollapsed ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
             </button>
           )}
           {isCollapsed && (
@@ -226,7 +226,7 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
                 aria-label={navCollapsed ? "Expand menu" : "Collapse menu"}
                 className="w-full flex items-center justify-center px-0 py-1.5 rounded-md hover:bg-accent text-muted-foreground hover:text-foreground"
               >
-                {navCollapsed ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
+                {navCollapsed ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
               </button>
             </SideLabel>
           )}

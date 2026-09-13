@@ -67,6 +67,15 @@ export function DeployPanel(props: { loadRunId?: string; pipelineId?: string; ti
   const terraform = group((f) => f.filename.startsWith("terraform/"));
   const cli = group((f) => f.filename === "deploy.sh");
   const readme = group((f) => f.filename === "README.md");
+  const yaml = group((f) => f.filename.startsWith("yaml/"));
+  const workflow = group((f) => f.filename.startsWith(".github/"));
+  const tabs = [
+    ...(terraform.length ? [{ key: "terraform", label: `Terraform (${terraform.length})`, files: terraform }] : []),
+    ...(cli.length ? [{ key: "cli", label: "CLI commands", files: cli }] : []),
+    ...(yaml.length ? [{ key: "yaml", label: `YAML (${yaml.length})`, files: yaml }] : []),
+    ...(workflow.length ? [{ key: "workflow", label: "GitHub Actions", files: workflow }] : []),
+    { key: "readme", label: "README", files: readme },
+  ];
 
   return (
     <Card className="p-4 border-border/60">

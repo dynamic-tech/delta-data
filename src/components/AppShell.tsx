@@ -28,12 +28,15 @@ import {
   MonitorPlay,
   PanelLeftClose,
   PanelLeftOpen,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { WorkspaceSwitcher } from "@/components/WorkspaceSwitcher";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
 const COLLAPSED_KEY = "delta_sidebar_collapsed";
+const NAV_COLLAPSED_KEY = "delta_nav_collapsed";
 
 const NAV_ITEMS = [
   { to: "/datasets", label: "Dataset explorer", icon: Table2 },
@@ -82,16 +85,30 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
   const deleteFn = useServerFn(deleteThread);
   const [email, setEmail] = useState<string>("");
   const [collapsed, setCollapsed] = useState(false);
+  const [navCollapsed, setNavCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? ""));
     try {
       setCollapsed(window.localStorage.getItem(COLLAPSED_KEY) === "1");
+      setNavCollapsed(window.localStorage.getItem(NAV_COLLAPSED_KEY) === "1");
     } catch {
       // ignore storage errors
     }
   }, []);
+
+  function toggleNavCollapsed() {
+    setNavCollapsed((c) => {
+      const next = !c;
+      try {
+        window.localStorage.setItem(NAV_COLLAPSED_KEY, next ? "1" : "0");
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }
 
   function toggleCollapsed() {
     setCollapsed((c) => {
@@ -192,7 +209,28 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
           </div>
         </ScrollArea>
         <div className="border-t border-border/60 p-2 space-y-0.5">
-          {NAV_ITEMS.map((item) => (
+          {!isCollapsed && (
+            <button
+              onClick={toggleNavCollapsed}
+              aria-label={navCollapsed ? "Expand menu" : "Collapse menu"}
+              className="w-full flex items-center gap-2 px-2 py-1 text-[10px] uppercase tracking-widest text-muted-foreground hover:text-foreground"
+            >
+              <span className="flex-1 text-left">Menu</span>
+              {navCollapsed ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
+            </button>
+          )}
+          {isCollapsed && (
+            <SideLabel collapsed label={navCollapsed ? "Show menu" : "Hide menu"}>
+              <button
+                onClick={toggleNavCollapsed}
+                aria-label={navCollapsed ? "Expand menu" : "Collapse menu"}
+                className="w-full flex items-center justify-center px-0 py-1.5 rounded-md hover:bg-accent text-muted-foreground hover:text-foreground"
+              >
+                {navCollapsed ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
+              </button>
+            </SideLabel>
+          )}
+          {!navCollapsed && NAV_ITEMS.map((item) => (
             <SideLabel key={item.to} collapsed={isCollapsed} label={item.label}>
               <Link
                 to={item.to}

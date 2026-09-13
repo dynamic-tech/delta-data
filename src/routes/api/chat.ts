@@ -388,6 +388,43 @@ export const Route = createFileRoute("/api/chat")({
                 }
               },
             }),
+            deployToProvider: tool({
+              description:
+                "Deploy the generated infrastructure directly into the user's own cloud account using their stored credentials (AWS CloudFormation stack, Azure ARM deployment, or native GCS/BigQuery calls). Requires the id of a cloud connection whose provider matches the run/pipeline. Returns the deployment status and created resources.",
+              inputSchema: z.object({
+                connectionId: z.string().uuid(),
+                loadRunId: z.string().uuid().optional(),
+                pipelineId: z.string().uuid().optional(),
+              }),
+              execute: async (input) => {
+                if (!input.loadRunId && !input.pipelineId) return { error: "loadRunId or pipelineId is required" };
+                try {
+                  const { executeDeployment } = await import("@/lib/deploy/apply.server");
+                  const res = await executeDeployment({
+                    sb: supabase,
+                    userId,
+                    workspaceId: workspaceId as string,
+                    connectionId: input.connectionId,
+                    ...(input.loadRunId ? { loadRunId: input.loadRunId } : {}),
+                    ...(input.pipelineId ? { pipelineId: input.pipelineId } : {}),
+                  });
+                  return { ...res, url: input.loadRunId ? `/runs/${input.loadRunId}` : `/pipelines/${input.pipelineId}` };
+                } catch (err) {
+                  return { error: err instanceof Error ? err.message : String(err) };
+                }
+              },
+            }),
+            listCloudConnections: tool({
+              description:
+                "List the cloud provider set-ups available in this workspace (shared plus the member's personal ones), with their ids, providers and whether credentials are stored — use before deployToProvider.",
+              inputSchema: z.object({}),
+              execute: async () => {
+                const { data } = await supabase
+                  .from("cloud_connections")
+                  .select("id, provider, label, region, scope, status");
+                return { connections: data ?? [] };
+              },
+            }),
             runPipeline: tool({
               description: "Execute a generated pipeline's silver and gold steps in the warehouse and run its quality checks.",
               inputSchema: z.object({ pipelineId: z.string().uuid() }),

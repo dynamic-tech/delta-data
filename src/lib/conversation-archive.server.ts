@@ -51,7 +51,7 @@ export async function archiveThread(threadId: string): Promise<void> {
     .from("messages")
     .select("id, role, parts, ai_message_id, created_at")
     .eq("thread_id", threadId)
-    .order("created_at", { ascending: true });
+    .order("seq", { ascending: true });
 
   const archive: ConversationArchive = {
     version: 1,

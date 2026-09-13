@@ -85,7 +85,8 @@ export function DeployPanel(props: { loadRunId?: string; pipelineId?: string; ti
             <Rocket className="size-4 text-primary" /> {props.title ?? "Deploy this pipeline"}
           </h2>
           <p className="text-xs text-muted-foreground">
-            Complete Terraform project and copy-paste CLI commands, filled in with this run's real values.
+            Ready-to-run deployment code filled in with this run's real values — Terraform, cloud YAML templates with a
+            GitHub Actions workflow, or both.
           </p>
         </div>
         <div className="flex gap-2">
@@ -100,18 +101,40 @@ export function DeployPanel(props: { loadRunId?: string; pipelineId?: string; ti
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <span className="text-xs text-muted-foreground">Format</span>
+        {(
+          [
+            ["terraform", "Terraform"],
+            ["yaml", "YAML + Actions"],
+            ["both", "Both"],
+          ] as Array<[DeployFormat, string]>
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            onClick={() => setFormat(value)}
+            className={
+              "rounded-full border px-3 py-1 text-xs " +
+              (format === value
+                ? "border-primary bg-primary/10 text-foreground"
+                : "border-border/60 text-muted-foreground hover:text-foreground")
+            }
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       {pkg && (
-        <Tabs defaultValue="terraform">
+        <Tabs defaultValue={tabs[0]!.key}>
           <TabsList>
-            <TabsTrigger value="terraform">Terraform ({terraform.length})</TabsTrigger>
-            <TabsTrigger value="cli">CLI commands</TabsTrigger>
-            <TabsTrigger value="readme">README</TabsTrigger>
+            {tabs.map((t) => (
+              <TabsTrigger key={t.key} value={t.key}>
+                {t.label}
+              </TabsTrigger>
+            ))}
           </TabsList>
-          {[
-            { key: "terraform", files: terraform },
-            { key: "cli", files: cli },
-            { key: "readme", files: readme },
-          ].map(({ key, files }) => (
+          {tabs.map(({ key, files }) => (
             <TabsContent key={key} value={key} className="space-y-3">
               {files.map((f) => (
                 <div key={f.filename} className="rounded-md border border-border/60">

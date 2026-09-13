@@ -307,9 +307,11 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
       <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
         <aside
           className={cn(
-            "hidden md:flex flex-col border-r border-border/60 bg-sidebar transition-[width] duration-200",
-            collapsed ? "w-14" : "w-72",
+            "relative hidden md:flex flex-col border-r border-border/60 bg-sidebar",
+            dragging ? "" : "transition-[width] duration-200",
+            collapsed ? "w-14" : "",
           )}
+          style={collapsed ? undefined : { width: `${sidebarWidth}px` }}
         >
           <div className={cn("p-4 flex items-center gap-2 border-b border-border/60", collapsed && "justify-center px-2")}>
             <Database className="size-5 text-primary shrink-0" />
@@ -326,6 +328,15 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
             </button>
           </div>
           <Menu_ collapsed={collapsed} />
+          {!collapsed && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize sidebar"
+              onPointerDown={startResize}
+              className="absolute top-0 right-0 h-full w-1.5 cursor-ew-resize hover:bg-primary/30 active:bg-primary/50"
+            />
+          )}
         </aside>
 
         <main className="flex-1 flex flex-col overflow-hidden">

@@ -120,6 +120,143 @@ export function DeployPanel(props: { loadRunId?: string; pipelineId?: string; ti
           ))}
         </Tabs>
       )}
+
+      <div className="mt-4 border-t border-border/60 pt-4">
+        <DirectDeploy
+          {...(props.loadRunId ? { loadRunId: props.loadRunId } : {})}
+          {...(props.pipelineId ? { pipelineId: props.pipelineId } : {})}
+          provider={pkg?.provider ?? null}
+        />
+      </div>
     </Card>
+  );
+}
+
+/** Applies the generated infrastructure directly to the user's cloud account. */
+function DirectDeploy(props: { loadRunId?: string; pipelineId?: string; provider: string | null }) {
+  const listFn = useServerFn(listConnections);
+  const deployFn = useServerFn(deployToProvider);
+  const detailFn = useServerFn(getDeployment);
+  const refreshFn = useServerFn(refreshDeployment);
+  const { data: conns } = useQuery({ queryKey: ["connections"], queryFn: () => listFn() });
+  const [connectionId, setConnectionId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [deploymentId, setDeploymentId] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [events, setEvents] = useState<Array<{ id: string; step: string; level: string; message: string }>>([]);
+  const [resources, setResources] = useState<Array<{ kind: string; id: string }>>([]);
+
+  const options = (conns ?? []).filter((c) => !props.provider || c.provider === props.provider);
+
+  async function onDeploy() {
+    if (!connectionId) return;
+    setBusy(true);
+    setEvents([]);
+    setResources([]);
+    try {
+      const res = await deployFn({
+        data: {
+          connectionId,
+          ...(props.loadRunId ? { loadRunId: props.loadRunId } : { pipelineId: props.pipelineId! }),
+        },
+      });
+      setDeploymentId(res.deploymentId);
+      setStatus(res.status);
+      setResources(res.resources ?? []);
+      const detail = await detailFn({ data: { id: res.deploymentId } });
+      setEvents(detail.events as typeof events);
+      if (res.status === "succeeded") toast.success(`Deployed to ${res.provider.toUpperCase()}`);
+      else if (res.status === "running") toast.info("Still provisioning — check the status again in a moment");
+      else toast.error(res.error ?? "Deployment failed");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Deployment failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onRefresh() {
+    if (!deploymentId) return;
+    setBusy(true);
+    try {
+      const res = await refreshFn({ data: { id: deploymentId } });
+      setStatus(res.status);
+      const detail = await detailFn({ data: { id: deploymentId } });
+      setEvents(detail.events as typeof events);
+      toast.success(`Status: ${res.status}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not check the status");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <h3 className="text-sm font-semibold flex items-center gap-2">
+          <CloudUpload className="size-4 text-primary" /> Deploy directly to your cloud
+        </h3>
+        <p className="text-xs text-muted-foreground">
+          Delta applies this infrastructure to the account you pick, using the sign-in details you stored (AWS via a
+          CloudFormation stack, Azure via an ARM deployment, Google Cloud via BigQuery and Cloud Storage).
+        </p>
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="min-w-56">
+          <Label className="text-xs">Cloud account</Label>
+          <Select value={connectionId} onValueChange={setConnectionId}>
+            <SelectTrigger>
+              <SelectValue placeholder={options.length ? "Select an account" : "No matching accounts"} />
+            </SelectTrigger>
+            <SelectContent>
+              {options.map((c) => (
+                <SelectItem key={c.id} value={c.id}>
+                  {c.provider.toUpperCase()} · {c.label}
+                  {c.scope === "user" ? " (personal)" : ""}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <Button size="sm" onClick={onDeploy} disabled={busy || !connectionId}>
+          {busy ? "Deploying…" : "Deploy now"}
+        </Button>
+        {deploymentId && status === "running" && (
+          <Button size="sm" variant="outline" onClick={onRefresh} disabled={busy}>
+            Refresh status
+          </Button>
+        )}
+        {status && (
+          <span
+            className={`text-xs font-mono ${
+              status === "succeeded" ? "text-primary" : status === "failed" ? "text-destructive" : "text-muted-foreground"
+            }`}
+          >
+            {status}
+          </span>
+        )}
+      </div>
+
+      {resources.length > 0 && (
+        <ul className="text-xs font-mono text-muted-foreground space-y-0.5">
+          {resources.map((r) => (
+            <li key={`${r.kind}:${r.id}`}>
+              {r.kind} · {r.id}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {events.length > 0 && (
+        <ul className="space-y-1 text-xs font-mono max-h-56 overflow-y-auto">
+          {events.map((e) => (
+            <li key={e.id} className={e.level === "error" ? "text-destructive" : e.level === "warn" ? "text-amber-500" : "text-muted-foreground"}>
+              {e.step} · {e.message}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

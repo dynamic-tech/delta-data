@@ -19,6 +19,11 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { Trash2 } from "lucide-react";
+import {
+  CREDENTIAL_SPECS,
+  assessCredentials,
+  type CredentialAssessment,
+} from "@/lib/cloud/credential-spec";
 
 export const Route = createFileRoute("/_authenticated/connections")({
   component: ConnectionsPage,

@@ -146,7 +146,9 @@ export async function buildDeployPackageFor(
     // Persist alongside the plan so the package is retrievable later.
     if (planId) {
       const { requireWorkspaceWrite } = await import("@/lib/workspace.server");
-      const ws = await requireWorkspaceWrite(sb, userId);
+      const ws = workspaceId
+        ? { id: workspaceId }
+        : await requireWorkspaceWrite(sb, userId);
       for (const f of files) {
         await sb.from("generated_artifacts").insert({
           plan_id: planId,

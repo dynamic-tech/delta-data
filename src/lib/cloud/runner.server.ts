@@ -25,6 +25,7 @@ function inferColumns(profile: unknown, sampleRows: unknown): ColumnDef[] {
 
 export async function executeLoadRun(params: {
   userId: string;
+  workspaceId?: string | null;
   datasetId: string;
   connectionId: string;
   planId?: string | null;
@@ -37,20 +38,22 @@ export async function executeLoadRun(params: {
     .from("datasets")
     .select("*")
     .eq("id", params.datasetId)
-    .eq("user_id", params.userId)
     .maybeSingle();
   if (dsErr || !dataset) throw new Error("Dataset not found");
+  const workspaceId = params.workspaceId ?? (dataset.workspace_id as string | null);
+  if (params.workspaceId && dataset.workspace_id && dataset.workspace_id !== params.workspaceId) {
+    throw new Error("Dataset belongs to another workspace");
+  }
 
   const { data: connection } = await admin
     .from("cloud_connections")
     .select("*")
     .eq("id", params.connectionId)
-    .eq("user_id", params.userId)
     .maybeSingle();
   if (!connection) throw new Error("Cloud connection not found");
 
   const { loadCredentials } = await import("@/lib/crypto/credentials.server");
-  const cred = await loadCredentials(params.connectionId, params.userId);
+  const cred = await loadCredentials(params.connectionId, { workspaceId });
   if (!cred) throw new Error("No credentials stored for this connection. Add them on the Cloud connections page.");
 
   const provider = connection.provider as Provider;
@@ -59,6 +62,7 @@ export async function executeLoadRun(params: {
     .from("load_runs")
     .insert({
       user_id: params.userId,
+      workspace_id: workspaceId,
       dataset_id: params.datasetId,
       connection_id: params.connectionId,
       plan_id: params.planId ?? null,
@@ -79,6 +83,7 @@ export async function executeLoadRun(params: {
     await admin.from("load_run_events").insert({
       run_id: run.id,
       user_id: params.userId,
+      workspace_id: workspaceId,
       step,
       level: opts?.level ?? "info",
       message,
@@ -169,6 +174,7 @@ export async function executeLoadRun(params: {
       );
       catalogObjectId = await upsertCatalogObject({
         userId: params.userId,
+        workspaceId,
         provider,
         layer: "bronze",
         databaseName: target.database!,
@@ -183,12 +189,14 @@ export async function executeLoadRun(params: {
       });
       await addLineage({
         userId: params.userId,
+        workspaceId,
         sourceLabel: `source:${dataset.name}`,
         targetObjectId: catalogObjectId,
         transform: "raw load (bronze, untransformed)",
       });
       await recordCost({
         userId: params.userId,
+        workspaceId,
         provider,
         category: "storage",
         amountUsd: storageMonthlyCost(provider, dataset.size_bytes ?? bytes.byteLength),
@@ -199,6 +207,7 @@ export async function executeLoadRun(params: {
       });
       await writeAudit({
         userId: params.userId,
+        workspaceId,
         action: "load.execute",
         entity: "load_run",
         entityId: run.id,

@@ -51,11 +51,10 @@ function toCols(raw: unknown): Col[] {
 
 
 /** Fall back to the user's single connection for this provider when the bronze object has none. */
-async function resolveConnectionId(userId: string, provider: string): Promise<string | null> {
-  const { data } = await supabaseAdmin
-    .from("cloud_connections")
-    .select("id")
-    .eq("user_id", userId)
+async function resolveConnectionId(workspaceId: string | null, userId: string, provider: string): Promise<string | null> {
+  let q = supabaseAdmin.from("cloud_connections").select("id");
+  q = workspaceId ? q.eq("workspace_id", workspaceId) : q.eq("user_id", userId);
+  const { data } = await q
     .eq("provider", provider)
     .order("created_at", { ascending: true });
   return data && data.length === 1 ? data[0]!.id : null;
@@ -64,6 +63,7 @@ async function resolveConnectionId(userId: string, provider: string): Promise<st
 /** Generate a bronze -> silver -> gold pipeline definition from a catalog object. */
 export async function generatePipeline(params: {
   userId: string;
+  workspaceId?: string | null;
   bronzeObjectId: string;
   name?: string;
   silverDatabase?: string;
@@ -83,9 +83,12 @@ export async function generatePipeline(params: {
     .from("catalog_objects")
     .select("*")
     .eq("id", params.bronzeObjectId)
-    .eq("user_id", params.userId)
     .maybeSingle();
   if (!bronze) throw new Error("Bronze catalog object not found");
+  const workspaceId = params.workspaceId ?? (bronze.workspace_id as string | null);
+  if (params.workspaceId && bronze.workspace_id && bronze.workspace_id !== params.workspaceId) {
+    throw new Error("Bronze catalog object belongs to another workspace");
+  }
 
   const provider = bronze.provider;
   const dialect = dialectForProvider(provider);
@@ -136,9 +139,10 @@ export async function generatePipeline(params: {
     .from("pipelines")
     .insert({
       user_id: params.userId,
+      workspace_id: workspaceId,
       name: params.name || `${bronze.table_name} medallion`,
       provider,
-      connection_id: bronze.connection_id ?? (await resolveConnectionId(params.userId, provider)),
+      connection_id: bronze.connection_id ?? (await resolveConnectionId(workspaceId, params.userId, provider)),
       dataset_id: bronze.dataset_id,
       plan_id: params.planId ?? null,
       thread_id: params.threadId ?? null,
@@ -166,6 +170,7 @@ export async function generatePipeline(params: {
 
   await writeAudit({
     userId: params.userId,
+    workspaceId,
     action: "pipeline.create",
     entity: "pipeline",
     entityId: pipeline.id,
@@ -177,6 +182,7 @@ export async function generatePipeline(params: {
 
 export async function runPipeline(params: {
   userId: string;
+  workspaceId?: string | null;
   pipelineId: string;
   trigger?: "manual" | "schedule" | "agent";
 }) {
@@ -185,15 +191,19 @@ export async function runPipeline(params: {
     .from("pipelines")
     .select("*")
     .eq("id", params.pipelineId)
-    .eq("user_id", params.userId)
     .maybeSingle();
   if (!pipeline) throw new Error("Pipeline not found");
+  if (params.workspaceId && pipeline.workspace_id && pipeline.workspace_id !== params.workspaceId) {
+    throw new Error("Pipeline belongs to another workspace");
+  }
+  const workspaceId = (pipeline.workspace_id as string | null) ?? params.workspaceId ?? null;
 
   const { data: run, error: runErr } = await admin
     .from("pipeline_runs")
     .insert({
       pipeline_id: pipeline.id,
       user_id: params.userId,
+      workspace_id: workspaceId,
       status: "running",
       trigger: params.trigger ?? "manual",
     })
@@ -213,7 +223,7 @@ export async function runPipeline(params: {
       .maybeSingle();
     if (!connection) throw new Error("Cloud connection not found");
     const { loadCredentials } = await import("@/lib/crypto/credentials.server");
-    const cred = await loadCredentials(pipeline.connection_id);
+    const cred = await loadCredentials(pipeline.connection_id, { workspaceId });
     if (!cred) throw new Error("No credentials stored for this connection");
 
     const config = (pipeline.config ?? {}) as Dict;
@@ -267,6 +277,7 @@ export async function runPipeline(params: {
       if (result.executed) {
         const objectId = await upsertCatalogObject({
           userId: params.userId,
+          workspaceId,
           provider: pipeline.provider,
           layer: step.layer,
           databaseName: step.target.database,
@@ -280,13 +291,14 @@ export async function runPipeline(params: {
           const { data: srcObj } = await admin
             .from("catalog_objects")
             .select("id")
-            .eq("user_id", params.userId)
+            .eq("workspace_id", workspaceId!)
             .eq("provider", pipeline.provider)
             .eq("database_name", sourceTable.database)
             .eq("table_name", sourceTable.table)
             .maybeSingle();
           await addLineage({
             userId: params.userId,
+            workspaceId,
             sourceObjectId: srcObj?.id ?? null,
             sourceLabel: `${sourceTable.database}.${sourceTable.table}`,
             targetObjectId: objectId,
@@ -329,6 +341,7 @@ export async function runPipeline(params: {
         if (!verdict.passed && check.severity === "error") failures++;
         await admin.from("quality_results").insert({
           user_id: params.userId,
+          workspace_id: workspaceId,
           check_id: check.id,
           pipeline_run_id: run.id,
           passed: verdict.passed,
@@ -338,6 +351,7 @@ export async function runPipeline(params: {
       } catch (qErr) {
         await admin.from("quality_results").insert({
           user_id: params.userId,
+          workspace_id: workspaceId,
           check_id: check.id,
           pipeline_run_id: run.id,
           passed: false,
@@ -351,6 +365,7 @@ export async function runPipeline(params: {
     if (totalScanned > 0) {
       await recordCost({
         userId: params.userId,
+        workspaceId,
         provider: pipeline.provider,
         category: "query",
         amountUsd: scanCost(pipeline.provider, totalScanned),
@@ -382,6 +397,7 @@ export async function runPipeline(params: {
 
     await writeAudit({
       userId: params.userId,
+      workspaceId,
       action: "pipeline.run",
       entity: "pipeline_run",
       entityId: run.id,
@@ -409,7 +425,7 @@ export async function runDuePipelines(limit = 10) {
   const nowIso = new Date().toISOString();
   const { data: due } = await supabaseAdmin
     .from("pipelines")
-    .select("id, user_id, name")
+    .select("id, user_id, workspace_id, name")
     .eq("enabled", true)
     .not("next_run_at", "is", null)
     .lte("next_run_at", nowIso)
@@ -418,7 +434,12 @@ export async function runDuePipelines(limit = 10) {
   const results = [];
   for (const p of due ?? []) {
     try {
-      const r = await runPipeline({ userId: p.user_id, pipelineId: p.id, trigger: "schedule" });
+      const r = await runPipeline({
+        userId: p.user_id,
+        workspaceId: p.workspace_id as string | null,
+        pipelineId: p.id,
+        trigger: "schedule",
+      });
       results.push({ pipeline: p.name, ...r });
     } catch (err) {
       results.push({ pipeline: p.name, status: "failed", error: err instanceof Error ? err.message : String(err) });

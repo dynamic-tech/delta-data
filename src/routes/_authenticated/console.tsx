@@ -77,6 +77,20 @@ function ConsolePage() {
     refetchInterval: 15000,
   });
 
+  // Asks the cloud itself what exists right now — status plus real resource names.
+  const {
+    data: live,
+    isFetching: liveLoading,
+    error: liveError,
+  } = useQuery({
+    queryKey: ["deployment-live", selected],
+    queryFn: () => inspectFn({ data: { id: selected! } }),
+    enabled: !!selected,
+    refetchInterval: 30000,
+    retry: false,
+  });
+
+
   async function onRefresh(id: string) {
     setBusy(true);
     try {

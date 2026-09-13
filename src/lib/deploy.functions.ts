@@ -122,7 +122,9 @@ export const generateDeploymentPackage = createServerFn({ method: "POST" })
       const { data: conn } = await sb.from("cloud_connections").select("region").eq("id", connectionId).maybeSingle();
       region = conn?.region ?? "";
     }
-    region = String(target["region"] ?? region ?? "") || (provider === "gcp" ? "us" : provider === "azure" ? "eastus" : "us-east-1");
+    const prov: "aws" | "gcp" | "azure" = provider;
+    const defaultRegion = prov === "gcp" ? "us" : prov === "azure" ? "eastus" : "us-east-1";
+    region = String(target["region"] ?? region ?? "") || defaultRegion;
 
     if (columns.length === 0) throw new Error("No column schema is available for this target yet.");
 

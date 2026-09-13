@@ -108,9 +108,20 @@ function ConsolePage() {
   const rows = deployments ?? [];
   const events = detail?.events ?? [];
   const errorEvents = events.filter((e) => e.level === "error").length;
-  const resources = Array.isArray(detail?.deployment?.resources)
+  const recorded = Array.isArray(detail?.deployment?.resources)
     ? (detail!.deployment!.resources as Array<Record<string, unknown>>)
     : [];
+  const liveResources = live?.resources ?? [];
+  const resources = liveResources.length
+    ? liveResources
+    : recorded.map((r) => ({
+        name: String(r["name"] ?? r["id"] ?? ""),
+        type: String(r["type"] ?? r["kind"] ?? "resource"),
+        state: String(r["state"] ?? "unknown") as LiveState,
+        detail: undefined as string | undefined,
+        logicalName: r["logicalName"] ? String(r["logicalName"]) : undefined,
+        url: undefined as string | undefined,
+      }));
 
   return (
     <AppShell>

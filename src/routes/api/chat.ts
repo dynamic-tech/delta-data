@@ -116,11 +116,12 @@ export const Route = createFileRoute("/api/chat")({
         // Thread must be visible to this user (RLS scopes it to their workspaces)
         const { data: thread } = await supabase
           .from("threads")
-          .select("id, user_id, title, workspace_id")
+          .select("id, user_id, title, workspace_id, github_connection_id")
           .eq("id", threadId)
           .maybeSingle();
         if (!thread) return new Response("Forbidden", { status: 403 });
         const workspaceId = thread.workspace_id as string | null;
+        const threadRepoId = (thread as { github_connection_id?: string | null }).github_connection_id ?? null;
 
         // Persist last user message (idempotent by ai_message_id)
         const lastUser = [...messages].reverse().find((m) => m.role === "user");
@@ -187,9 +188,43 @@ export const Route = createFileRoute("/api/chat")({
           }
         }
 
+        // Repository context for this conversation, so file references in the
+        // prompt ("look at delta/orders/terraform/main.tf") resolve without the
+        // user having to name the repository.
+        let repoContext = "";
+        if (threadRepoId) {
+          try {
+            const { loadGithubConnection } = await import("@/lib/github/token.server");
+            const loaded = await loadGithubConnection(threadRepoId, { workspaceId, userId });
+            if (loaded) {
+              const { listTree } = await import("@/lib/github/client.server");
+              const tree = await listTree(loaded.token, {
+                owner: loaded.connection.repo_owner,
+                repo: loaded.connection.repo_name,
+                branch: loaded.connection.default_branch,
+              });
+              const paths = tree.entries
+                .filter((t) => t.type === "blob")
+                .map((t) => t.path)
+                .slice(0, 400);
+              repoContext =
+                `\n\nGITHUB REPOSITORY CONTEXT\n` +
+                `The user selected the repository ${loaded.connection.repo_owner}/${loaded.connection.repo_name} ` +
+                `(branch ${loaded.connection.default_branch}, deployment folder ${loaded.connection.base_path}) as the context ` +
+                `for this conversation; its connection id is ${threadRepoId}.\n` +
+                `When the user mentions a file or path, match it against this file list and read it with readRepoFile ` +
+                `before answering. If they describe a file loosely, pick the closest match and say which file you read. ` +
+                `Use browseRepo when you need the current list again, and saveDeploymentToRepo to commit generated code.\n` +
+                `Files:\n${paths.join("\n")}`;
+            }
+          } catch (err) {
+            console.error("[chat] repo context unavailable", err);
+          }
+        }
+
         const result = streamText({
           model,
-          system: `${DATA_ENGINEER_SYSTEM_PROMPT}\n${PLATFORM_DOCTRINE}\n${ARTIFACT_FIDELITY}`,
+          system: `${DATA_ENGINEER_SYSTEM_PROMPT}\n${PLATFORM_DOCTRINE}\n${ARTIFACT_FIDELITY}${repoContext}`,
           messages: await convertToModelMessages(messages),
           stopWhen: stepCountIs(50),
           onFinish: async ({ steps }) => {
@@ -494,6 +529,99 @@ export const Route = createFileRoute("/api/chat")({
                     ...(input.pipelineId ? { pipelineId: input.pipelineId } : {}),
                   });
                   return { ...res, url: input.loadRunId ? `/runs/${input.loadRunId}` : `/pipelines/${input.pipelineId}` };
+                } catch (err) {
+                  return { error: err instanceof Error ? err.message : String(err) };
+                }
+              },
+            }),
+            listRepos: tool({
+              description:
+                "List the GitHub repositories connected to this workspace (shared plus the member's personal ones) with their connection ids, branch and deployment folder.",
+              inputSchema: z.object({}),
+              execute: async () => {
+                const { data } = await supabase
+                  .from("github_connections")
+                  .select("id, label, repo_owner, repo_name, default_branch, base_path, scope, status");
+                return { selected: threadRepoId, repos: data ?? [] };
+              },
+            }),
+            browseRepo: tool({
+              description:
+                "List the files in a connected GitHub repository, optionally under a path prefix. Use to find the file a user is describing.",
+              inputSchema: z.object({
+                connectionId: z.string().uuid().optional(),
+                path: z.string().max(300).optional(),
+              }),
+              execute: async (input) => {
+                const id = input.connectionId ?? threadRepoId;
+                if (!id) return { error: "No repository is selected for this conversation." };
+                const { loadGithubConnection } = await import("@/lib/github/token.server");
+                const loaded = await loadGithubConnection(id, { workspaceId, userId });
+                if (!loaded) return { error: "That repository is not available, or it has no stored access token." };
+                const { listTree } = await import("@/lib/github/client.server");
+                const tree = await listTree(loaded.token, {
+                  owner: loaded.connection.repo_owner,
+                  repo: loaded.connection.repo_name,
+                  branch: loaded.connection.default_branch,
+                });
+                const prefix = input.path?.replace(/^\/+|\/+$/g, "");
+                const files = tree.entries
+                  .filter((e) => e.type === "blob" && (!prefix || e.path.startsWith(prefix)))
+                  .map((e) => ({ path: e.path, size: e.size }))
+                  .slice(0, 500);
+                return { repo: `${loaded.connection.repo_owner}/${loaded.connection.repo_name}`, files };
+              },
+            }),
+            readRepoFile: tool({
+              description: "Read the contents of one file from a connected GitHub repository.",
+              inputSchema: z.object({ path: z.string().max(400), connectionId: z.string().uuid().optional() }),
+              execute: async (input) => {
+                const id = input.connectionId ?? threadRepoId;
+                if (!id) return { error: "No repository is selected for this conversation." };
+                const { loadGithubConnection } = await import("@/lib/github/token.server");
+                const loaded = await loadGithubConnection(id, { workspaceId, userId });
+                if (!loaded) return { error: "That repository is not available, or it has no stored access token." };
+                const { readFile } = await import("@/lib/github/client.server");
+                try {
+                  const file = await readFile(
+                    loaded.token,
+                    {
+                      owner: loaded.connection.repo_owner,
+                      repo: loaded.connection.repo_name,
+                      branch: loaded.connection.default_branch,
+                    },
+                    input.path.replace(/^\/+/, ""),
+                  );
+                  return { path: input.path, content: file.content.slice(0, 60000) };
+                } catch (err) {
+                  return { error: err instanceof Error ? err.message : String(err) };
+                }
+              },
+            }),
+            saveDeploymentToRepo: tool({
+              description:
+                "Commit the generated deployment code for a load run or pipeline into a connected GitHub repository. Choose terraform, yaml (cloud templates plus a GitHub Actions workflow) or both.",
+              inputSchema: z.object({
+                connectionId: z.string().uuid().optional(),
+                loadRunId: z.string().uuid().optional(),
+                pipelineId: z.string().uuid().optional(),
+                format: z.enum(["terraform", "yaml", "both"]).optional(),
+              }),
+              execute: async (input) => {
+                const id = input.connectionId ?? threadRepoId;
+                if (!id) return { error: "No repository is selected for this conversation." };
+                if (!input.loadRunId && !input.pipelineId) return { error: "loadRunId or pipelineId is required." };
+                try {
+                  const { pushDeployment } = await import("@/lib/github/sync.server");
+                  return await pushDeployment({
+                    sb: supabase,
+                    userId,
+                    workspaceId: workspaceId as string,
+                    connectionId: id,
+                    format: input.format ?? "terraform",
+                    ...(input.loadRunId ? { loadRunId: input.loadRunId } : {}),
+                    ...(input.pipelineId ? { pipelineId: input.pipelineId } : {}),
+                  });
                 } catch (err) {
                   return { error: err instanceof Error ? err.message : String(err) };
                 }

@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
 import { Markdown } from "@/components/Markdown";
 import { toast } from "sonner";
-import { Paperclip, Send, Loader2, Wrench, ChevronDown, ChevronRight, Copy, Printer, Sparkles } from "lucide-react";
+import { Paperclip, Send, Loader2, Wrench, ChevronDown, ChevronRight, Copy, Printer, Sparkles, GitBranch } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { profileText, proposeCleaning } from "@/lib/profiling";
 
@@ -134,6 +134,7 @@ export function ChatWindow({
           {error && <div className="text-sm text-destructive">{error.message}</div>}
         </div>
       </div>
+      <ThreadRepoPicker threadId={threadId} />
       <SuggestedPrompts
         threadId={threadId}
         messageCount={messages.length}
@@ -446,6 +447,71 @@ function SuggestedPrompts({
             </button>
           ))}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Picks the GitHub repository this conversation refers to. */
+function ThreadRepoPicker({ threadId }: { threadId: string }) {
+  const [repos, setRepos] = useState<Array<{ id: string; repo: string; scope: string; hasToken: boolean }>>([]);
+  const [selected, setSelected] = useState<string>("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const [{ listGithubRepos, getThreadRepo }] = await Promise.all([import("@/lib/github.functions")]);
+        const [list, current] = await Promise.all([listGithubRepos(), getThreadRepo({ data: { threadId } })]);
+        if (!alive) return;
+        setRepos(list.repos.filter((r) => r.hasToken).map((r) => ({ id: r.id, repo: r.repo, scope: r.scope, hasToken: r.hasToken })));
+        setSelected(current.connectionId ?? "");
+      } catch {
+        /* repositories are optional */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [threadId]);
+
+  if (repos.length === 0) return null;
+
+  async function pick(value: string) {
+    setSelected(value);
+    setSaving(true);
+    try {
+      const { setThreadRepo } = await import("@/lib/github.functions");
+      await setThreadRepo({ data: { threadId, connectionId: value === "" ? null : value } });
+      toast.success(value === "" ? "Repository unlinked from this conversation" : "Delta will use that repository here");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not set the repository");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="border-t border-border/40 px-4 md:px-8 py-1.5">
+      <div className="max-w-3xl mx-auto flex items-center gap-2 text-xs text-muted-foreground">
+        <GitBranch className="size-3.5" />
+        <span>Repository</span>
+        <select
+          className="h-7 rounded-md border border-border/60 bg-background px-2 text-xs"
+          value={selected}
+          onChange={(e) => pick(e.target.value)}
+          disabled={saving}
+          aria-label="Repository for this conversation"
+        >
+          <option value="">None</option>
+          {repos.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.repo} ({r.scope === "workspace" ? "shared" : "personal"})
+            </option>
+          ))}
+        </select>
+        {selected && <span className="hidden sm:inline">Mention a path and Delta will read it.</span>}
       </div>
     </div>
   );

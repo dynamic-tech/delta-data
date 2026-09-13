@@ -1,0 +1,1 @@
+REVOKE EXECUTE ON FUNCTION public.enforce_github_connection_quota() FROM anon, authenticated;

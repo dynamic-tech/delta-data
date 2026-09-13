@@ -13,6 +13,7 @@ export const generateDeploymentPackage = createServerFn({ method: "POST" })
       .object({
         loadRunId: z.string().uuid().optional(),
         pipelineId: z.string().uuid().optional(),
+        format: z.enum(["terraform", "yaml", "both"]).default("terraform"),
       })
       .refine((v) => v.loadRunId || v.pipelineId, { message: "loadRunId or pipelineId is required" })
       .parse(d),

@@ -14,7 +14,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
-import { Download, Rocket, Copy, CloudUpload } from "lucide-react";
+import { Download, Rocket, Copy, CloudUpload, Github, GitPullRequestArrow } from "lucide-react";
+import { listGithubRepos, pushDeploymentToGithub, pullDeploymentFromGithub } from "@/lib/github.functions";
 
 type DeployFile = { filename: string; content: string };
 
@@ -28,16 +29,22 @@ function download(name: string, data: Uint8Array | string, type: string) {
   URL.revokeObjectURL(url);
 }
 
+type DeployFormat = "terraform" | "yaml" | "both";
+
 export function DeployPanel(props: { loadRunId?: string; pipelineId?: string; title?: string }) {
   const run = useServerFn(generateDeploymentPackage);
   const [busy, setBusy] = useState(false);
+  const [format, setFormat] = useState<DeployFormat>("terraform");
   const [pkg, setPkg] = useState<{ provider: string; projectName: string; files: DeployFile[] } | null>(null);
 
   async function onGenerate() {
     setBusy(true);
     try {
       const res = await run({
-        data: props.loadRunId ? { loadRunId: props.loadRunId } : { pipelineId: props.pipelineId! },
+        data: {
+          ...(props.loadRunId ? { loadRunId: props.loadRunId } : { pipelineId: props.pipelineId! }),
+          format,
+        },
       });
       setPkg(res);
       toast.success(`Deployment code ready for ${res.provider.toUpperCase()}`);
@@ -61,6 +68,15 @@ export function DeployPanel(props: { loadRunId?: string; pipelineId?: string; ti
   const terraform = group((f) => f.filename.startsWith("terraform/"));
   const cli = group((f) => f.filename === "deploy.sh");
   const readme = group((f) => f.filename === "README.md");
+  const yaml = group((f) => f.filename.startsWith("yaml/"));
+  const workflow = group((f) => f.filename.startsWith(".github/"));
+  const tabs = [
+    ...(terraform.length ? [{ key: "terraform", label: `Terraform (${terraform.length})`, files: terraform }] : []),
+    ...(cli.length ? [{ key: "cli", label: "CLI commands", files: cli }] : []),
+    ...(yaml.length ? [{ key: "yaml", label: `YAML (${yaml.length})`, files: yaml }] : []),
+    ...(workflow.length ? [{ key: "workflow", label: "GitHub Actions", files: workflow }] : []),
+    { key: "readme", label: "README", files: readme },
+  ];
 
   return (
     <Card className="p-4 border-border/60">
@@ -70,7 +86,8 @@ export function DeployPanel(props: { loadRunId?: string; pipelineId?: string; ti
             <Rocket className="size-4 text-primary" /> {props.title ?? "Deploy this pipeline"}
           </h2>
           <p className="text-xs text-muted-foreground">
-            Complete Terraform project and copy-paste CLI commands, filled in with this run's real values.
+            Ready-to-run deployment code filled in with this run's real values — Terraform, cloud YAML templates with a
+            GitHub Actions workflow, or both.
           </p>
         </div>
         <div className="flex gap-2">
@@ -85,18 +102,40 @@ export function DeployPanel(props: { loadRunId?: string; pipelineId?: string; ti
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <span className="text-xs text-muted-foreground">Format</span>
+        {(
+          [
+            ["terraform", "Terraform"],
+            ["yaml", "YAML + Actions"],
+            ["both", "Both"],
+          ] as Array<[DeployFormat, string]>
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            onClick={() => setFormat(value)}
+            className={
+              "rounded-full border px-3 py-1 text-xs " +
+              (format === value
+                ? "border-primary bg-primary/10 text-foreground"
+                : "border-border/60 text-muted-foreground hover:text-foreground")
+            }
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       {pkg && (
-        <Tabs defaultValue="terraform">
+        <Tabs defaultValue={tabs[0]!.key}>
           <TabsList>
-            <TabsTrigger value="terraform">Terraform ({terraform.length})</TabsTrigger>
-            <TabsTrigger value="cli">CLI commands</TabsTrigger>
-            <TabsTrigger value="readme">README</TabsTrigger>
+            {tabs.map((t) => (
+              <TabsTrigger key={t.key} value={t.key}>
+                {t.label}
+              </TabsTrigger>
+            ))}
           </TabsList>
-          {[
-            { key: "terraform", files: terraform },
-            { key: "cli", files: cli },
-            { key: "readme", files: readme },
-          ].map(({ key, files }) => (
+          {tabs.map(({ key, files }) => (
             <TabsContent key={key} value={key} className="space-y-3">
               {files.map((f) => (
                 <div key={f.filename} className="rounded-md border border-border/60">
@@ -131,6 +170,14 @@ export function DeployPanel(props: { loadRunId?: string; pipelineId?: string; ti
       )}
 
       <div className="mt-4 border-t border-border/60 pt-4">
+        <GithubSync
+          {...(props.loadRunId ? { loadRunId: props.loadRunId } : {})}
+          {...(props.pipelineId ? { pipelineId: props.pipelineId } : {})}
+          format={format}
+        />
+      </div>
+
+      <div className="mt-4 border-t border-border/60 pt-4">
         <DirectDeploy
           {...(props.loadRunId ? { loadRunId: props.loadRunId } : {})}
           {...(props.pipelineId ? { pipelineId: props.pipelineId } : {})}
@@ -138,6 +185,128 @@ export function DeployPanel(props: { loadRunId?: string; pipelineId?: string; ti
         />
       </div>
     </Card>
+  );
+}
+
+/** Saves the generated files to a connected GitHub repository, and reads them back. */
+function GithubSync(props: { loadRunId?: string; pipelineId?: string; format: DeployFormat }) {
+  const reposFn = useServerFn(listGithubRepos);
+  const pushFn = useServerFn(pushDeploymentToGithub);
+  const pullFn = useServerFn(pullDeploymentFromGithub);
+  const { data } = useQuery({ queryKey: ["github-repos"], queryFn: () => reposFn() });
+  const [connectionId, setConnectionId] = useState("");
+  const [busy, setBusy] = useState<"push" | "pull" | null>(null);
+  const [pushed, setPushed] = useState<{ url: string; folder: string; files: string[] } | null>(null);
+  const [pulled, setPulled] = useState<Array<{ path: string }> | null>(null);
+
+  const repos = (data?.repos ?? []).filter((r) => r.hasToken);
+  const target = repos.find((r) => r.id === connectionId) ?? repos[0];
+
+  async function onPush() {
+    if (!target) return;
+    setBusy("push");
+    setPulled(null);
+    try {
+      const res = await pushFn({
+        data: {
+          connectionId: target.id,
+          format: props.format,
+          ...(props.loadRunId ? { loadRunId: props.loadRunId } : {}),
+          ...(props.pipelineId ? { pipelineId: props.pipelineId } : {}),
+        },
+      });
+      setPushed({ url: res.url, folder: res.folder, files: res.pushed });
+      if (res.ok) toast.success(`Saved ${res.pushed.length} files to ${res.repo}`);
+      else toast.error(`Saved ${res.pushed.length} files; ${res.failed.length} could not be written`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save to GitHub");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onPull() {
+    if (!target) return;
+    setBusy("pull");
+    setPushed(null);
+    try {
+      const res = await pullFn({ data: { connectionId: target.id } });
+      setPulled(res.files.map((f: { path: string }) => ({ path: f.path })));
+      toast.success(`Read ${res.files.length} files from ${res.repo}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not read from GitHub");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div>
+      <h3 className="text-sm font-semibold flex items-center gap-2">
+        <Github className="size-4" /> GitHub
+      </h3>
+      {repos.length === 0 ? (
+        <p className="text-xs text-muted-foreground mt-1">
+          Connect a repository on the GitHub page to save these files into your own repository and pull team edits back.
+        </p>
+      ) : (
+        <>
+          <p className="text-xs text-muted-foreground mt-1">
+            Saves the {props.format === "terraform" ? "Terraform" : props.format === "yaml" ? "YAML" : "Terraform and YAML"}{" "}
+            files into your repository, and reads the current files back out.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto] items-end mt-3">
+            <div>
+              <Label className="text-xs">Repository</Label>
+              <Select value={target?.id ?? ""} onValueChange={setConnectionId}>
+                <SelectTrigger className="h-9">
+                  <SelectValue placeholder="Pick a repository" />
+                </SelectTrigger>
+                <SelectContent>
+                  {repos.map((r) => (
+                    <SelectItem key={r.id} value={r.id}>
+                      {r.repo} · {r.scope === "workspace" ? "shared" : "personal"}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button size="sm" onClick={onPush} disabled={busy !== null}>
+              <CloudUpload className="size-3.5 mr-1" /> {busy === "push" ? "Saving…" : "Save to GitHub"}
+            </Button>
+            <Button size="sm" variant="outline" onClick={onPull} disabled={busy !== null}>
+              <GitPullRequestArrow className="size-3.5 mr-1" /> {busy === "pull" ? "Reading…" : "Pull from GitHub"}
+            </Button>
+          </div>
+          {pushed && (
+            <div className="mt-3 rounded-md border border-border/60 p-3 text-xs">
+              <a href={pushed.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                Open {pushed.folder} on GitHub
+              </a>
+              <ul className="mt-1.5 space-y-0.5 text-muted-foreground max-h-40 overflow-y-auto">
+                {pushed.files.map((f) => (
+                  <li key={f} className="font-mono">
+                    {f}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {pulled && (
+            <div className="mt-3 rounded-md border border-border/60 p-3 text-xs">
+              <div className="font-medium">Files in the repository</div>
+              <ul className="mt-1.5 space-y-0.5 text-muted-foreground max-h-40 overflow-y-auto">
+                {pulled.map((f) => (
+                  <li key={f.path} className="font-mono">
+                    {f.path}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 

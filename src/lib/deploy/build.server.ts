@@ -21,7 +21,7 @@ export async function buildDeployPackageFor(
   sb: SupabaseClient<Database>,
   userId: string,
   workspaceId: string | null,
-  data: { loadRunId?: string; pipelineId?: string },
+  data: { loadRunId?: string; pipelineId?: string; format?: "terraform" | "yaml" | "both" },
 ) {
     
 
@@ -141,7 +141,7 @@ export async function buildDeployPackageFor(
       azureResourceGroup: (target["resourceGroup"] as string | undefined) ?? null,
     };
 
-    const files = buildDeploymentPackage(spec);
+    const files = buildDeploymentPackage(spec, data.format ?? "terraform");
 
     // Persist alongside the plan so the package is retrievable later.
     if (planId) {
@@ -161,6 +161,6 @@ export async function buildDeployPackageFor(
       }
     }
 
-    return { provider, projectName: spec.projectName, files, scheduled: Boolean(scheduleCron), spec, connectionId };
+    return { provider, projectName: spec.projectName, files, scheduled: Boolean(scheduleCron), spec, connectionId, format: data.format ?? "terraform" };
 
 }

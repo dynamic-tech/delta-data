@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
+import { GithubRepoPanel } from "@/components/GithubRepoPanel";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -254,6 +255,8 @@ function TeamPage() {
               </div>
             </Card>
           )}
+
+          <GithubRepoPanel fixedScope="workspace" title="Shared GitHub repositories" />
 
           <Card className="p-4 text-xs text-muted-foreground space-y-1">
             {ROLES.map((r) => (

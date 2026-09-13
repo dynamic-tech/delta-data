@@ -1,0 +1,12 @@
+REVOKE ALL ON FUNCTION public.workspace_role_of(uuid, uuid) FROM public, anon;
+REVOKE ALL ON FUNCTION public.is_workspace_member(uuid) FROM public, anon;
+REVOKE ALL ON FUNCTION public.can_write_workspace(uuid) FROM public, anon;
+REVOKE ALL ON FUNCTION public.can_admin_workspace(uuid) FROM public, anon;
+REVOKE ALL ON FUNCTION public.accept_workspace_invite(text) FROM public, anon;
+REVOKE ALL ON FUNCTION public.has_role(uuid, public.app_role) FROM public, anon;
+GRANT EXECUTE ON FUNCTION public.workspace_role_of(uuid, uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_workspace_member(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.can_write_workspace(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.can_admin_workspace(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.accept_workspace_invite(text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.has_role(uuid, public.app_role) TO authenticated;

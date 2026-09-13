@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { requireWorkspaceWrite } from "@/lib/workspace.server";
 
 const SampleRow = z.record(z.string(), z.any());
 
@@ -22,10 +23,12 @@ export const createDataset = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
+    const ws = await requireWorkspaceWrite(context.supabase, context.userId);
     const { data: row, error } = await context.supabase
       .from("datasets")
       .insert({
         user_id: context.userId,
+        workspace_id: ws.id,
         thread_id: data.threadId ?? null,
         name: data.name,
         source_type: data.sourceType,
@@ -97,6 +100,7 @@ export const saveProfile = createServerFn({ method: "POST" })
       .insert({
         dataset_id: data.datasetId,
         user_id: context.userId,
+        workspace_id: (await requireWorkspaceWrite(context.supabase, context.userId)).id,
         column_stats: data.columnStats,
         quality_issues: data.qualityIssues,
         cleaning_proposals: data.cleaningProposals,

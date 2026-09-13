@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { requireWorkspaceAdmin, requireWorkspaceWrite, resolveWorkspace } from "@/lib/workspace.server";
 
 const targetSchema = z
   .object({
@@ -29,6 +30,7 @@ export const saveCredentials = createServerFn({ method: "POST" })
       .eq("id", data.connectionId)
       .maybeSingle();
     if (!conn) throw new Error("Connection not found");
+    const ws = await requireWorkspaceAdmin(context.supabase, context.userId);
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { sealCredentials } = await import("@/lib/crypto/credentials.server");
@@ -38,6 +40,7 @@ export const saveCredentials = createServerFn({ method: "POST" })
         {
           connection_id: data.connectionId,
           user_id: context.userId,
+          workspace_id: ws.id,
           payload: sealCredentials(data.payload) as never,
         },
         { onConflict: "connection_id" },
@@ -52,10 +55,11 @@ export const connectionCredentialStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const ws = await resolveWorkspace(context.supabase, context.userId);
     const { data } = await supabaseAdmin
       .from("cloud_credentials")
       .select("connection_id")
-      .eq("user_id", context.userId);
+      .eq("workspace_id", ws.id);
     return (data ?? []).map((r) => r.connection_id);
   });
 
@@ -73,9 +77,11 @@ export const startLoad = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
+    const ws = await requireWorkspaceWrite(context.supabase, context.userId);
     const { executeLoadRun } = await import("@/lib/cloud/runner.server");
     return executeLoadRun({
       userId: context.userId,
+      workspaceId: ws.id,
       datasetId: data.datasetId,
       connectionId: data.connectionId,
       planId: data.planId ?? null,
@@ -127,9 +133,10 @@ export const validateConnection = createServerFn({ method: "POST" })
       .eq("id", data.connectionId)
       .maybeSingle();
     if (!conn) throw new Error("Connection not found");
+    const vws = await resolveWorkspace(context.supabase, context.userId);
 
     const { loadCredentials } = await import("@/lib/crypto/credentials.server");
-    const cred = await loadCredentials(data.connectionId, context.userId);
+    const cred = await loadCredentials(data.connectionId, { workspaceId: vws.id });
     if (!cred) throw new Error("No credentials stored for this connection.");
 
     const { preflightConnection } = await import("@/lib/cloud/preflight.server");

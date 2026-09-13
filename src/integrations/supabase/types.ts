@@ -29,6 +29,7 @@ export type Database = {
           tier: string
           title: string
           user_id: string
+          workspace_id: string | null
         }
         Insert: {
           cloud: string
@@ -44,6 +45,7 @@ export type Database = {
           tier: string
           title: string
           user_id: string
+          workspace_id?: string | null
         }
         Update: {
           cloud?: string
@@ -59,6 +61,7 @@ export type Database = {
           tier?: string
           title?: string
           user_id?: string
+          workspace_id?: string | null
         }
         Relationships: [
           {
@@ -75,6 +78,13 @@ export type Database = {
             referencedRelation: "threads"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "architecture_plans_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
         ]
       }
       audit_log: {
@@ -86,6 +96,7 @@ export type Database = {
           entity_id: string | null
           id: string
           user_id: string
+          workspace_id: string | null
         }
         Insert: {
           action: string
@@ -95,6 +106,7 @@ export type Database = {
           entity_id?: string | null
           id?: string
           user_id: string
+          workspace_id?: string | null
         }
         Update: {
           action?: string
@@ -104,8 +116,17 @@ export type Database = {
           entity_id?: string | null
           id?: string
           user_id?: string
+          workspace_id?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "audit_log_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       catalog_objects: {
         Row: {
@@ -125,6 +146,7 @@ export type Database = {
           size_bytes: number | null
           table_name: string
           user_id: string
+          workspace_id: string | null
         }
         Insert: {
           columns?: Json
@@ -143,6 +165,7 @@ export type Database = {
           size_bytes?: number | null
           table_name: string
           user_id: string
+          workspace_id?: string | null
         }
         Update: {
           columns?: Json
@@ -161,6 +184,7 @@ export type Database = {
           size_bytes?: number | null
           table_name?: string
           user_id?: string
+          workspace_id?: string | null
         }
         Relationships: [
           {
@@ -184,6 +208,13 @@ export type Database = {
             referencedRelation: "load_runs"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "catalog_objects_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
         ]
       }
       cloud_connections: {
@@ -196,6 +227,7 @@ export type Database = {
           region: string | null
           status: string
           user_id: string
+          workspace_id: string | null
         }
         Insert: {
           created_at?: string
@@ -206,6 +238,7 @@ export type Database = {
           region?: string | null
           status?: string
           user_id: string
+          workspace_id?: string | null
         }
         Update: {
           created_at?: string
@@ -216,8 +249,17 @@ export type Database = {
           region?: string | null
           status?: string
           user_id?: string
+          workspace_id?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "cloud_connections_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       cloud_credentials: {
         Row: {
@@ -226,6 +268,7 @@ export type Database = {
           id: string
           payload: Json
           user_id: string
+          workspace_id: string | null
         }
         Insert: {
           connection_id: string
@@ -233,6 +276,7 @@ export type Database = {
           id?: string
           payload: Json
           user_id: string
+          workspace_id?: string | null
         }
         Update: {
           connection_id?: string
@@ -240,6 +284,7 @@ export type Database = {
           id?: string
           payload?: Json
           user_id?: string
+          workspace_id?: string | null
         }
         Relationships: [
           {
@@ -247,6 +292,13 @@ export type Database = {
             columns: ["connection_id"]
             isOneToOne: true
             referencedRelation: "cloud_connections"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cloud_credentials_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
             referencedColumns: ["id"]
           },
         ]
@@ -264,6 +316,7 @@ export type Database = {
           provider: string
           units: Json
           user_id: string
+          workspace_id: string | null
         }
         Insert: {
           amount_usd?: number
@@ -277,6 +330,7 @@ export type Database = {
           provider: string
           units?: Json
           user_id: string
+          workspace_id?: string | null
         }
         Update: {
           amount_usd?: number
@@ -290,6 +344,7 @@ export type Database = {
           provider?: string
           units?: Json
           user_id?: string
+          workspace_id?: string | null
         }
         Relationships: [
           {
@@ -313,6 +368,13 @@ export type Database = {
             referencedRelation: "pipeline_runs"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "cost_records_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
         ]
       }
       dataset_profiles: {
@@ -324,6 +386,7 @@ export type Database = {
           id: string
           quality_issues: Json
           user_id: string
+          workspace_id: string | null
         }
         Insert: {
           cleaning_proposals?: Json
@@ -333,6 +396,7 @@ export type Database = {
           id?: string
           quality_issues?: Json
           user_id: string
+          workspace_id?: string | null
         }
         Update: {
           cleaning_proposals?: Json
@@ -342,6 +406,7 @@ export type Database = {
           id?: string
           quality_issues?: Json
           user_id?: string
+          workspace_id?: string | null
         }
         Relationships: [
           {
@@ -349,6 +414,13 @@ export type Database = {
             columns: ["dataset_id"]
             isOneToOne: false
             referencedRelation: "datasets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dataset_profiles_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
             referencedColumns: ["id"]
           },
         ]
@@ -367,6 +439,7 @@ export type Database = {
           storage_path: string | null
           thread_id: string | null
           user_id: string
+          workspace_id: string | null
         }
         Insert: {
           column_count?: number | null
@@ -381,6 +454,7 @@ export type Database = {
           storage_path?: string | null
           thread_id?: string | null
           user_id: string
+          workspace_id?: string | null
         }
         Update: {
           column_count?: number | null
@@ -395,6 +469,7 @@ export type Database = {
           storage_path?: string | null
           thread_id?: string | null
           user_id?: string
+          workspace_id?: string | null
         }
         Relationships: [
           {
@@ -402,6 +477,13 @@ export type Database = {
             columns: ["thread_id"]
             isOneToOne: false
             referencedRelation: "threads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "datasets_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
             referencedColumns: ["id"]
           },
         ]
@@ -415,6 +497,7 @@ export type Database = {
           kind: string
           plan_id: string
           user_id: string
+          workspace_id: string | null
         }
         Insert: {
           content: string
@@ -424,6 +507,7 @@ export type Database = {
           kind: string
           plan_id: string
           user_id: string
+          workspace_id?: string | null
         }
         Update: {
           content?: string
@@ -433,6 +517,7 @@ export type Database = {
           kind?: string
           plan_id?: string
           user_id?: string
+          workspace_id?: string | null
         }
         Relationships: [
           {
@@ -440,6 +525,13 @@ export type Database = {
             columns: ["plan_id"]
             isOneToOne: false
             referencedRelation: "architecture_plans"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "generated_artifacts_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
             referencedColumns: ["id"]
           },
         ]
@@ -454,6 +546,7 @@ export type Database = {
           target_object_id: string
           transform: string | null
           user_id: string
+          workspace_id: string | null
         }
         Insert: {
           created_at?: string
@@ -464,6 +557,7 @@ export type Database = {
           target_object_id: string
           transform?: string | null
           user_id: string
+          workspace_id?: string | null
         }
         Update: {
           created_at?: string
@@ -474,6 +568,7 @@ export type Database = {
           target_object_id?: string
           transform?: string | null
           user_id?: string
+          workspace_id?: string | null
         }
         Relationships: [
           {
@@ -490,6 +585,13 @@ export type Database = {
             referencedRelation: "catalog_objects"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "lineage_edges_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
         ]
       }
       load_run_events: {
@@ -502,6 +604,7 @@ export type Database = {
           run_id: string
           step: string
           user_id: string
+          workspace_id: string | null
         }
         Insert: {
           created_at?: string
@@ -512,6 +615,7 @@ export type Database = {
           run_id: string
           step: string
           user_id: string
+          workspace_id?: string | null
         }
         Update: {
           created_at?: string
@@ -522,6 +626,7 @@ export type Database = {
           run_id?: string
           step?: string
           user_id?: string
+          workspace_id?: string | null
         }
         Relationships: [
           {
@@ -529,6 +634,13 @@ export type Database = {
             columns: ["run_id"]
             isOneToOne: false
             referencedRelation: "load_runs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "load_run_events_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
             referencedColumns: ["id"]
           },
         ]
@@ -547,6 +659,7 @@ export type Database = {
           target: Json | null
           thread_id: string | null
           user_id: string
+          workspace_id: string | null
         }
         Insert: {
           connection_id?: string | null
@@ -561,6 +674,7 @@ export type Database = {
           target?: Json | null
           thread_id?: string | null
           user_id: string
+          workspace_id?: string | null
         }
         Update: {
           connection_id?: string | null
@@ -575,6 +689,7 @@ export type Database = {
           target?: Json | null
           thread_id?: string | null
           user_id?: string
+          workspace_id?: string | null
         }
         Relationships: [
           {
@@ -605,6 +720,13 @@ export type Database = {
             referencedRelation: "threads"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "load_runs_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
         ]
       }
       messages: {
@@ -616,6 +738,7 @@ export type Database = {
           role: string
           thread_id: string
           user_id: string
+          workspace_id: string | null
         }
         Insert: {
           ai_message_id?: string | null
@@ -625,6 +748,7 @@ export type Database = {
           role: string
           thread_id: string
           user_id: string
+          workspace_id?: string | null
         }
         Update: {
           ai_message_id?: string | null
@@ -634,6 +758,7 @@ export type Database = {
           role?: string
           thread_id?: string
           user_id?: string
+          workspace_id?: string | null
         }
         Relationships: [
           {
@@ -641,6 +766,13 @@ export type Database = {
             columns: ["thread_id"]
             isOneToOne: false
             referencedRelation: "threads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "messages_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
             referencedColumns: ["id"]
           },
         ]
@@ -657,6 +789,7 @@ export type Database = {
           steps: Json
           trigger: string
           user_id: string
+          workspace_id: string | null
         }
         Insert: {
           error?: string | null
@@ -669,6 +802,7 @@ export type Database = {
           steps?: Json
           trigger?: string
           user_id: string
+          workspace_id?: string | null
         }
         Update: {
           error?: string | null
@@ -681,6 +815,7 @@ export type Database = {
           steps?: Json
           trigger?: string
           user_id?: string
+          workspace_id?: string | null
         }
         Relationships: [
           {
@@ -688,6 +823,13 @@ export type Database = {
             columns: ["pipeline_id"]
             isOneToOne: false
             referencedRelation: "pipelines"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pipeline_runs_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
             referencedColumns: ["id"]
           },
         ]
@@ -715,6 +857,7 @@ export type Database = {
           user_id: string
           watermark_column: string | null
           watermark_value: string | null
+          workspace_id: string | null
         }
         Insert: {
           config?: Json
@@ -738,6 +881,7 @@ export type Database = {
           user_id: string
           watermark_column?: string | null
           watermark_value?: string | null
+          workspace_id?: string | null
         }
         Update: {
           config?: Json
@@ -761,6 +905,7 @@ export type Database = {
           user_id?: string
           watermark_column?: string | null
           watermark_value?: string | null
+          workspace_id?: string | null
         }
         Relationships: [
           {
@@ -789,6 +934,13 @@ export type Database = {
             columns: ["thread_id"]
             isOneToOne: false
             referencedRelation: "threads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pipelines_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
             referencedColumns: ["id"]
           },
         ]
@@ -824,6 +976,7 @@ export type Database = {
           pipeline_id: string | null
           severity: string
           user_id: string
+          workspace_id: string | null
         }
         Insert: {
           column_name?: string | null
@@ -837,6 +990,7 @@ export type Database = {
           pipeline_id?: string | null
           severity?: string
           user_id: string
+          workspace_id?: string | null
         }
         Update: {
           column_name?: string | null
@@ -850,6 +1004,7 @@ export type Database = {
           pipeline_id?: string | null
           severity?: string
           user_id?: string
+          workspace_id?: string | null
         }
         Relationships: [
           {
@@ -866,6 +1021,13 @@ export type Database = {
             referencedRelation: "pipelines"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "quality_checks_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
         ]
       }
       quality_results: {
@@ -878,6 +1040,7 @@ export type Database = {
           passed: boolean
           pipeline_run_id: string | null
           user_id: string
+          workspace_id: string | null
         }
         Insert: {
           check_id: string
@@ -888,6 +1051,7 @@ export type Database = {
           passed: boolean
           pipeline_run_id?: string | null
           user_id: string
+          workspace_id?: string | null
         }
         Update: {
           check_id?: string
@@ -898,6 +1062,7 @@ export type Database = {
           passed?: boolean
           pipeline_run_id?: string | null
           user_id?: string
+          workspace_id?: string | null
         }
         Relationships: [
           {
@@ -914,6 +1079,13 @@ export type Database = {
             referencedRelation: "pipeline_runs"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "quality_results_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
         ]
       }
       threads: {
@@ -923,6 +1095,7 @@ export type Database = {
           title: string
           updated_at: string
           user_id: string
+          workspace_id: string | null
         }
         Insert: {
           created_at?: string
@@ -930,6 +1103,7 @@ export type Database = {
           title?: string
           updated_at?: string
           user_id: string
+          workspace_id?: string | null
         }
         Update: {
           created_at?: string
@@ -937,8 +1111,17 @@ export type Database = {
           title?: string
           updated_at?: string
           user_id?: string
+          workspace_id?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "threads_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       user_roles: {
         Row: {
@@ -961,11 +1144,117 @@ export type Database = {
         }
         Relationships: []
       }
+      workspace_invites: {
+        Row: {
+          accepted_at: string | null
+          accepted_by: string | null
+          created_at: string
+          email: string
+          expires_at: string
+          id: string
+          invited_by: string
+          role: Database["public"]["Enums"]["workspace_role"]
+          token: string
+          workspace_id: string
+        }
+        Insert: {
+          accepted_at?: string | null
+          accepted_by?: string | null
+          created_at?: string
+          email: string
+          expires_at?: string
+          id?: string
+          invited_by: string
+          role?: Database["public"]["Enums"]["workspace_role"]
+          token?: string
+          workspace_id: string
+        }
+        Update: {
+          accepted_at?: string | null
+          accepted_by?: string | null
+          created_at?: string
+          email?: string
+          expires_at?: string
+          id?: string
+          invited_by?: string
+          role?: Database["public"]["Enums"]["workspace_role"]
+          token?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workspace_invites_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      workspace_members: {
+        Row: {
+          created_at: string
+          id: string
+          role: Database["public"]["Enums"]["workspace_role"]
+          user_id: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          role?: Database["public"]["Enums"]["workspace_role"]
+          user_id: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          role?: Database["public"]["Enums"]["workspace_role"]
+          user_id?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workspace_members_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      workspaces: {
+        Row: {
+          created_at: string
+          created_by: string
+          id: string
+          name: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by: string
+          id?: string
+          name: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          id?: string
+          name?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
+      accept_workspace_invite: { Args: { _token: string }; Returns: string }
+      can_admin_workspace: { Args: { _workspace_id: string }; Returns: boolean }
+      can_write_workspace: { Args: { _workspace_id: string }; Returns: boolean }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -973,9 +1262,15 @@ export type Database = {
         }
         Returns: boolean
       }
+      is_workspace_member: { Args: { _workspace_id: string }; Returns: boolean }
+      workspace_role_of: {
+        Args: { _user_id?: string; _workspace_id: string }
+        Returns: Database["public"]["Enums"]["workspace_role"]
+      }
     }
     Enums: {
       app_role: "admin" | "analyst" | "viewer"
+      workspace_role: "owner" | "admin" | "analyst" | "viewer"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -1104,6 +1399,7 @@ export const Constants = {
   public: {
     Enums: {
       app_role: ["admin", "analyst", "viewer"],
+      workspace_role: ["owner", "admin", "analyst", "viewer"],
     },
   },
 } as const

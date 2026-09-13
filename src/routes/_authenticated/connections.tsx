@@ -165,31 +165,29 @@ function ConnectionsPage() {
 }
 
 
-const FIELDS: Record<"aws" | "gcp" | "azure", { key: string; label: string; textarea?: boolean; placeholder?: string }[]> = {
-  aws: [
-    { key: "accessKeyId", label: "Access key ID" },
-    { key: "secretAccessKey", label: "Secret access key" },
-    { key: "sessionToken", label: "Session token (optional)" },
-    { key: "region", label: "Default region", placeholder: "us-east-1" },
-    { key: "bucket", label: "Default S3 bucket (optional)" },
-  ],
-  gcp: [
-    { key: "projectId", label: "Project ID" },
-    { key: "region", label: "Location", placeholder: "US" },
-    { key: "bucket", label: "Default GCS bucket (optional)" },
-    { key: "serviceAccountJson", label: "Service account JSON key", textarea: true },
-  ],
-  azure: [
-    { key: "storageAccount", label: "Storage account name" },
-    { key: "storageAccountKey", label: "Storage account key" },
-    { key: "container", label: "Default container (optional)" },
-    { key: "subscriptionId", label: "Subscription ID (for direct deployment)" },
-    { key: "resourceGroup", label: "Resource group (for direct deployment)" },
-    { key: "tenantId", label: "Directory (tenant) ID" },
-    { key: "clientId", label: "App (client) ID" },
-    { key: "clientSecret", label: "Client secret" },
-  ],
-};
+function CapabilityChips({ assessment }: { assessment: CredentialAssessment }) {
+  const label: Record<"load" | "deploy", string> = {
+    load: "Load data",
+    deploy: "Provision & deploy",
+  };
+  return (
+    <div className="flex flex-wrap gap-2">
+      {assessment.capabilities.map((c) => (
+        <span
+          key={c.capability}
+          className={`rounded border px-2 py-0.5 text-[11px] font-mono ${
+            c.ready
+              ? "border-primary/40 text-primary"
+              : "border-border text-muted-foreground"
+          }`}
+          title={c.ready ? "All required values present" : `Still needed: ${c.missing.map((m) => m.label).join(", ")}`}
+        >
+          {c.ready ? "READY" : "INCOMPLETE"} · {label[c.capability]}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 function CredentialForm({ connectionId, provider }: { connectionId: string; provider: "aws" | "gcp" | "azure" }) {
   const saveFn = useServerFn(saveCredentials);
@@ -197,6 +195,9 @@ function CredentialForm({ connectionId, provider }: { connectionId: string; prov
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const spec = CREDENTIAL_SPECS[provider];
+  const assessment = assessCredentials(provider, values);
+  const loadReady = assessment.capabilities.find((c) => c.capability === "load")?.ready ?? false;
 
   async function onSave() {
     setBusy(true);
@@ -204,9 +205,14 @@ function CredentialForm({ connectionId, provider }: { connectionId: string; prov
       const payload = Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim() !== ""));
       await saveFn({ data: { connectionId, payload } });
       await qc.invalidateQueries({ queryKey: ["credential-status"] });
+      const deployReady = assessment.capabilities.find((c) => c.capability === "deploy")?.ready;
       setValues({});
       setOpen(false);
-      toast.success("Credentials stored");
+      toast.success(
+        deployReady
+          ? "Credentials stored — loading and provisioning are both enabled"
+          : "Credentials stored — loading is enabled, provisioning still needs the remaining values",
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to store credentials");
     } finally {
@@ -223,34 +229,78 @@ function CredentialForm({ connectionId, provider }: { connectionId: string; prov
   }
 
   return (
-    <div className="grid gap-3 border-t border-border/60 pt-3">
-      {FIELDS[provider].map((f) => (
-        <div key={f.key}>
-          <Label>{f.label}</Label>
-          {f.textarea ? (
-            <Textarea
-              rows={5}
-              className="font-mono text-xs"
-              value={values[f.key] ?? ""}
-              onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
-            />
-          ) : (
-            <Input
-              type={/secret|password|token|key/i.test(f.key) && !/Id$/.test(f.key) ? "password" : "text"}
-              placeholder={f.placeholder}
-              value={values[f.key] ?? ""}
-              onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
-            />
-          )}
+    <div className="grid gap-4 border-t border-border/60 pt-4">
+      <div>
+        <div className="text-sm font-medium">{spec.name} credentials</div>
+        <p className="text-xs text-muted-foreground mt-1">{spec.summary}</p>
+      </div>
+
+      <CapabilityChips assessment={assessment} />
+
+      {spec.groups.map((group) => (
+        <div key={group.id} className="rounded-md border border-border/60 p-3 space-y-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-medium">{group.title}</span>
+              <span className="text-[11px] font-mono text-muted-foreground">
+                {group.requiredForCapability
+                  ? group.capability === "load"
+                    ? "required to load data"
+                    : "required to deploy"
+                  : "no extra credentials"}
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">{group.description}</p>
+            <p className="text-xs text-muted-foreground mt-1">
+              <span className="font-mono">Where:</span> {group.where}
+            </p>
+          </div>
+
+          {group.fields.map((f) => {
+            const warning = assessment.warnings.find((w) => w.key === f.key);
+            return (
+              <div key={f.key}>
+                <Label>
+                  {f.label}
+                  {f.required ? <span className="text-primary"> *</span> : <span className="text-muted-foreground"> (optional)</span>}
+                </Label>
+                {f.textarea ? (
+                  <Textarea
+                    rows={6}
+                    className="font-mono text-xs"
+                    placeholder={f.placeholder}
+                    value={values[f.key] ?? ""}
+                    onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                  />
+                ) : (
+                  <Input
+                    type={f.secret ? "password" : "text"}
+                    placeholder={f.placeholder}
+                    value={values[f.key] ?? ""}
+                    onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                  />
+                )}
+                {f.help && <p className="text-[11px] text-muted-foreground mt-1">{f.help}</p>}
+                {warning && <p className="text-[11px] text-amber-500 mt-1">{warning.message}</p>}
+              </div>
+            );
+          })}
         </div>
       ))}
-      <div className="flex gap-2">
-        <Button size="sm" onClick={onSave} disabled={busy}>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" onClick={onSave} disabled={busy || !loadReady}>
           Save credentials
         </Button>
         <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
           Cancel
         </Button>
+        {!loadReady && (
+          <span className="text-[11px] text-muted-foreground">
+            Still needed:{" "}
+            {assessment.capabilities.find((c) => c.capability === "load")?.missing.map((m) => m.label).join(", ")}
+          </span>
+        )}
       </div>
     </div>
   );

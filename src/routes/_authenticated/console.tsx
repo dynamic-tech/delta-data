@@ -5,7 +5,13 @@ import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { listDeployments, getDeployment, refreshDeployment, restartDeployment } from "@/lib/deploy.functions";
+import {
+  listDeployments,
+  getDeployment,
+  refreshDeployment,
+  restartDeployment,
+  inspectDeployment,
+} from "@/lib/deploy.functions";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { RefreshCw, RotateCcw } from "lucide-react";

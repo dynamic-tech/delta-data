@@ -152,6 +152,87 @@ function FixtureExplorerPage() {
             </div>
           </Card>
 
+          <Card className="p-4 space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-sm font-semibold">Governance score</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Every fixture is graded automatically against{" "}
+                  <Link to="/governance-rules" className="underline">
+                    your workspace rules
+                  </Link>
+                  {governance?.saved ? "" : " (workspace defaults — none saved yet)"}. {passing} of {grades.size} fixtures
+                  currently meet every rule.
+                </p>
+              </div>
+              {selectedGrade && <ScoreBadge score={selectedGrade.score} grade={selectedGrade.grade} />}
+            </div>
+
+            {selectedGrade && (
+              <div className="space-y-1.5">
+                {selectedGrade.checks.map((c) => (
+                  <div
+                    key={c.id}
+                    className={cn(
+                      "flex items-start justify-between gap-3 rounded-md border px-3 py-2 text-xs",
+                      c.passed ? "border-emerald-500/30 bg-emerald-500/5" : "border-destructive/40 bg-destructive/5",
+                    )}
+                    title={c.explanation}
+                  >
+                    <div>
+                      <div className="font-medium">{c.label}</div>
+                      <div className="text-muted-foreground">{c.explanation}</div>
+                    </div>
+                    <span className={cn("font-semibold shrink-0", c.passed ? "text-emerald-500" : "text-destructive")}>
+                      {c.passed ? "Pass" : "Fail"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/40 text-xs text-muted-foreground">
+                  <tr>
+                    <th className="text-left font-medium px-3 py-2">Fixture</th>
+                    <th className="text-right font-medium px-3 py-2">Score</th>
+                    <th className="text-left font-medium px-3 py-2">Grade</th>
+                    <th className="text-left font-medium px-3 py-2">Rules not met</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {SYNTHETIC_DATASETS.map((s) => {
+                    const g = grades.get(s.name);
+                    if (!g) return null;
+                    const tone = scoreTone(g.score);
+                    return (
+                      <tr
+                        key={s.name}
+                        className={cn("border-t border-border/40 cursor-pointer hover:bg-muted/30", s.name === spec.name && "bg-muted/40")}
+                        onClick={() => setFixtureName(s.name)}
+                      >
+                        <td className="px-3 py-2">{s.name}</td>
+                        <td
+                          className={cn(
+                            "px-3 py-2 text-right font-mono font-semibold",
+                            tone === "pass" ? "text-emerald-500" : tone === "warn" ? "text-amber-500" : "text-destructive",
+                          )}
+                        >
+                          {g.score}
+                        </td>
+                        <td className="px-3 py-2">{g.grade}</td>
+                        <td className="px-3 py-2 text-xs text-muted-foreground">
+                          {g.failed.length === 0 ? "All rules met" : g.failed.map((f) => f.label).join(", ")}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+
           <ColumnTable columns={fixture.columns} note="Profiled from the generated fixture, exactly as the harness sees it." />
 
           <SampleRowsTable

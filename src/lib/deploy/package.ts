@@ -825,8 +825,35 @@ Authenticate first: \`${
 
 export type DeployFormat = "terraform" | "yaml" | "both";
 
+function yamlReadmeSection(spec: DeploySpec): string {
+  const template =
+    spec.provider === "aws" ? "yaml/cloudformation.yaml" : spec.provider === "azure" ? "yaml/azuredeploy.yaml" : "yaml/gcp-deployment.yaml";
+  const apply =
+    spec.provider === "aws"
+      ? `aws cloudformation deploy --stack-name ${slug(spec.projectName)} --template-file ${template} --capabilities CAPABILITY_NAMED_IAM`
+      : spec.provider === "azure"
+        ? `az deployment group create --resource-group <resource-group> --template-file ${template}`
+        : `# applied by the workflow below, or step by step with gcloud/bq`;
+  return `
+## Option C — YAML
+
+- \`${template}\` — cloud-native template for this pipeline
+- \`yaml/sql/\` — the transformation SQL each step runs
+- \`.github/workflows/deploy.yml\` — GitHub Actions workflow that applies the template on every push to \`main\`
+
+Apply it yourself with:
+
+\`\`\`bash
+${apply}
+\`\`\`
+
+Set the repository secrets the workflow expects under **Settings → Secrets and variables → Actions**.
+`;
+}
+
 export function buildDeploymentPackage(spec: DeploySpec, format: DeployFormat = "terraform"): DeployFile[] {
-  const files: DeployFile[] = [{ filename: "README.md", content: buildDeployReadme(spec) }];
+  const readme = format === "terraform" ? buildDeployReadme(spec) : `${buildDeployReadme(spec)}${yamlReadmeSection(spec)}`;
+  const files: DeployFile[] = [{ filename: "README.md", content: readme }];
   if (format !== "yaml") {
     files.push(
       ...buildTerraformProject(spec).map((f) => ({ filename: `terraform/${f.filename}`, content: f.content })),

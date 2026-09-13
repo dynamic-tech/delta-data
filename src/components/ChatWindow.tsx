@@ -134,6 +134,15 @@ export function ChatWindow({
           {error && <div className="text-sm text-destructive">{error.message}</div>}
         </div>
       </div>
+      <SuggestedPrompts
+        threadId={threadId}
+        messageCount={messages.length}
+        busy={isLoading}
+        onPick={(text) => {
+          if (isLoading || !token) return;
+          sendMessage({ text });
+        }}
+      />
       {messages.length > 0 && (
         <div className="border-t border-border/40 px-4 md:px-8 py-1.5">
           <div className="max-w-3xl mx-auto flex items-center justify-end gap-1">
@@ -156,6 +165,7 @@ export function ChatWindow({
           </div>
         </div>
       )}
+
       <div className="border-t border-border/60 bg-card/50 backdrop-blur px-4 md:px-8 py-3">
         <div className="max-w-3xl mx-auto">
           <div className="flex items-end gap-2">

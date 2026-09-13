@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
 import { Markdown } from "@/components/Markdown";
 import { toast } from "sonner";
-import { Paperclip, Send, Loader2, Wrench, ChevronDown, ChevronRight, Copy, Printer } from "lucide-react";
+import { Paperclip, Send, Loader2, Wrench, ChevronDown, ChevronRight, Copy, Printer, Sparkles } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { profileText, proposeCleaning } from "@/lib/profiling";
 
@@ -383,4 +383,70 @@ function printConversation(messages: UIMessage[]) {
     <script>window.onload = () => { window.print(); };</script>
     </body></html>`);
   win.document.close();
+}
+
+function SuggestedPrompts({
+  threadId,
+  messageCount,
+  busy,
+  onPick,
+}: {
+  threadId: string;
+  messageCount: number;
+  busy: boolean;
+  onPick: (text: string) => void;
+}) {
+  const [items, setItems] = useState<string[]>([]);
+  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
+
+  useEffect(() => {
+    if (busy) return;
+    let cancelled = false;
+    setLoadingSuggestions(true);
+    (async () => {
+      try {
+        const { suggestPrompts } = await import("@/lib/suggestions.functions");
+        const res = await suggestPrompts({ data: { threadId } });
+        if (!cancelled) setItems(res.suggestions ?? []);
+      } catch {
+        if (!cancelled) setItems([]);
+      } finally {
+        if (!cancelled) setLoadingSuggestions(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [threadId, messageCount, busy]);
+
+  if (busy) return null;
+  if (!items.length)
+    return loadingSuggestions ? (
+      <div className="border-t border-border/40 px-4 md:px-8 py-2">
+        <div className="max-w-3xl mx-auto flex items-center gap-2 text-[11px] text-muted-foreground">
+          <Sparkles className="size-3" /> Thinking of good next questions…
+        </div>
+      </div>
+    ) : null;
+
+  return (
+    <div className="border-t border-border/40 px-4 md:px-8 py-2">
+      <div className="max-w-3xl mx-auto">
+        <div className="flex items-center gap-1.5 mb-1.5 text-[10px] uppercase tracking-widest text-muted-foreground">
+          <Sparkles className="size-3" /> Suggested next
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {items.map((s) => (
+            <button
+              key={s}
+              onClick={() => onPick(s)}
+              className="text-left text-xs rounded-full border border-border/70 bg-card/60 px-3 py-1.5 hover:bg-accent hover:text-accent-foreground transition-colors"
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
 }

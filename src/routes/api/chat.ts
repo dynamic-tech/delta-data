@@ -534,6 +534,99 @@ export const Route = createFileRoute("/api/chat")({
                 }
               },
             }),
+            listRepos: tool({
+              description:
+                "List the GitHub repositories connected to this workspace (shared plus the member's personal ones) with their connection ids, branch and deployment folder.",
+              inputSchema: z.object({}),
+              execute: async () => {
+                const { data } = await supabase
+                  .from("github_connections")
+                  .select("id, label, repo_owner, repo_name, default_branch, base_path, scope, status");
+                return { selected: threadRepoId, repos: data ?? [] };
+              },
+            }),
+            browseRepo: tool({
+              description:
+                "List the files in a connected GitHub repository, optionally under a path prefix. Use to find the file a user is describing.",
+              inputSchema: z.object({
+                connectionId: z.string().uuid().optional(),
+                path: z.string().max(300).optional(),
+              }),
+              execute: async (input) => {
+                const id = input.connectionId ?? threadRepoId;
+                if (!id) return { error: "No repository is selected for this conversation." };
+                const { loadGithubConnection } = await import("@/lib/github/token.server");
+                const loaded = await loadGithubConnection(id, { workspaceId, userId });
+                if (!loaded) return { error: "That repository is not available, or it has no stored access token." };
+                const { listTree } = await import("@/lib/github/client.server");
+                const tree = await listTree(loaded.token, {
+                  owner: loaded.connection.repo_owner,
+                  repo: loaded.connection.repo_name,
+                  branch: loaded.connection.default_branch,
+                });
+                const prefix = input.path?.replace(/^\/+|\/+$/g, "");
+                const files = tree.entries
+                  .filter((e) => e.type === "blob" && (!prefix || e.path.startsWith(prefix)))
+                  .map((e) => ({ path: e.path, size: e.size }))
+                  .slice(0, 500);
+                return { repo: `${loaded.connection.repo_owner}/${loaded.connection.repo_name}`, files };
+              },
+            }),
+            readRepoFile: tool({
+              description: "Read the contents of one file from a connected GitHub repository.",
+              inputSchema: z.object({ path: z.string().max(400), connectionId: z.string().uuid().optional() }),
+              execute: async (input) => {
+                const id = input.connectionId ?? threadRepoId;
+                if (!id) return { error: "No repository is selected for this conversation." };
+                const { loadGithubConnection } = await import("@/lib/github/token.server");
+                const loaded = await loadGithubConnection(id, { workspaceId, userId });
+                if (!loaded) return { error: "That repository is not available, or it has no stored access token." };
+                const { readFile } = await import("@/lib/github/client.server");
+                try {
+                  const file = await readFile(
+                    loaded.token,
+                    {
+                      owner: loaded.connection.repo_owner,
+                      repo: loaded.connection.repo_name,
+                      branch: loaded.connection.default_branch,
+                    },
+                    input.path.replace(/^\/+/, ""),
+                  );
+                  return { path: input.path, content: file.content.slice(0, 60000) };
+                } catch (err) {
+                  return { error: err instanceof Error ? err.message : String(err) };
+                }
+              },
+            }),
+            saveDeploymentToRepo: tool({
+              description:
+                "Commit the generated deployment code for a load run or pipeline into a connected GitHub repository. Choose terraform, yaml (cloud templates plus a GitHub Actions workflow) or both.",
+              inputSchema: z.object({
+                connectionId: z.string().uuid().optional(),
+                loadRunId: z.string().uuid().optional(),
+                pipelineId: z.string().uuid().optional(),
+                format: z.enum(["terraform", "yaml", "both"]).optional(),
+              }),
+              execute: async (input) => {
+                const id = input.connectionId ?? threadRepoId;
+                if (!id) return { error: "No repository is selected for this conversation." };
+                if (!input.loadRunId && !input.pipelineId) return { error: "loadRunId or pipelineId is required." };
+                try {
+                  const { pushDeployment } = await import("@/lib/github/sync.server");
+                  return await pushDeployment({
+                    sb: supabase,
+                    userId,
+                    workspaceId: workspaceId as string,
+                    connectionId: id,
+                    format: input.format ?? "terraform",
+                    ...(input.loadRunId ? { loadRunId: input.loadRunId } : {}),
+                    ...(input.pipelineId ? { pipelineId: input.pipelineId } : {}),
+                  });
+                } catch (err) {
+                  return { error: err instanceof Error ? err.message : String(err) };
+                }
+              },
+            }),
             listCloudConnections: tool({
               description:
                 "List the cloud provider set-ups available in this workspace (shared plus the member's personal ones), with their ids, providers and whether credentials are stored — use before deployToProvider.",

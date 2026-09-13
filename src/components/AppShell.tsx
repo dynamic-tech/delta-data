@@ -1,5 +1,5 @@
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
@@ -37,6 +37,14 @@ import { toast } from "sonner";
 
 const COLLAPSED_KEY = "delta_sidebar_collapsed";
 const NAV_COLLAPSED_KEY = "delta_nav_collapsed";
+const WIDTH_KEY = "delta_sidebar_width";
+const MIN_WIDTH = 200;
+const DEFAULT_WIDTH = 288;
+/** Drag handle width (px) clamped to 50vw. */
+function clampWidth(w: number) {
+  const max = Math.floor(window.innerWidth * 0.5);
+  return Math.min(Math.max(w, MIN_WIDTH), Math.max(max, MIN_WIDTH));
+}
 
 const NAV_ITEMS = [
   { to: "/datasets", label: "Dataset explorer", icon: Table2 },
@@ -88,16 +96,48 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
   const [collapsed, setCollapsed] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_WIDTH);
+  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? ""));
     try {
       setCollapsed(window.localStorage.getItem(COLLAPSED_KEY) === "1");
       setNavCollapsed(window.localStorage.getItem(NAV_COLLAPSED_KEY) === "1");
+      const saved = Number(window.localStorage.getItem(WIDTH_KEY));
+      if (Number.isFinite(saved) && saved > 0) setSidebarWidth(clampWidth(saved));
     } catch {
       // ignore storage errors
     }
   }, []);
+
+  function startResize(e: ReactPointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = sidebarWidth;
+    setDragging(true);
+    setCollapsed(false);
+    try {
+      window.localStorage.setItem(COLLAPSED_KEY, "0");
+    } catch {
+      // ignore storage errors
+    }
+    const onMove = (ev: PointerEvent) => {
+      setSidebarWidth(clampWidth(startWidth + (ev.clientX - startX)));
+    };
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      setDragging(false);
+      try {
+        window.localStorage.setItem(WIDTH_KEY, String(clampWidth(startWidth + (ev.clientX - startX))));
+      } catch {
+        // ignore storage errors
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
 
   function toggleNavCollapsed() {
     setNavCollapsed((c) => {
@@ -267,9 +307,11 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
       <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
         <aside
           className={cn(
-            "hidden md:flex flex-col border-r border-border/60 bg-sidebar transition-[width] duration-200",
-            collapsed ? "w-14" : "w-72",
+            "relative hidden md:flex flex-col border-r border-border/60 bg-sidebar",
+            dragging ? "" : "transition-[width] duration-200",
+            collapsed ? "w-14" : "",
           )}
+          style={collapsed ? undefined : { width: `${sidebarWidth}px` }}
         >
           <div className={cn("p-4 flex items-center gap-2 border-b border-border/60", collapsed && "justify-center px-2")}>
             <Database className="size-5 text-primary shrink-0" />
@@ -286,6 +328,15 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
             </button>
           </div>
           <Menu_ collapsed={collapsed} />
+          {!collapsed && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize sidebar"
+              onPointerDown={startResize}
+              className="absolute top-0 right-0 h-full w-1.5 cursor-ew-resize hover:bg-primary/30 active:bg-primary/50"
+            />
+          )}
         </aside>
 
         <main className="flex-1 flex flex-col overflow-hidden">

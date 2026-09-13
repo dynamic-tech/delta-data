@@ -16,6 +16,7 @@ import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as AuthenticatedTeamRouteImport } from './routes/_authenticated/team'
 import { Route as AuthenticatedStressCompareRouteImport } from './routes/_authenticated/stress-compare'
 import { Route as AuthenticatedStressRouteImport } from './routes/_authenticated/stress'
+import { Route as AuthenticatedJoinRouteImport } from './routes/_authenticated/join'
 import { Route as AuthenticatedGovernanceRouteImport } from './routes/_authenticated/governance'
 import { Route as AuthenticatedConnectionsRouteImport } from './routes/_authenticated/connections'
 import { Route as AuthenticatedCatalogRouteImport } from './routes/_authenticated/catalog'
@@ -62,6 +63,11 @@ const AuthenticatedStressCompareRoute =
 const AuthenticatedStressRoute = AuthenticatedStressRouteImport.update({
   id: '/stress',
   path: '/stress',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedJoinRoute = AuthenticatedJoinRouteImport.update({
+  id: '/join',
+  path: '/join',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedGovernanceRoute = AuthenticatedGovernanceRouteImport.update({
@@ -136,6 +142,7 @@ export interface FileRoutesByFullPath {
   '/catalog': typeof AuthenticatedCatalogRoute
   '/connections': typeof AuthenticatedConnectionsRoute
   '/governance': typeof AuthenticatedGovernanceRoute
+  '/join': typeof AuthenticatedJoinRoute
   '/stress': typeof AuthenticatedStressRoute
   '/stress-compare': typeof AuthenticatedStressCompareRoute
   '/team': typeof AuthenticatedTeamRoute
@@ -156,6 +163,7 @@ export interface FileRoutesByTo {
   '/catalog': typeof AuthenticatedCatalogRoute
   '/connections': typeof AuthenticatedConnectionsRoute
   '/governance': typeof AuthenticatedGovernanceRoute
+  '/join': typeof AuthenticatedJoinRoute
   '/stress': typeof AuthenticatedStressRoute
   '/stress-compare': typeof AuthenticatedStressCompareRoute
   '/team': typeof AuthenticatedTeamRoute
@@ -178,6 +186,7 @@ export interface FileRoutesById {
   '/_authenticated/catalog': typeof AuthenticatedCatalogRoute
   '/_authenticated/connections': typeof AuthenticatedConnectionsRoute
   '/_authenticated/governance': typeof AuthenticatedGovernanceRoute
+  '/_authenticated/join': typeof AuthenticatedJoinRoute
   '/_authenticated/stress': typeof AuthenticatedStressRoute
   '/_authenticated/stress-compare': typeof AuthenticatedStressCompareRoute
   '/_authenticated/team': typeof AuthenticatedTeamRoute
@@ -200,6 +209,7 @@ export interface FileRouteTypes {
     | '/catalog'
     | '/connections'
     | '/governance'
+    | '/join'
     | '/stress'
     | '/stress-compare'
     | '/team'
@@ -220,6 +230,7 @@ export interface FileRouteTypes {
     | '/catalog'
     | '/connections'
     | '/governance'
+    | '/join'
     | '/stress'
     | '/stress-compare'
     | '/team'
@@ -241,6 +252,7 @@ export interface FileRouteTypes {
     | '/_authenticated/catalog'
     | '/_authenticated/connections'
     | '/_authenticated/governance'
+    | '/_authenticated/join'
     | '/_authenticated/stress'
     | '/_authenticated/stress-compare'
     | '/_authenticated/team'
@@ -313,6 +325,13 @@ declare module '@tanstack/react-router' {
       path: '/stress'
       fullPath: '/stress'
       preLoaderRoute: typeof AuthenticatedStressRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/join': {
+      id: '/_authenticated/join'
+      path: '/join'
+      fullPath: '/join'
+      preLoaderRoute: typeof AuthenticatedJoinRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/governance': {
@@ -406,6 +425,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedCatalogRoute: typeof AuthenticatedCatalogRoute
   AuthenticatedConnectionsRoute: typeof AuthenticatedConnectionsRoute
   AuthenticatedGovernanceRoute: typeof AuthenticatedGovernanceRoute
+  AuthenticatedJoinRoute: typeof AuthenticatedJoinRoute
   AuthenticatedStressRoute: typeof AuthenticatedStressRoute
   AuthenticatedStressCompareRoute: typeof AuthenticatedStressCompareRoute
   AuthenticatedTeamRoute: typeof AuthenticatedTeamRoute
@@ -423,6 +443,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedCatalogRoute: AuthenticatedCatalogRoute,
   AuthenticatedConnectionsRoute: AuthenticatedConnectionsRoute,
   AuthenticatedGovernanceRoute: AuthenticatedGovernanceRoute,
+  AuthenticatedJoinRoute: AuthenticatedJoinRoute,
   AuthenticatedStressRoute: AuthenticatedStressRoute,
   AuthenticatedStressCompareRoute: AuthenticatedStressCompareRoute,
   AuthenticatedTeamRoute: AuthenticatedTeamRoute,

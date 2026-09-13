@@ -116,11 +116,12 @@ export const Route = createFileRoute("/api/chat")({
         // Thread must be visible to this user (RLS scopes it to their workspaces)
         const { data: thread } = await supabase
           .from("threads")
-          .select("id, user_id, title, workspace_id")
+          .select("id, user_id, title, workspace_id, github_connection_id")
           .eq("id", threadId)
           .maybeSingle();
         if (!thread) return new Response("Forbidden", { status: 403 });
         const workspaceId = thread.workspace_id as string | null;
+        const threadRepoId = (thread as { github_connection_id?: string | null }).github_connection_id ?? null;
 
         // Persist last user message (idempotent by ai_message_id)
         const lastUser = [...messages].reverse().find((m) => m.role === "user");

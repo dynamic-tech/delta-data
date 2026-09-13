@@ -61,7 +61,7 @@ export const loadThreadMessages = createServerFn({ method: "GET" })
       .from("messages")
       .select("id, role, parts, ai_message_id, created_at")
       .eq("thread_id", data.threadId)
-      .order("created_at", { ascending: true });
+      .order("seq", { ascending: true });
     if (error) throw new Error(error.message);
 
     // If the durable archive holds more of the conversation than the database

@@ -1,11 +1,20 @@
 import { useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { generateDeploymentPackage } from "@/lib/deploy.functions";
+import { useQuery } from "@tanstack/react-query";
+import {
+  generateDeploymentPackage,
+  deployToProvider,
+  getDeployment,
+  refreshDeployment,
+} from "@/lib/deploy.functions";
+import { listConnections } from "@/lib/plans.functions";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
-import { Download, Rocket, Copy } from "lucide-react";
+import { Download, Rocket, Copy, CloudUpload } from "lucide-react";
 
 type DeployFile = { filename: string; content: string };
 

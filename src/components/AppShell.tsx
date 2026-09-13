@@ -97,6 +97,9 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
           </div>
         </ScrollArea>
         <div className="border-t border-border/60 p-2 space-y-0.5">
+          <Link to="/datasets" className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent">
+            <Table2 className="size-3.5" /> Dataset explorer
+          </Link>
           <Link to="/plans" className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent">
             <LayoutGrid className="size-3.5" /> Plans
           </Link>

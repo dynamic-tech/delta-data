@@ -68,12 +68,24 @@ export async function loadCredentials(
 ): Promise<Record<string, unknown> | null> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const workspaceId = typeof scope === "string" ? null : (scope?.workspaceId ?? null);
+  const callerId = typeof scope === "string" ? scope : (scope?.userId ?? null);
   const { data } = await supabaseAdmin
     .from("cloud_credentials")
     .select("payload, workspace_id")
     .eq("connection_id", connectionId)
     .maybeSingle();
   if (workspaceId && data && data.workspace_id && data.workspace_id !== workspaceId) return null;
+
+  // Personal (per-user) provider set-ups are only readable by the member who owns them.
+  const { data: conn } = await supabaseAdmin
+    .from("cloud_connections")
+    .select("scope, user_id, workspace_id")
+    .eq("id", connectionId)
+    .maybeSingle();
+  if (conn) {
+    if (workspaceId && conn.workspace_id && conn.workspace_id !== workspaceId) return null;
+    if ((conn as { scope?: string }).scope === "user" && callerId && conn.user_id !== callerId) return null;
+  }
   if (!data) return null;
   const opened = openCredentials(data.payload);
   if (!isSealed(data.payload)) {

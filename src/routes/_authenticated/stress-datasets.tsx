@@ -107,11 +107,15 @@ function FixtureExplorerPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {SYNTHETIC_DATASETS.map((s) => (
-                    <SelectItem key={s.name} value={s.name}>
-                      {s.name}
-                    </SelectItem>
-                  ))}
+                  {SYNTHETIC_DATASETS.map((s) => {
+                    const g = grades.get(s.name);
+                    return (
+                      <SelectItem key={s.name} value={s.name}>
+                        {s.name}
+                        {g ? ` — ${g.score}/100 (${g.grade})` : ""}
+                      </SelectItem>
+                    );
+                  })}
                 </SelectContent>
               </Select>
             </div>

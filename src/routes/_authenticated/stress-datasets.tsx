@@ -70,7 +70,7 @@ function FixtureExplorerPage() {
   );
 
   const rulesFn = useServerFn(getGovernanceRules);
-  const { data: governance } = useQuery({ queryKey: ["governance-rules"], queryFn: () => rulesFn({ data: {} }) });
+  const { data: governance } = useQuery({ queryKey: ["governance-rules"], queryFn: () => rulesFn() });
   const rules = (governance?.rules ?? DEFAULT_RULES) as GovernanceRuleValues;
 
   const grades = useMemo(() => {

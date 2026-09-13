@@ -1,0 +1,198 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { useMemo, useState } from "react";
+import { AppShell } from "@/components/AppShell";
+import { Card } from "@/components/ui/card";
+import { ColumnTable, SampleRowsTable } from "@/components/DatasetSchema";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SYNTHETIC_DATASETS } from "@/tests/fixtures/datasets";
+import { generateCsv } from "@/tests/fixtures/datasets";
+import { profileText } from "@/lib/profiling";
+import { columnNamesFrom, summarizeColumns, diffColumns, type Row } from "@/lib/dataset-columns";
+import { listDatasets, getDataset } from "@/lib/datasets.functions";
+import type { ColumnStat } from "@/lib/profiling";
+import { cn } from "@/lib/utils";
+
+export const Route = createFileRoute("/_authenticated/stress-datasets")({
+  head: () => ({
+    meta: [
+      { title: "Fixture explorer · Delta Stress Lab" },
+      {
+        name: "description",
+        content: "Inspect every synthetic stress fixture's columns and rows and compare them against your real uploaded datasets.",
+      },
+      { property: "og:title", content: "Fixture explorer · Delta Stress Lab" },
+      { property: "og:description", content: "Compare synthetic stress fixtures to your real datasets, column by column." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: FixtureExplorerPage,
+});
+
+function FixtureExplorerPage() {
+  const [fixtureName, setFixtureName] = useState(SYNTHETIC_DATASETS[0]?.name ?? "");
+  const [compareId, setCompareId] = useState<string>("none");
+
+  const listFn = useServerFn(listDatasets);
+  const getFn = useServerFn(getDataset);
+
+  const { data: datasets } = useQuery({ queryKey: ["datasets"], queryFn: () => listFn({ data: {} }) });
+  const { data: real } = useQuery({
+    queryKey: ["dataset", compareId],
+    queryFn: () => getFn({ data: { id: compareId } }),
+    enabled: compareId !== "none",
+  });
+
+  const spec = SYNTHETIC_DATASETS.find((s) => s.name === fixtureName) ?? SYNTHETIC_DATASETS[0]!;
+
+  const fixture = useMemo(() => {
+    const csv = generateCsv(spec);
+    const bytes = new TextEncoder().encode(csv).byteLength;
+    const profile = profileText(spec.fileName, csv, { totalBytes: bytes, readBytes: bytes });
+    const columns = summarizeColumns(profile.columnStats, profile.sampleRows);
+    return { profile, columns, bytes, names: columnNamesFrom(profile.columnStats, profile.sampleRows) };
+  }, [spec]);
+
+  const realColumns = useMemo(() => {
+    const stats = Array.isArray(real?.profile?.column_stats) ? (real!.profile!.column_stats as ColumnStat[]) : [];
+    const rows = Array.isArray(real?.dataset?.sample_rows) ? (real!.dataset!.sample_rows as Row[]) : [];
+    return summarizeColumns(stats, rows);
+  }, [real]);
+
+  const diffs = useMemo(
+    () => (compareId === "none" ? [] : diffColumns(fixture.columns, realColumns)),
+    [compareId, fixture.columns, realColumns],
+  );
+
+  return (
+    <AppShell>
+      <div className="flex-1 overflow-y-auto p-6 md:p-10">
+        <div className="max-w-5xl mx-auto space-y-5">
+          <div>
+            <h1 className="text-2xl font-semibold">Fixture explorer</h1>
+            <p className="text-sm text-muted-foreground mt-1">
+              The exact columns and rows each stress fixture generates, so you can check they still look like your real data.
+            </p>
+          </div>
+
+          <Card className="p-4 grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Stress fixture</div>
+              <Select value={fixtureName} onValueChange={setFixtureName}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SYNTHETIC_DATASETS.map((s) => (
+                    <SelectItem key={s.name} value={s.name}>
+                      {s.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Compare with a real dataset</div>
+              <Select value={compareId} onValueChange={setCompareId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="None" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">None</SelectItem>
+                  {(datasets ?? []).map((d) => (
+                    <SelectItem key={d.id} value={d.id}>
+                      {d.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </Card>
+
+          <Card className="p-4">
+            <div className="text-[10px] uppercase tracking-widest text-muted-foreground mb-2">Fixture profile</div>
+            <div className="grid gap-3 sm:grid-cols-4 text-sm">
+              <Stat label="Rows" value={fixture.profile.rowCount.toLocaleString()} />
+              <Stat label="Columns" value={String(fixture.profile.columnCount)} />
+              <Stat label="Size" value={`${(fixture.bytes / 1024).toFixed(1)} KB`} />
+              <Stat label="Quality findings" value={String(fixture.profile.qualityIssues.length)} />
+            </div>
+            <div className="text-xs text-muted-foreground mt-3">
+              Schema {spec.schema} · seed {spec.seed} · null rate {(spec.nullRate * 100).toFixed(0)}% · duplicate rate{" "}
+              {(spec.duplicateRate * 100).toFixed(0)}% · cardinality ×{spec.cardinalityScale ?? 1} · skew exponent{" "}
+              {spec.skewExponent ?? 1}
+            </div>
+          </Card>
+
+          <ColumnTable columns={fixture.columns} note="Profiled from the generated fixture, exactly as the harness sees it." />
+
+          <SampleRowsTable
+            columnNames={fixture.names}
+            rows={fixture.profile.sampleRows}
+            note={`First ${fixture.profile.sampleRows.length} generated rows.`}
+          />
+
+          {compareId !== "none" && (
+            <Card className="p-0 overflow-hidden">
+              <div className="px-4 py-3 border-b border-border/60">
+                <h2 className="text-sm font-semibold">Fixture vs {real?.dataset?.name ?? "dataset"}</h2>
+                <p className="text-xs text-muted-foreground">
+                  Columns aligned by name. Rows highlighted in amber exist in only one of the two, or have different types.
+                </p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/40 text-xs text-muted-foreground">
+                    <tr>
+                      <th className="text-left font-medium px-4 py-2">Column</th>
+                      <th className="text-left font-medium px-4 py-2">Fixture type</th>
+                      <th className="text-left font-medium px-4 py-2">Dataset type</th>
+                      <th className="text-right font-medium px-4 py-2">Fixture null %</th>
+                      <th className="text-right font-medium px-4 py-2">Dataset null %</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {diffs.map((d) => (
+                      <tr
+                        key={d.name}
+                        className={cn("border-t border-border/40", (!d.inA || !d.inB || !d.typeMatches) && "bg-amber-500/5")}
+                      >
+                        <td className="px-4 py-2 font-mono text-xs">{d.name}</td>
+                        <td className="px-4 py-2 text-xs">{d.typeA ?? "—"}</td>
+                        <td className="px-4 py-2 text-xs">{d.typeB ?? "—"}</td>
+                        <td className="px-4 py-2 text-right text-xs font-mono">
+                          {typeof d.nullPctA === "number" ? `${d.nullPctA.toFixed(1)}%` : "—"}
+                        </td>
+                        <td className="px-4 py-2 text-right text-xs font-mono">
+                          {typeof d.nullPctB === "number" ? `${d.nullPctB.toFixed(1)}%` : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                    {diffs.length === 0 && (
+                      <tr>
+                        <td className="px-4 py-3 text-sm text-muted-foreground" colSpan={5}>
+                          That dataset has no stored columns to compare yet.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+        </div>
+      </div>
+    </AppShell>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <div className="text-[10px] uppercase tracking-widest text-muted-foreground">{label}</div>
+      <div className="text-lg font-semibold">{value}</div>
+    </div>
+  );
+}

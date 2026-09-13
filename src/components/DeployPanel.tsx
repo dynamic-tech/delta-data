@@ -28,16 +28,22 @@ function download(name: string, data: Uint8Array | string, type: string) {
   URL.revokeObjectURL(url);
 }
 
+type DeployFormat = "terraform" | "yaml" | "both";
+
 export function DeployPanel(props: { loadRunId?: string; pipelineId?: string; title?: string }) {
   const run = useServerFn(generateDeploymentPackage);
   const [busy, setBusy] = useState(false);
+  const [format, setFormat] = useState<DeployFormat>("terraform");
   const [pkg, setPkg] = useState<{ provider: string; projectName: string; files: DeployFile[] } | null>(null);
 
   async function onGenerate() {
     setBusy(true);
     try {
       const res = await run({
-        data: props.loadRunId ? { loadRunId: props.loadRunId } : { pipelineId: props.pipelineId! },
+        data: {
+          ...(props.loadRunId ? { loadRunId: props.loadRunId } : { pipelineId: props.pipelineId! }),
+          format,
+        },
       });
       setPkg(res);
       toast.success(`Deployment code ready for ${res.provider.toUpperCase()}`);

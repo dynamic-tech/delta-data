@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { listThreads, createThread, deleteThread } from "@/lib/threads.functions";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Database, Plus, MessageSquare, Trash2, LayoutGrid, PlugZap, LogOut, Rocket, Workflow, ShieldCheck, FlaskConical, GitCompare, Users } from "lucide-react";
+import { Database, Plus, MessageSquare, Trash2, LayoutGrid, PlugZap, LogOut, Rocket, Workflow, ShieldCheck, FlaskConical, GitCompare, Users, Table2 } from "lucide-react";
 import { WorkspaceSwitcher } from "@/components/WorkspaceSwitcher";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -97,6 +97,9 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
           </div>
         </ScrollArea>
         <div className="border-t border-border/60 p-2 space-y-0.5">
+          <Link to="/datasets" className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent">
+            <Table2 className="size-3.5" /> Dataset explorer
+          </Link>
           <Link to="/plans" className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent">
             <LayoutGrid className="size-3.5" /> Plans
           </Link>

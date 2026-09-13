@@ -73,10 +73,17 @@ export const workspaceTeam = createServerFn({ method: "GET" })
 
     const { data: members, error } = await context.supabase
       .from("workspace_members")
-      .select("id, user_id, role, created_at, profiles:user_id(display_name)")
+      .select("id, user_id, role, created_at")
       .eq("workspace_id", ws.id)
       .order("created_at", { ascending: true });
     if (error) throw new Error(error.message);
+
+    // profiles has no foreign key from workspace_members, so join it in app code.
+    const userIds = (members ?? []).map((m) => m.user_id);
+    const { data: profiles } = userIds.length
+      ? await context.supabase.from("profiles").select("id, display_name").in("id", userIds)
+      : { data: [] as Array<{ id: string; display_name: string | null }> };
+    const nameById = new Map((profiles ?? []).map((p) => [p.id, p.display_name]));
 
     const { data: invites } = await context.supabase
       .from("workspace_invites")
@@ -91,9 +98,10 @@ export const workspaceTeam = createServerFn({ method: "GET" })
         userId: m.user_id,
         role: m.role,
         joinedAt: m.created_at,
-        displayName: (m.profiles as { display_name?: string | null } | null)?.display_name ?? null,
+        displayName: nameById.get(m.user_id) ?? null,
         isMe: m.user_id === context.userId,
       })),
+
       invites: invites ?? [],
     };
   });

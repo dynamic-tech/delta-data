@@ -1,12 +1,16 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { listCatalog } from "@/lib/platform.functions";
+import { catalogDatasets } from "@/lib/datasets.functions";
 import { Card } from "@/components/ui/card";
 import { Markdown } from "@/components/Markdown";
 import { formatBytes } from "@/lib/governance";
+import { ColumnTable, SampleRowsTable } from "@/components/DatasetSchema";
+import { columnNamesFrom, summarizeColumns, type Row } from "@/lib/dataset-columns";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/catalog")({

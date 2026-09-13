@@ -14,6 +14,7 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as AuthenticatedTeamRouteImport } from './routes/_authenticated/team'
+import { Route as AuthenticatedStressDatasetsRouteImport } from './routes/_authenticated/stress-datasets'
 import { Route as AuthenticatedStressCompareRouteImport } from './routes/_authenticated/stress-compare'
 import { Route as AuthenticatedStressRouteImport } from './routes/_authenticated/stress'
 import { Route as AuthenticatedJoinRouteImport } from './routes/_authenticated/join'
@@ -58,6 +59,12 @@ const AuthenticatedTeamRoute = AuthenticatedTeamRouteImport.update({
   path: '/team',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedStressDatasetsRoute =
+  AuthenticatedStressDatasetsRouteImport.update({
+    id: '/stress-datasets',
+    path: '/stress-datasets',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedStressCompareRoute =
   AuthenticatedStressCompareRouteImport.update({
     id: '/stress-compare',
@@ -174,6 +181,7 @@ export interface FileRoutesByFullPath {
   '/join': typeof AuthenticatedJoinRoute
   '/stress': typeof AuthenticatedStressRoute
   '/stress-compare': typeof AuthenticatedStressCompareRoute
+  '/stress-datasets': typeof AuthenticatedStressDatasetsRoute
   '/team': typeof AuthenticatedTeamRoute
   '/api/chat': typeof ApiChatRoute
   '/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
@@ -199,6 +207,7 @@ export interface FileRoutesByTo {
   '/join': typeof AuthenticatedJoinRoute
   '/stress': typeof AuthenticatedStressRoute
   '/stress-compare': typeof AuthenticatedStressCompareRoute
+  '/stress-datasets': typeof AuthenticatedStressDatasetsRoute
   '/team': typeof AuthenticatedTeamRoute
   '/api/chat': typeof ApiChatRoute
   '/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
@@ -226,6 +235,7 @@ export interface FileRoutesById {
   '/_authenticated/join': typeof AuthenticatedJoinRoute
   '/_authenticated/stress': typeof AuthenticatedStressRoute
   '/_authenticated/stress-compare': typeof AuthenticatedStressCompareRoute
+  '/_authenticated/stress-datasets': typeof AuthenticatedStressDatasetsRoute
   '/_authenticated/team': typeof AuthenticatedTeamRoute
   '/api/chat': typeof ApiChatRoute
   '/_authenticated/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
@@ -253,6 +263,7 @@ export interface FileRouteTypes {
     | '/join'
     | '/stress'
     | '/stress-compare'
+    | '/stress-datasets'
     | '/team'
     | '/api/chat'
     | '/chat/$threadId'
@@ -278,6 +289,7 @@ export interface FileRouteTypes {
     | '/join'
     | '/stress'
     | '/stress-compare'
+    | '/stress-datasets'
     | '/team'
     | '/api/chat'
     | '/chat/$threadId'
@@ -304,6 +316,7 @@ export interface FileRouteTypes {
     | '/_authenticated/join'
     | '/_authenticated/stress'
     | '/_authenticated/stress-compare'
+    | '/_authenticated/stress-datasets'
     | '/_authenticated/team'
     | '/api/chat'
     | '/_authenticated/chat/$threadId'
@@ -362,6 +375,13 @@ declare module '@tanstack/react-router' {
       path: '/team'
       fullPath: '/team'
       preLoaderRoute: typeof AuthenticatedTeamRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/stress-datasets': {
+      id: '/_authenticated/stress-datasets'
+      path: '/stress-datasets'
+      fullPath: '/stress-datasets'
+      preLoaderRoute: typeof AuthenticatedStressDatasetsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/stress-compare': {
@@ -509,6 +529,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedJoinRoute: typeof AuthenticatedJoinRoute
   AuthenticatedStressRoute: typeof AuthenticatedStressRoute
   AuthenticatedStressCompareRoute: typeof AuthenticatedStressCompareRoute
+  AuthenticatedStressDatasetsRoute: typeof AuthenticatedStressDatasetsRoute
   AuthenticatedTeamRoute: typeof AuthenticatedTeamRoute
   AuthenticatedChatThreadIdRoute: typeof AuthenticatedChatThreadIdRoute
   AuthenticatedDatasetsDatasetIdRoute: typeof AuthenticatedDatasetsDatasetIdRoute
@@ -531,6 +552,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedJoinRoute: AuthenticatedJoinRoute,
   AuthenticatedStressRoute: AuthenticatedStressRoute,
   AuthenticatedStressCompareRoute: AuthenticatedStressCompareRoute,
+  AuthenticatedStressDatasetsRoute: AuthenticatedStressDatasetsRoute,
   AuthenticatedTeamRoute: AuthenticatedTeamRoute,
   AuthenticatedChatThreadIdRoute: AuthenticatedChatThreadIdRoute,
   AuthenticatedDatasetsDatasetIdRoute: AuthenticatedDatasetsDatasetIdRoute,

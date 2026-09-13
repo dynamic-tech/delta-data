@@ -170,6 +170,14 @@ export function DeployPanel(props: { loadRunId?: string; pipelineId?: string; ti
       )}
 
       <div className="mt-4 border-t border-border/60 pt-4">
+        <GithubSync
+          {...(props.loadRunId ? { loadRunId: props.loadRunId } : {})}
+          {...(props.pipelineId ? { pipelineId: props.pipelineId } : {})}
+          format={format}
+        />
+      </div>
+
+      <div className="mt-4 border-t border-border/60 pt-4">
         <DirectDeploy
           {...(props.loadRunId ? { loadRunId: props.loadRunId } : {})}
           {...(props.pipelineId ? { pipelineId: props.pipelineId } : {})}

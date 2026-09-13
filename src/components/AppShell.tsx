@@ -101,6 +101,7 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
   }
 
   return (
+    <TooltipProvider delayDuration={200}>
     <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
       <aside
         className={cn(

@@ -134,6 +134,7 @@ export function ChatWindow({
           {error && <div className="text-sm text-destructive">{error.message}</div>}
         </div>
       </div>
+      <ThreadRepoPicker threadId={threadId} />
       <SuggestedPrompts
         threadId={threadId}
         messageCount={messages.length}

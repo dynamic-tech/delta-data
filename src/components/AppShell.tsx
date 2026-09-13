@@ -34,6 +34,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
 const COLLAPSED_KEY = "delta_sidebar_collapsed";
+const NAV_COLLAPSED_KEY = "delta_nav_collapsed";
 
 const NAV_ITEMS = [
   { to: "/datasets", label: "Dataset explorer", icon: Table2 },
@@ -82,16 +83,30 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
   const deleteFn = useServerFn(deleteThread);
   const [email, setEmail] = useState<string>("");
   const [collapsed, setCollapsed] = useState(false);
+  const [navCollapsed, setNavCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? ""));
     try {
       setCollapsed(window.localStorage.getItem(COLLAPSED_KEY) === "1");
+      setNavCollapsed(window.localStorage.getItem(NAV_COLLAPSED_KEY) === "1");
     } catch {
       // ignore storage errors
     }
   }, []);
+
+  function toggleNavCollapsed() {
+    setNavCollapsed((c) => {
+      const next = !c;
+      try {
+        window.localStorage.setItem(NAV_COLLAPSED_KEY, next ? "1" : "0");
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }
 
   function toggleCollapsed() {
     setCollapsed((c) => {

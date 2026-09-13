@@ -161,6 +161,6 @@ export async function buildDeployPackageFor(
       }
     }
 
-    return { provider, projectName: spec.projectName, files, scheduled: Boolean(scheduleCron) };
+    return { provider, projectName: spec.projectName, files, scheduled: Boolean(scheduleCron), spec, connectionId };
 
 }

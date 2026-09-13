@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
-import { requireWorkspaceAdmin } from "@/lib/workspace.server";
+import { requireWorkspaceAdmin, requireWorkspaceWrite, resolveWorkspace } from "@/lib/workspace.server";
 
 export const listPlans = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -38,7 +38,7 @@ export const listConnections = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const { data, error } = await context.supabase
       .from("cloud_connections")
-      .select("id, provider, label, region, credential_hint, status, created_at")
+      .select("id, provider, label, region, credential_hint, status, scope, user_id, created_at")
       .order("created_at", { ascending: false });
     if (error) throw new Error(error.message);
     return data ?? [];
@@ -53,19 +53,26 @@ export const createConnection = createServerFn({ method: "POST" })
         label: z.string().min(1).max(80),
         region: z.string().max(40).optional(),
         credentialHint: z.string().max(200).optional(),
+        scope: z.enum(["workspace", "user"]).default("workspace"),
       })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
+    // Shared set-ups need admin rights; personal ones only need write access.
+    const ws =
+      data.scope === "workspace"
+        ? await requireWorkspaceAdmin(context.supabase, context.userId)
+        : await requireWorkspaceWrite(context.supabase, context.userId);
     const { data: row, error } = await context.supabase
       .from("cloud_connections")
       .insert({
         user_id: context.userId,
-        workspace_id: (await requireWorkspaceAdmin(context.supabase, context.userId)).id,
+        workspace_id: ws.id,
         provider: data.provider,
         label: data.label,
         region: data.region ?? null,
         credential_hint: data.credentialHint ?? null,
+        scope: data.scope,
         status: "configured",
       })
       .select("id")
@@ -81,4 +88,22 @@ export const deleteConnection = createServerFn({ method: "POST" })
     const { error } = await context.supabase.from("cloud_connections").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
     return { ok: true };
+  });
+
+/** How many shared / personal provider set-ups exist, against the 10 limit. */
+export const connectionQuota = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const ws = await resolveWorkspace(context.supabase, context.userId);
+    const { data } = await context.supabase
+      .from("cloud_connections")
+      .select("scope, user_id")
+      .eq("workspace_id", ws.id);
+    const rows = data ?? [];
+    return {
+      limit: 10,
+      workspace: rows.filter((r) => r.scope === "workspace").length,
+      user: rows.filter((r) => r.scope === "user" && r.user_id === context.userId).length,
+      role: ws.role,
+    };
   });

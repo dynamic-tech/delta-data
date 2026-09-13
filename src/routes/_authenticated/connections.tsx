@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
-import { listConnections, createConnection, deleteConnection } from "@/lib/plans.functions";
+import { listConnections, createConnection, deleteConnection, connectionQuota } from "@/lib/plans.functions";
 import { saveCredentials, connectionCredentialStatus, validateConnection } from "@/lib/loads.functions";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
@@ -32,7 +32,10 @@ function ConnectionsPage() {
   const { data: conns } = useQuery({ queryKey: ["connections"], queryFn: () => listFn() });
   const credStatusFn = useServerFn(connectionCredentialStatus);
   const { data: credIds } = useQuery({ queryKey: ["credential-status"], queryFn: () => credStatusFn() });
+  const quotaFn = useServerFn(connectionQuota);
+  const { data: quota } = useQuery({ queryKey: ["connection-quota"], queryFn: () => quotaFn() });
   const [provider, setProvider] = useState<"aws" | "gcp" | "azure">("aws");
+  const [scope, setScope] = useState<"workspace" | "user">("workspace");
   const [label, setLabel] = useState("");
   const [region, setRegion] = useState("");
   const [hint, setHint] = useState("");
@@ -42,8 +45,9 @@ function ConnectionsPage() {
     e.preventDefault();
     setBusy(true);
     try {
-      await createFn({ data: { provider, label, region: region || undefined, credentialHint: hint || undefined } });
+      await createFn({ data: { provider, label, scope, region: region || undefined, credentialHint: hint || undefined } });
       await qc.invalidateQueries({ queryKey: ["connections"] });
+      await qc.invalidateQueries({ queryKey: ["connection-quota"] });
       setLabel("");
       setRegion("");
       setHint("");
@@ -58,6 +62,7 @@ function ConnectionsPage() {
   async function onDelete(id: string) {
     await deleteFn({ data: { id } });
     await qc.invalidateQueries({ queryKey: ["connections"] });
+    await qc.invalidateQueries({ queryKey: ["connection-quota"] });
   }
 
   return (
@@ -74,7 +79,12 @@ function ConnectionsPage() {
           </div>
 
           <Card className="p-5">
-            <h2 className="text-sm font-semibold mb-3">Add connection</h2>
+            <h2 className="text-sm font-semibold">Add connection</h2>
+            <p className="text-xs text-muted-foreground mb-3">
+              {quota
+                ? `Shared with the workspace: ${quota.workspace} of ${quota.limit} · Personal to you: ${quota.user} of ${quota.limit}`
+                : "Up to 10 shared and 10 personal cloud accounts."}
+            </p>
             <form onSubmit={onCreate} className="grid gap-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -103,6 +113,18 @@ function ConnectionsPage() {
                   <Input value={hint} onChange={(e) => setHint(e.target.value)} placeholder="secret name / role ARN" />
                 </div>
               </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label>Who can use it</Label>
+                  <Select value={scope} onValueChange={(v) => setScope(v as typeof scope)}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="workspace">Shared with the workspace</SelectItem>
+                      <SelectItem value="user">Only me (personal)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
               <Button type="submit" disabled={busy || !label} className="justify-self-start">
                 Save connection
               </Button>
@@ -117,6 +139,7 @@ function ConnectionsPage() {
                     <div className="font-medium">{c.label}</div>
                     <div className="text-xs text-muted-foreground font-mono">
                       {c.provider.toUpperCase()}
+                      {c.scope === "user" ? " · personal" : " · shared"}
                       {c.region ? ` · ${c.region}` : ""}
                       {(credIds ?? []).includes(c.id) ? " · credentials stored" : " · no credentials"}
                     </div>
@@ -146,6 +169,7 @@ const FIELDS: Record<"aws" | "gcp" | "azure", { key: string; label: string; text
   aws: [
     { key: "accessKeyId", label: "Access key ID" },
     { key: "secretAccessKey", label: "Secret access key" },
+    { key: "sessionToken", label: "Session token (optional)" },
     { key: "region", label: "Default region", placeholder: "us-east-1" },
     { key: "bucket", label: "Default S3 bucket (optional)" },
   ],
@@ -159,6 +183,11 @@ const FIELDS: Record<"aws" | "gcp" | "azure", { key: string; label: string; text
     { key: "storageAccount", label: "Storage account name" },
     { key: "storageAccountKey", label: "Storage account key" },
     { key: "container", label: "Default container (optional)" },
+    { key: "subscriptionId", label: "Subscription ID (for direct deployment)" },
+    { key: "resourceGroup", label: "Resource group (for direct deployment)" },
+    { key: "tenantId", label: "Directory (tenant) ID" },
+    { key: "clientId", label: "App (client) ID" },
+    { key: "clientSecret", label: "Client secret" },
   ],
 };
 
@@ -207,7 +236,7 @@ function CredentialForm({ connectionId, provider }: { connectionId: string; prov
             />
           ) : (
             <Input
-              type={f.key.toLowerCase().includes("key") && !f.key.includes("Id") ? "password" : "text"}
+              type={/secret|password|token|key/i.test(f.key) && !/Id$/.test(f.key) ? "password" : "text"}
               placeholder={f.placeholder}
               value={values[f.key] ?? ""}
               onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}

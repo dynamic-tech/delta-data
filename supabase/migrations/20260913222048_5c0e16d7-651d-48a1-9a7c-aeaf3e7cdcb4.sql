@@ -1,0 +1,1 @@
+REVOKE EXECUTE ON FUNCTION public.enforce_connection_limit() FROM authenticated, anon, public;

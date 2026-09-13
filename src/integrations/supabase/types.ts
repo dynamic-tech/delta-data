@@ -225,6 +225,7 @@ export type Database = {
           label: string
           provider: string
           region: string | null
+          scope: string
           status: string
           user_id: string
           workspace_id: string | null
@@ -236,6 +237,7 @@ export type Database = {
           label: string
           provider: string
           region?: string | null
+          scope?: string
           status?: string
           user_id: string
           workspace_id?: string | null
@@ -247,6 +249,7 @@ export type Database = {
           label?: string
           provider?: string
           region?: string | null
+          scope?: string
           status?: string
           user_id?: string
           workspace_id?: string | null
@@ -296,6 +299,129 @@ export type Database = {
           },
           {
             foreignKeyName: "cloud_credentials_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cloud_deployment_events: {
+        Row: {
+          created_at: string
+          deployment_id: string
+          detail: Json | null
+          id: string
+          level: string
+          message: string
+          step: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          deployment_id: string
+          detail?: Json | null
+          id?: string
+          level?: string
+          message: string
+          step: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          deployment_id?: string
+          detail?: Json | null
+          id?: string
+          level?: string
+          message?: string
+          step?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cloud_deployment_events_deployment_id_fkey"
+            columns: ["deployment_id"]
+            isOneToOne: false
+            referencedRelation: "cloud_deployments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cloud_deployment_events_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cloud_deployments: {
+        Row: {
+          connection_id: string | null
+          error: string | null
+          external_ref: string | null
+          files: Json
+          finished_at: string | null
+          id: string
+          load_run_id: string | null
+          mode: string
+          pipeline_id: string | null
+          plan_id: string | null
+          project_name: string | null
+          provider: string
+          resources: Json
+          started_at: string
+          status: string
+          user_id: string
+          workspace_id: string
+        }
+        Insert: {
+          connection_id?: string | null
+          error?: string | null
+          external_ref?: string | null
+          files?: Json
+          finished_at?: string | null
+          id?: string
+          load_run_id?: string | null
+          mode?: string
+          pipeline_id?: string | null
+          plan_id?: string | null
+          project_name?: string | null
+          provider: string
+          resources?: Json
+          started_at?: string
+          status?: string
+          user_id: string
+          workspace_id: string
+        }
+        Update: {
+          connection_id?: string | null
+          error?: string | null
+          external_ref?: string | null
+          files?: Json
+          finished_at?: string | null
+          id?: string
+          load_run_id?: string | null
+          mode?: string
+          pipeline_id?: string | null
+          plan_id?: string | null
+          project_name?: string | null
+          provider?: string
+          resources?: Json
+          started_at?: string
+          status?: string
+          user_id?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cloud_deployments_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "cloud_connections"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cloud_deployments_workspace_id_fkey"
             columns: ["workspace_id"]
             isOneToOne: false
             referencedRelation: "workspaces"

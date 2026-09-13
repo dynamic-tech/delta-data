@@ -26,11 +26,18 @@ export const saveCredentials = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { data: conn } = await context.supabase
       .from("cloud_connections")
-      .select("id")
+      .select("id, scope, user_id")
       .eq("id", data.connectionId)
       .maybeSingle();
     if (!conn) throw new Error("Connection not found");
-    const ws = await requireWorkspaceAdmin(context.supabase, context.userId);
+    // Personal set-ups: only their owner may store credentials. Shared: admins only.
+    const ws =
+      conn.scope === "user"
+        ? await requireWorkspaceWrite(context.supabase, context.userId)
+        : await requireWorkspaceAdmin(context.supabase, context.userId);
+    if (conn.scope === "user" && conn.user_id !== context.userId) {
+      throw new Error("That provider set-up belongs to another member.");
+    }
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { sealCredentials } = await import("@/lib/crypto/credentials.server");
@@ -56,11 +63,14 @@ export const connectionCredentialStatus = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const ws = await resolveWorkspace(context.supabase, context.userId);
+    // Only report status for set-ups this member can actually see (RLS filters them).
+    const { data: visible } = await context.supabase.from("cloud_connections").select("id");
+    const allowed = new Set((visible ?? []).map((c) => c.id));
     const { data } = await supabaseAdmin
       .from("cloud_credentials")
       .select("connection_id")
       .eq("workspace_id", ws.id);
-    return (data ?? []).map((r) => r.connection_id);
+    return (data ?? []).map((r) => r.connection_id).filter((id) => allowed.has(id));
   });
 
 export const startLoad = createServerFn({ method: "POST" })

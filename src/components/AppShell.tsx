@@ -37,6 +37,14 @@ import { toast } from "sonner";
 
 const COLLAPSED_KEY = "delta_sidebar_collapsed";
 const NAV_COLLAPSED_KEY = "delta_nav_collapsed";
+const WIDTH_KEY = "delta_sidebar_width";
+const MIN_WIDTH = 200;
+const DEFAULT_WIDTH = 288;
+/** Drag handle width (px) clamped to 50vw. */
+function clampWidth(w: number) {
+  const max = Math.floor(window.innerWidth * 0.5);
+  return Math.min(Math.max(w, MIN_WIDTH), Math.max(max, MIN_WIDTH));
+}
 
 const NAV_ITEMS = [
   { to: "/datasets", label: "Dataset explorer", icon: Table2 },
@@ -88,6 +96,8 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
   const [collapsed, setCollapsed] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_WIDTH);
+  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? ""));

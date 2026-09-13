@@ -236,7 +236,7 @@ function CredentialForm({ connectionId, provider }: { connectionId: string; prov
             />
           ) : (
             <Input
-              type={f.key.toLowerCase().includes("key") && !f.key.includes("Id") ? "password" : "text"}
+              type={/secret|password|token|key/i.test(f.key) && !/Id$/.test(f.key) ? "password" : "text"}
               placeholder={f.placeholder}
               value={values[f.key] ?? ""}
               onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}

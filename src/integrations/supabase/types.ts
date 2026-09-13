@@ -862,6 +862,7 @@ export type Database = {
           id: string
           parts: Json
           role: string
+          seq: number
           thread_id: string
           user_id: string
           workspace_id: string | null
@@ -872,6 +873,7 @@ export type Database = {
           id?: string
           parts: Json
           role: string
+          seq?: never
           thread_id: string
           user_id: string
           workspace_id?: string | null
@@ -882,6 +884,7 @@ export type Database = {
           id?: string
           parts?: Json
           role?: string
+          seq?: never
           thread_id?: string
           user_id?: string
           workspace_id?: string | null

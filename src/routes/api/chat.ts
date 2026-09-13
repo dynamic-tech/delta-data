@@ -105,11 +105,41 @@ export const Route = createFileRoute("/api/chat")({
         const gateway = createLovableAiGatewayProvider(apiKey);
         const model = gateway("google/gemini-3-flash-preview");
 
+        const assistantMessageId = `asst-${threadId}-${Date.now()}`;
+        let assistantPersisted = false;
+
+        async function persistAssistant(parts: unknown[], aiMessageId: string) {
+          if (assistantPersisted) return;
+          if (!Array.isArray(parts) || parts.length === 0) return;
+          assistantPersisted = true;
+          try {
+            const { error: asstErr } = await supabase.from("messages").upsert(
+              {
+                thread_id: threadId,
+                user_id: userId,
+                workspace_id: workspaceId,
+                role: "assistant",
+                parts: parts as never,
+                ai_message_id: aiMessageId,
+              },
+              { onConflict: "ai_message_id", ignoreDuplicates: true },
+            );
+            if (asstErr) console.error("[chat] failed to persist assistant message", asstErr.message);
+            const { archiveThread } = await import("@/lib/conversation-archive.server");
+            await archiveThread(threadId);
+          } catch (err) {
+            console.error("[chat] failed to persist assistant message", err);
+          }
+        }
+
         const result = streamText({
           model,
           system: `${DATA_ENGINEER_SYSTEM_PROMPT}\n${PLATFORM_DOCTRINE}\n${ARTIFACT_FIDELITY}`,
           messages: await convertToModelMessages(messages),
           stopWhen: stepCountIs(50),
+          onFinish: async ({ steps }) => {
+            await persistAssistant(buildAssistantParts(steps as unknown as RawStep[]), assistantMessageId);
+          },
           tools: {
             profileDataset: tool({
               description:

@@ -364,6 +364,30 @@ export const Route = createFileRoute("/api/chat")({
                 return { pipelineId: res.id, name: res.name, provider: res.provider, steps: res.steps, url: `/pipelines/${res.id}` };
               },
             }),
+            generateDeploymentPackage: tool({
+              description:
+                "After a successful live load (or for a generated pipeline), produce the complete Terraform project and provider CLI commands that deploy the tables and pipeline schedule. Returns the file list; point the user at the run or pipeline page to view and download them.",
+              inputSchema: z.object({
+                loadRunId: z.string().uuid().optional(),
+                pipelineId: z.string().uuid().optional(),
+              }),
+              execute: async (input) => {
+                if (!input.loadRunId && !input.pipelineId) return { error: "loadRunId or pipelineId is required" };
+                try {
+                  const { buildDeployPackageFor } = await import("@/lib/deploy/build.server");
+                  const pkg = await buildDeployPackageFor(supabase, userId, workspaceId, input);
+                  return {
+                    provider: pkg.provider,
+                    projectName: pkg.projectName,
+                    scheduled: pkg.scheduled,
+                    files: pkg.files.map((f) => f.filename),
+                    url: input.loadRunId ? `/runs/${input.loadRunId}` : `/pipelines/${input.pipelineId}`,
+                  };
+                } catch (err) {
+                  return { error: err instanceof Error ? err.message : String(err) };
+                }
+              },
+            }),
             runPipeline: tool({
               description: "Execute a generated pipeline's silver and gold steps in the warehouse and run its quality checks.",
               inputSchema: z.object({ pipelineId: z.string().uuid() }),

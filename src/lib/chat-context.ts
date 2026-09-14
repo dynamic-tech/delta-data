@@ -88,21 +88,50 @@ function plainText(message: ContextMessage): string {
   return `${text.slice(0, 400)}${suffix}`;
 }
 
-/** Compact recap of the messages that are not sent verbatim. */
+/**
+ * Compact, chunked recap of the messages that are not sent verbatim.
+ *
+ * Older history is split into labelled, chronologically ordered sections
+ * ("CHUNK 1 of N (messages 1–12)", …) rather than one flat blob, so the
+ * model can keep track of where each earlier turn sits in the conversation
+ * and refer back to a specific section. Every chunk is individually
+ * character-capped; chunks never reorder the underlying messages.
+ */
 export function summariseOlder(messages: ContextMessage[]): string {
   if (messages.length === 0) return "";
-  const lines: string[] = [];
-  for (const m of messages) {
-    const body = plainText(m);
-    if (!body) continue;
-    lines.push(`${m.role === "user" ? "User" : m.role === "system" ? "System" : "Delta"}: ${body}`);
+
+  // Group into fixed-size chunks, oldest first.
+  const groups: { start: number; items: ContextMessage[] }[] = [];
+  for (let i = 0; i < messages.length; i += RECAP_CHUNK_MESSAGES) {
+    groups.push({ start: i + 1, items: messages.slice(i, i + RECAP_CHUNK_MESSAGES) });
   }
-  let recap = lines.join("\n");
-  if (recap.length > MAX_RECAP_CHARS) recap = `…\n${recap.slice(-MAX_RECAP_CHARS)}`;
-  return (
-    `EARLIER CONVERSATION RECAP (${messages.length} older message${messages.length === 1 ? "" : "s"}, ` +
-    `condensed; the full transcript is stored and can be quoted back to the user on request)\n${recap}`
-  );
+
+  const chunkText = (g: { start: number; items: ContextMessage[] }, idx: number): string => {
+    const lines: string[] = [];
+    let offset = 0;
+    for (const m of g.items) {
+      const body = plainText(m);
+      offset += 1;
+      if (!body) continue;
+      const who = m.role === "user" ? "User" : m.role === "system" ? "System" : "Delta";
+      lines.push(`  ${g.start + offset - 1}. ${who}: ${body}`);
+    }
+    const end = g.start + g.items.length - 1;
+    const header =
+      groups.length === 1
+        ? `SECTION (messages ${g.start}–${end})`
+        : `SECTION ${idx + 1} of ${groups.length} (messages ${g.start}–${end})`;
+    let body = lines.join("\n");
+    if (body.length > MAX_RECAP_CHARS) body = `…\n${body.slice(-MAX_RECAP_CHARS)}`;
+    return `--- ${header} ---\n${body}`;
+  };
+
+  const rendered = groups.map(chunkText);
+  const header =
+    `EARLIER CONVERSATION HISTORY (${messages.length} older message${messages.length === 1 ? "" : "s"}, ` +
+    `split into ${groups.length} labelled section${groups.length === 1 ? "" : "s"} so you can track and reference earlier turns; ` +
+    `the full transcript is stored and can be quoted back to the user on request)`;
+  return `${header}\n${rendered.join("\n")}`;
 }
 
 export type PreparedContext = {

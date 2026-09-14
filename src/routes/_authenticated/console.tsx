@@ -5,10 +5,27 @@ import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { listDeployments, getDeployment, refreshDeployment, restartDeployment } from "@/lib/deploy.functions";
+import {
+  listDeployments,
+  getDeployment,
+  refreshDeployment,
+  restartDeployment,
+  inspectDeployment,
+} from "@/lib/deploy.functions";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import { RefreshCw, RotateCcw } from "lucide-react";
+import { RefreshCw, RotateCcw, ExternalLink } from "lucide-react";
+import type { LiveResource } from "@/lib/deploy/live";
+
+type LiveState = LiveResource["state"];
+
+const resourceStateStyle: Record<LiveState, string> = {
+  healthy: "text-emerald-400 border-emerald-400/40",
+  creating: "text-sky-400 border-sky-400/40",
+  missing: "text-destructive border-destructive/40",
+  failed: "text-destructive border-destructive/40",
+  unknown: "text-muted-foreground border-border",
+};
 
 export const Route = createFileRoute("/_authenticated/console")({
   head: () => ({
@@ -54,6 +71,7 @@ function ConsolePage() {
   const getFn = useServerFn(getDeployment);
   const refreshFn = useServerFn(refreshDeployment);
   const restartFn = useServerFn(restartDeployment);
+  const inspectFn = useServerFn(inspectDeployment);
 
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -71,12 +89,27 @@ function ConsolePage() {
     refetchInterval: 15000,
   });
 
+  // Asks the cloud itself what exists right now — status plus real resource names.
+  const {
+    data: live,
+    isFetching: liveLoading,
+    error: liveError,
+  } = useQuery({
+    queryKey: ["deployment-live", selected],
+    queryFn: () => inspectFn({ data: { id: selected! } }),
+    enabled: !!selected,
+    refetchInterval: 30000,
+    retry: false,
+  });
+
+
   async function onRefresh(id: string) {
     setBusy(true);
     try {
       await refreshFn({ data: { id } });
       await qc.invalidateQueries({ queryKey: ["deployments"] });
       await qc.invalidateQueries({ queryKey: ["deployment", id] });
+      await qc.invalidateQueries({ queryKey: ["deployment-live", id] });
       toast.success("Status refreshed from the provider");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not refresh status");
@@ -102,9 +135,20 @@ function ConsolePage() {
   const rows = deployments ?? [];
   const events = detail?.events ?? [];
   const errorEvents = events.filter((e) => e.level === "error").length;
-  const resources = Array.isArray(detail?.deployment?.resources)
+  const recorded = Array.isArray(detail?.deployment?.resources)
     ? (detail!.deployment!.resources as Array<Record<string, unknown>>)
     : [];
+  const liveResources = live?.resources ?? [];
+  const resources = liveResources.length
+    ? liveResources
+    : recorded.map((r) => ({
+        name: String(r["name"] ?? r["id"] ?? ""),
+        type: String(r["type"] ?? r["kind"] ?? "resource"),
+        state: String(r["state"] ?? "unknown") as LiveState,
+        detail: undefined as string | undefined,
+        logicalName: r["logicalName"] ? String(r["logicalName"]) : undefined,
+        url: undefined as string | undefined,
+      }));
 
   return (
     <AppShell>
@@ -166,21 +210,84 @@ function ConsolePage() {
                       <Metric label="Duration" value={duration(d.started_at, d.finished_at)} />
                     </div>
 
-                    {detail.deployment?.external_ref && (
-                      <div className="text-xs font-mono text-muted-foreground break-all">
-                        {detail.deployment.external_ref}
+                    <div className="rounded-md border border-border/60 p-3 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                          Live status in {d.provider.toUpperCase()}
+                        </div>
+                        {live && (
+                          <span
+                            className={cn(
+                              "text-[10px] font-mono border rounded px-1.5 py-0.5",
+                              live.status === "succeeded"
+                                ? statusStyle["succeeded"]
+                                : live.status === "failed"
+                                  ? statusStyle["failed"]
+                                  : live.status === "running"
+                                    ? statusStyle["running"]
+                                    : statusStyle["pending"],
+                            )}
+                          >
+                            {live.providerStatus}
+                          </span>
+                        )}
+                        {liveLoading && <span className="text-xs text-muted-foreground">checking the provider…</span>}
                       </div>
-                    )}
+                      {live?.externalRef && (
+                        <div className="text-xs font-mono text-muted-foreground break-all">{live.externalRef}</div>
+                      )}
+                      {!live?.externalRef && detail.deployment?.external_ref && (
+                        <div className="text-xs font-mono text-muted-foreground break-all">
+                          {detail.deployment.external_ref}
+                        </div>
+                      )}
+                      {live?.unavailable && <div className="text-xs text-amber-400">{live.unavailable}</div>}
+                      {live?.detail && <div className="text-xs text-muted-foreground">{live.detail}</div>}
+                      {liveError && (
+                        <div className="text-xs text-destructive">
+                          {liveError instanceof Error ? liveError.message : "Could not read live status."}
+                        </div>
+                      )}
+                      {live && (
+                        <div className="text-[10px] text-muted-foreground">
+                          Checked {new Date(live.checkedAt).toLocaleTimeString()}
+                        </div>
+                      )}
+                    </div>
 
                     {resources.length > 0 && (
                       <div>
                         <div className="text-[10px] uppercase tracking-widest text-muted-foreground mb-1">
-                          Created resources
+                          {liveResources.length ? "Resources in your cloud" : "Created resources (recorded)"}
                         </div>
-                        <div className="grid gap-1 sm:grid-cols-2">
+                        <div className="divide-y divide-border/40">
                           {resources.map((r, i) => (
-                            <div key={i} className="font-mono text-xs border-b border-border/40 py-1 truncate">
-                              {String(r["type"] ?? "resource")}: {String(r["name"] ?? r["id"] ?? "")}
+                            <div key={`${r.name}-${i}`} className="py-1.5 flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-xs break-all flex-1 min-w-0">{r.name}</span>
+                              <span className="text-[10px] font-mono text-muted-foreground">{r.type}</span>
+                              {r.logicalName && (
+                                <span className="text-[10px] text-muted-foreground">as {r.logicalName}</span>
+                              )}
+                              <span
+                                className={cn(
+                                  "text-[10px] uppercase tracking-widest border rounded px-1.5 py-0.5",
+                                  resourceStateStyle[r.state] ?? resourceStateStyle.unknown,
+                                )}
+                                title={r.detail ?? undefined}
+                              >
+                                {r.state}
+                              </span>
+                              {r.url && (
+                                <a
+                                  href={r.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-muted-foreground hover:text-foreground"
+                                  aria-label={`Open ${r.name} in the provider console`}
+                                >
+                                  <ExternalLink className="size-3.5" />
+                                </a>
+                              )}
                             </div>
                           ))}
                         </div>

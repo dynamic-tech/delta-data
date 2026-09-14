@@ -13,7 +13,9 @@ import {
   getGovernanceRules,
   saveGovernanceRules,
   evaluateGovernanceRules,
+  gradeGovernanceOutcomes,
 } from "@/lib/governance-rules.functions";
+import type { RuleGrade, RuleKey } from "@/lib/governance/calibration";
 import { formatUsd } from "@/lib/governance";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -36,6 +38,20 @@ export const Route = createFileRoute("/_authenticated/governance-rules")({
   component: GovernanceRulesPage,
 });
 
+const verdictStyle: Record<string, string> = {
+  calibrated: "text-emerald-400 border-emerald-400/40",
+  too_strict: "text-amber-400 border-amber-400/40",
+  too_loose: "text-destructive border-destructive/40",
+  no_evidence: "text-muted-foreground border-border",
+};
+
+const verdictLabel: Record<string, string> = {
+  calibrated: "matches reality",
+  too_strict: "too strict",
+  too_loose: "too loose",
+  no_evidence: "no evidence yet",
+};
+
 type Form = {
   maxNullPct: number;
   maxDuplicatePct: number;
@@ -52,12 +68,18 @@ function GovernanceRulesPage() {
   const getFn = useServerFn(getGovernanceRules);
   const saveFn = useServerFn(saveGovernanceRules);
   const evalFn = useServerFn(evaluateGovernanceRules);
+  const gradeFn = useServerFn(gradeGovernanceOutcomes);
 
   const { data } = useQuery({ queryKey: ["governance-rules"], queryFn: () => getFn() });
   const { data: evaluation } = useQuery({
     queryKey: ["governance-rules-eval"],
     queryFn: () => evalFn(),
     refetchInterval: 30000,
+  });
+  const { data: calibration } = useQuery({
+    queryKey: ["governance-calibration"],
+    queryFn: () => gradeFn(),
+    refetchInterval: 60000,
   });
 
   const [form, setForm] = useState<Form | null>(null);
@@ -97,6 +119,22 @@ function GovernanceRulesPage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  const FIELD_FOR_RULE: Record<RuleKey, keyof Form> = {
+    max_null_pct: "maxNullPct",
+    max_duplicate_pct: "maxDuplicatePct",
+    min_row_count: "minRowCount",
+    max_monthly_cost_usd: "maxMonthlyCostUsd",
+    cost_tolerance_pct: "costTolerancePct",
+    require_preflight: "requirePreflight",
+    block_on_fail: "blockOnFail",
+  };
+
+  function applySuggestion(g: RuleGrade) {
+    if (g.suggested === undefined) return;
+    set(FIELD_FOR_RULE[g.key], g.suggested as never);
+    toast.success("Suggested value filled in — save the rules to keep it");
   }
 
   const numberField = (label: string, key: keyof Form, suffix: string, step = 1) => (
@@ -188,6 +226,62 @@ function GovernanceRulesPage() {
                 {saving ? "Saving…" : "Save rules"}
               </Button>
             )}
+          </Card>
+
+          <Card className="p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                Each rule graded against real deployments
+              </div>
+              {calibration && (
+                <span className="text-xs text-muted-foreground">
+                  {calibration.totals.deployments} deployment{calibration.totals.deployments === 1 ? "" : "s"} ·{" "}
+                  {calibration.totals.succeeded} succeeded · {calibration.totals.failed} failed ·{" "}
+                  {formatUsd(calibration.totals.spend)} spend
+                  {calibration.overallScore !== null && ` · overall ${calibration.overallScore}/100 (${calibration.overallGrade})`}
+                </span>
+              )}
+            </div>
+
+            {!calibration && <div className="text-xs text-muted-foreground">Reading real deployment outcomes…</div>}
+
+            {calibration && calibration.totals.deployments === 0 && (
+              <div className="text-xs text-muted-foreground">
+                No deployments yet. Once pipelines run in your clouds, each rule is graded against what actually
+                happened, with a suggested value.
+              </div>
+            )}
+
+            <div className="space-y-2">
+              {(calibration?.grades ?? []).map((g) => (
+                <div key={g.key} className="rounded-md border border-border/60 p-3 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm flex-1 min-w-0">{g.label}</span>
+                    <span className="text-xs font-mono text-muted-foreground">
+                      now {typeof g.current === "boolean" ? (g.current ? "on" : "off") : g.current}
+                    </span>
+                    <span className={cn("text-[10px] uppercase tracking-widest border rounded px-1.5 py-0.5", verdictStyle[g.verdict])}>
+                      {verdictLabel[g.verdict]}
+                    </span>
+                    <span className="text-[10px] font-mono text-muted-foreground">{g.grade}</span>
+                  </div>
+                  <div className="text-xs text-muted-foreground">{g.summary}</div>
+                  {g.evidence.length > 0 && (
+                    <ul className="text-[11px] text-muted-foreground/80 space-y-0.5">
+                      {g.evidence.map((e, i) => (
+                        <li key={i}>· {e}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {g.suggested !== undefined && canEdit && (
+                    <Button size="sm" variant="outline" disabled={!form} onClick={() => applySuggestion(g)}>
+                      Use{" "}
+                      {typeof g.suggested === "boolean" ? (g.suggested ? "on" : "off") : String(g.suggested)}
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
           </Card>
 
           <Card className="p-4 space-y-3">

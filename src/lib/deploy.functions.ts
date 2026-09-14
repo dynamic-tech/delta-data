@@ -122,3 +122,19 @@ export const restartDeployment = createServerFn({ method: "POST" })
       ...(prev.pipeline_id ? { pipelineId: prev.pipeline_id } : {}),
     });
   });
+
+/** Reads the deployment's real status and resource names straight from the provider. */
+export const inspectDeployment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { resolveWorkspace } = await import("@/lib/workspace.server");
+    const ws = await resolveWorkspace(context.supabase, context.userId);
+    const { inspectDeployment: inspect } = await import("@/lib/deploy/describe.server");
+    return inspect({
+      sb: context.supabase,
+      userId: context.userId,
+      workspaceId: ws.id,
+      deploymentId: data.id,
+    });
+  });

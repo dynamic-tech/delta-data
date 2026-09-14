@@ -286,7 +286,7 @@ function CredentialForm({
   if (!open) {
     return (
       <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-        Add / replace credentials
+        {saved.length > 0 ? "View / edit credentials" : "Add credentials"}
       </Button>
     );
   }

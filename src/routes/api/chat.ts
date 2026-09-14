@@ -11,6 +11,13 @@ import { createLovableAiGatewayProvider } from "@/lib/ai-gateway.server";
 import { DATA_ENGINEER_SYSTEM_PROMPT, PLATFORM_DOCTRINE, ARTIFACT_FIDELITY } from "@/lib/system-prompt";
 import { compareAllClouds, estimateCost, type CloudProvider, type Pattern, type Tier } from "@/lib/cost-tables";
 import { prepareContext, type ContextMessage } from "@/lib/chat-context";
+import {
+  ToolCallGuard,
+  classifyError,
+  createLoopGuardTransform,
+  guardTools,
+  type Repetition,
+} from "@/lib/chat-guards";
 
 type ChatRequestBody = {
   messages?: UIMessage[];
@@ -241,8 +248,7 @@ export const Route = createFileRoute("/api/chat")({
           stopWhen: stepCountIs(50),
           abortSignal: request.signal,
           experimental_transform: createLoopGuardTransform({
-            stopStream: () => stopStream?.(),
-            onDetect: (found) =>
+            onDetect: (found: Repetition) =>
               console.warn(`[chat] repetition loop stopped after ${found.repeats} repeats of: ${found.phrase?.slice(0, 80)}`),
           }) as never,
           onError: ({ error }) => {
@@ -724,7 +730,7 @@ export const Route = createFileRoute("/api/chat")({
                 };
               },
             }),
-          }, toolGuard, (m) => console.warn(m)),
+          }, toolGuard, (m: string) => console.warn(m)),
         });
 
         return result.toUIMessageStreamResponse({

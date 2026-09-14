@@ -188,10 +188,9 @@ export type StreamPart = { type: string; text?: string; delta?: string; [key: st
  * the user with a readable note instead of an endless wall of repeated text.
  */
 export function createLoopGuardTransform(options: {
-  stopStream: () => void;
   onDetect?: (found: Repetition) => void;
-}) {
-  return () => {
+} = {}) {
+  return ({ stopStream }: { stopStream: () => void }) => {
     const watcher = new RepetitionWatcher();
     return new TransformStream<StreamPart, StreamPart>({
       transform(chunk, controller) {
@@ -203,7 +202,7 @@ export function createLoopGuardTransform(options: {
         if (!found.looping) return;
         options.onDetect?.(found);
         controller.enqueue({ ...chunk, text: LOOP_NOTICE, delta: LOOP_NOTICE });
-        options.stopStream();
+        stopStream();
       },
     });
   };

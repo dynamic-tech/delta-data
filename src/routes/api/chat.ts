@@ -11,6 +11,13 @@ import { createLovableAiGatewayProvider } from "@/lib/ai-gateway.server";
 import { DATA_ENGINEER_SYSTEM_PROMPT, PLATFORM_DOCTRINE, ARTIFACT_FIDELITY } from "@/lib/system-prompt";
 import { compareAllClouds, estimateCost, type CloudProvider, type Pattern, type Tier } from "@/lib/cost-tables";
 import { prepareContext, type ContextMessage } from "@/lib/chat-context";
+import {
+  ToolCallGuard,
+  classifyError,
+  createLoopGuardTransform,
+  guardTools,
+  type Repetition,
+} from "@/lib/chat-guards";
 
 type ChatRequestBody = {
   messages?: UIMessage[];
@@ -232,15 +239,26 @@ export const Route = createFileRoute("/api/chat")({
           );
         }
 
+        const toolGuard = new ToolCallGuard();
+
         const result = streamText({
           model,
           system: `${DATA_ENGINEER_SYSTEM_PROMPT}\n${PLATFORM_DOCTRINE}\n${ARTIFACT_FIDELITY}${repoContext}`,
           messages: await convertToModelMessages(prepared.messages as unknown as UIMessage[]),
           stopWhen: stepCountIs(50),
+          abortSignal: request.signal,
+          experimental_transform: createLoopGuardTransform({
+            onDetect: (found: Repetition) =>
+              console.warn(`[chat] repetition loop stopped after ${found.repeats} repeats of: ${found.phrase?.slice(0, 80)}`),
+          }) as never,
+          onError: ({ error }) => {
+            const info = classifyError(error);
+            console.error(`[chat] stream error${info.status ? ` (${info.status})` : ""}: ${info.message}`);
+          },
           onFinish: async ({ steps }) => {
             await persistAssistant(buildAssistantParts(steps as unknown as RawStep[]), assistantMessageId);
           },
-          tools: {
+          tools: guardTools({
             profileDataset: tool({
               description:
                 "Fetch the stored profile (column stats + quality issues + cleaning proposals) for a dataset the user has uploaded or described.",
@@ -712,7 +730,7 @@ export const Route = createFileRoute("/api/chat")({
                 };
               },
             }),
-          },
+          }, toolGuard, (m: string) => console.warn(m)),
         });
 
         return result.toUIMessageStreamResponse({

@@ -43,6 +43,11 @@ function ConnectionsPage() {
   const { data: conns } = useQuery({ queryKey: ["connections"], queryFn: () => listFn() });
   const credStatusFn = useServerFn(connectionCredentialStatus);
   const { data: credIds } = useQuery({ queryKey: ["credential-status"], queryFn: () => credStatusFn() });
+  const credSummaryFn = useServerFn(connectionCredentialSummary);
+  const { data: credSummary } = useQuery({
+    queryKey: ["credential-summary"],
+    queryFn: () => credSummaryFn(),
+  });
   const quotaFn = useServerFn(connectionQuota);
   const { data: quota } = useQuery({ queryKey: ["connection-quota"], queryFn: () => quotaFn() });
   const [provider, setProvider] = useState<"aws" | "gcp" | "azure">("aws");

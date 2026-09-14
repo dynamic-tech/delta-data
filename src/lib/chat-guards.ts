@@ -46,7 +46,7 @@ export function detectRepetition(text: string): Repetition {
 
   // Character-level tail repetition (e.g. no sentence punctuation at all).
   const tail = normalise(text.slice(-4000));
-  for (let size = 40; size <= 400; size += 20) {
+  for (let size = 20; size <= 400; size += 1) {
     if (tail.length < size * 3) break;
     const unit = tail.slice(-size);
     let repeats = 1;

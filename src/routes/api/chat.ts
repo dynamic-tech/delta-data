@@ -724,7 +724,7 @@ export const Route = createFileRoute("/api/chat")({
                 };
               },
             }),
-          },
+          }, toolGuard, (m) => console.warn(m)),
         });
 
         return result.toUIMessageStreamResponse({

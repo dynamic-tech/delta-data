@@ -48,7 +48,9 @@ describe("chat context preparation", () => {
       parts: [{ type: "text", text: "y".repeat(20_000) }],
     }));
     const out = prepareContext(heavy, { maxChars: 50_000, keepRecent: 100 });
-    expect(out.chars).toBeLessThanOrEqual(60_000);
+    // Verbatim budget plus the bounded, chunked recap (MAX_TOTAL_RECAP_CHARS)
+    // plus a little slack for the recap header.
+    expect(out.chars).toBeLessThanOrEqual(50_000 + 18_000 + 500);
     expect(out.messages.at(-1)!.id).toBe("h39");
     expect(out.summarised).toBeGreaterThan(0);
   });
@@ -67,5 +69,33 @@ describe("chat context preparation", () => {
     expect(recap).toContain("User:");
     expect(recap).toContain("Delta:");
     expect(recap).toContain("estimateCost");
+  });
+
+  it("chunks long older history into labelled, ordered sections", () => {
+    const many = Array.from({ length: 30 }, (_, i) => msg(i + 1));
+    const recap = summariseOlder(many);
+    expect(recap).toContain("SECTION 1 of 3 (messages 1–12)");
+    expect(recap).toContain("SECTION 2 of 3 (messages 13–24)");
+    expect(recap).toContain("SECTION 3 of 3 (messages 25–30)");
+    // Chronological order preserved: message 1 appears before message 25.
+    expect(recap.indexOf("1. User:")).toBeLessThan(recap.indexOf("25. User:"));
+  });
+
+  it("uses a single unnumbered section label for short history", () => {
+    const recap = summariseOlder([msg(1), msg(2)]);
+    expect(recap).toContain("SECTION (messages 1–2)");
+    expect(recap).not.toContain("of 1");
+  });
+
+  it("caps the total recap size by dropping the oldest sections with a note", () => {
+    const huge = Array.from({ length: 120 }, (_, i) => ({
+      role: "user" as const,
+      parts: [{ type: "text", text: `turn ${i + 1} ${"w".repeat(900)}` }],
+    }));
+    const recap = summariseOlder(huge);
+    expect(recap.length).toBeLessThanOrEqual(18_000 + 600); // cap + header/note slack
+    expect(recap).toContain("omitted for size");
+    // The most recent older turns survive.
+    expect(recap).toContain("turn 120");
   });
 });

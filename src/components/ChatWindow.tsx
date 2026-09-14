@@ -157,6 +157,19 @@ export function ChatWindow({
     <div className="flex flex-col h-full">
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 md:px-8 py-6">
         <div className="max-w-3xl mx-auto space-y-6">
+          {hasEarlier && (
+            <div className="flex justify-center">
+              <Button variant="outline" size="sm" onClick={loadEarlier} disabled={loadingEarlier}>
+                {loadingEarlier ? (
+                  <>
+                    <Loader2 className="size-3.5 animate-spin" /> Loading earlier messages…
+                  </>
+                ) : (
+                  "Load earlier messages"
+                )}
+              </Button>
+            </div>
+          )}
           {messages.length === 0 && <EmptyState />}
           {messages.map((m) => (
             <MessageBubble key={m.id} message={m} />

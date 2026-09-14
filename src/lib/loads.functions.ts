@@ -87,6 +87,65 @@ export const connectionCredentialStatus = createServerFn({ method: "GET" })
     return (data ?? []).map((r) => r.connection_id).filter((id) => allowed.has(id));
   });
 
+export type CredentialSummaryField = {
+  key: string;
+  /** Non-secret values are returned in full so the form can show them again. */
+  value: string | null;
+  /** True when a value is stored but withheld because the field is a secret. */
+  secret: boolean;
+  /** Last 4 characters of a stored secret, for recognition only. */
+  hint: string | null;
+};
+
+/**
+ * What is already stored for each visible connection: plain values for ordinary
+ * fields (region, project id, resource group…) and a masked marker for secrets.
+ * Secret values themselves are never returned to the browser.
+ */
+export const connectionCredentialSummary = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { openCredentials } = await import("@/lib/crypto/credentials.server");
+    const { CREDENTIAL_SPECS } = await import("@/lib/cloud/credential-spec");
+
+    const ws = await resolveWorkspace(context.supabase, context.userId);
+    const { data: visible } = await context.supabase
+      .from("cloud_connections")
+      .select("id, provider");
+    const providerOf = new Map((visible ?? []).map((c) => [c.id, c.provider as "aws" | "gcp" | "azure"]));
+
+    const { data: rows } = await supabaseAdmin
+      .from("cloud_credentials")
+      .select("connection_id, payload")
+      .eq("workspace_id", ws.id);
+
+    const out: Record<string, CredentialSummaryField[]> = {};
+    for (const row of rows ?? []) {
+      const provider = providerOf.get(row.connection_id as string);
+      if (!provider) continue; // not visible to this member
+      const stored = openCredentials(row.payload);
+      const secretKeys = new Set(
+        CREDENTIAL_SPECS[provider].groups.flatMap((g) =>
+          g.fields.filter((f) => f.secret).map((f) => f.key),
+        ),
+      );
+      out[row.connection_id as string] = Object.entries(stored)
+        .filter(([, v]) => typeof v === "string" && v.trim() !== "")
+        .map(([key, v]) => {
+          const value = String(v);
+          const secret = secretKeys.has(key);
+          return {
+            key,
+            value: secret ? null : value,
+            secret,
+            hint: secret ? value.slice(-4) : null,
+          };
+        });
+    }
+    return out;
+  });
+
 export const startLoad = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>

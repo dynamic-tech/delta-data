@@ -9,8 +9,10 @@
  * Strategy (deterministic, pure):
  *  1. Truncate very large tool outputs/inputs — they are the main size driver.
  *  2. Always keep the most recent messages verbatim.
- *  3. Fold everything older into a compact plain-text recap that is prepended
- *     as the first user message, so earlier decisions are still available.
+ *  3. Fold everything older into a compact plain-text recap — split into
+ *     labelled, chronologically ordered sections — that is prepended as the
+ *     first user message, so earlier decisions stay available and the model
+ *     can track where each earlier turn sits in the conversation.
  */
 
 export type ContextPart = { type: string; text?: string; [k: string]: unknown };

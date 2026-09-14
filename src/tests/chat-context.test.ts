@@ -68,4 +68,20 @@ describe("chat context preparation", () => {
     expect(recap).toContain("Delta:");
     expect(recap).toContain("estimateCost");
   });
+
+  it("chunks long older history into labelled, ordered sections", () => {
+    const many = Array.from({ length: 30 }, (_, i) => msg(i + 1));
+    const recap = summariseOlder(many);
+    expect(recap).toContain("SECTION 1 of 3 (messages 1–12)");
+    expect(recap).toContain("SECTION 2 of 3 (messages 13–24)");
+    expect(recap).toContain("SECTION 3 of 3 (messages 25–30)");
+    // Chronological order preserved: message 1 appears before message 25.
+    expect(recap.indexOf("1. User:")).toBeLessThan(recap.indexOf("25. User:"));
+  });
+
+  it("uses a single unnumbered section label for short history", () => {
+    const recap = summariseOlder([msg(1), msg(2)]);
+    expect(recap).toContain("SECTION (messages 1–2)");
+    expect(recap).not.toContain("of 1");
+  });
 });

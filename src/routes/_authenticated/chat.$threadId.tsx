@@ -29,7 +29,9 @@ function ChatThreadPage() {
         <ChatWindow
           key={threadId}
           threadId={threadId}
-          initialMessages={(data ?? []) as UIMessage[]}
+          initialMessages={(data?.messages ?? []) as UIMessage[]}
+          initialHasMore={data?.hasMore ?? false}
+          initialOldestSeq={data?.oldestSeq ?? null}
         />
       )}
     </AppShell>

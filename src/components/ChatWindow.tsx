@@ -14,17 +14,26 @@ import { profileText, proposeCleaning } from "@/lib/profiling";
 export function ChatWindow({
   threadId,
   initialMessages,
+  initialHasMore = false,
+  initialOldestSeq = null,
   onDatasetUploaded,
 }: {
   threadId: string;
   initialMessages: UIMessage[];
+  initialHasMore?: boolean;
+  initialOldestSeq?: number | null;
   onDatasetUploaded?: () => void;
 }) {
   const [token, setToken] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [hasEarlier, setHasEarlier] = useState(initialHasMore);
+  const [oldestSeq, setOldestSeq] = useState<number | null>(initialOldestSeq);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const skipScrollRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setToken(data.session?.access_token ?? null));

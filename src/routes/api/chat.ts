@@ -10,6 +10,7 @@ import { z } from "zod";
 import { createLovableAiGatewayProvider } from "@/lib/ai-gateway.server";
 import { DATA_ENGINEER_SYSTEM_PROMPT, PLATFORM_DOCTRINE, ARTIFACT_FIDELITY } from "@/lib/system-prompt";
 import { compareAllClouds, estimateCost, type CloudProvider, type Pattern, type Tier } from "@/lib/cost-tables";
+import { prepareContext, type ContextMessage } from "@/lib/chat-context";
 
 type ChatRequestBody = {
   messages?: UIMessage[];
@@ -222,10 +223,19 @@ export const Route = createFileRoute("/api/chat")({
           }
         }
 
+        // Long conversations stay fully stored; only what we send to the model
+        // this turn is bounded, so the request never grows large enough to stall.
+        const prepared = prepareContext(messages as unknown as ContextMessage[]);
+        if (prepared.summarised > 0) {
+          console.log(
+            `[chat] context compacted: ${messages.length} messages -> ${prepared.messages.length} (${prepared.summarised} recapped, ~${prepared.chars} chars)`,
+          );
+        }
+
         const result = streamText({
           model,
           system: `${DATA_ENGINEER_SYSTEM_PROMPT}\n${PLATFORM_DOCTRINE}\n${ARTIFACT_FIDELITY}${repoContext}`,
-          messages: await convertToModelMessages(messages),
+          messages: await convertToModelMessages(prepared.messages as unknown as UIMessage[]),
           stopWhen: stepCountIs(50),
           onFinish: async ({ steps }) => {
             await persistAssistant(buildAssistantParts(steps as unknown as RawStep[]), assistantMessageId);

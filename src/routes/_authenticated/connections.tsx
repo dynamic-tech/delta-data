@@ -226,22 +226,43 @@ function CapabilityChips({ assessment }: { assessment: CredentialAssessment }) {
   );
 }
 
-function CredentialForm({ connectionId, provider }: { connectionId: string; provider: "aws" | "gcp" | "azure" }) {
+function CredentialForm({
+  connectionId,
+  provider,
+  saved,
+}: {
+  connectionId: string;
+  provider: "aws" | "gcp" | "azure";
+  saved: CredentialSummaryField[];
+}) {
   const saveFn = useServerFn(saveCredentials);
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const spec = CREDENTIAL_SPECS[provider];
-  const assessment = assessCredentials(provider, values);
+
+  const savedByKey = new Map(saved.map((s) => [s.key, s]));
+  // Prefill ordinary fields with what is stored; secrets stay blank but count as present.
+  const prefilled: Record<string, string> = {};
+  for (const s of saved) if (!s.secret && s.value) prefilled[s.key] = s.value;
+  const effective: Record<string, string> = { ...prefilled, ...values };
+  // Secrets already stored satisfy their requirement even though they are not shown.
+  const forAssessment: Record<string, string> = { ...effective };
+  for (const s of saved) if (s.secret && !forAssessment[s.key]) forAssessment[s.key] = "stored";
+
+  const assessment = assessCredentials(provider, forAssessment);
   const loadReady = assessment.capabilities.find((c) => c.capability === "load")?.ready ?? false;
 
   async function onSave() {
     setBusy(true);
     try {
-      const payload = Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim() !== ""));
+      const payload = Object.fromEntries(
+        Object.entries(effective).filter(([, v]) => v.trim() !== ""),
+      );
       await saveFn({ data: { connectionId, payload } });
       await qc.invalidateQueries({ queryKey: ["credential-status"] });
+      await qc.invalidateQueries({ queryKey: ["credential-summary"] });
       const deployReady = assessment.capabilities.find((c) => c.capability === "deploy")?.ready;
       setValues({});
       setOpen(false);

@@ -14,17 +14,26 @@ import { profileText, proposeCleaning } from "@/lib/profiling";
 export function ChatWindow({
   threadId,
   initialMessages,
+  initialHasMore = false,
+  initialOldestSeq = null,
   onDatasetUploaded,
 }: {
   threadId: string;
   initialMessages: UIMessage[];
+  initialHasMore?: boolean;
+  initialOldestSeq?: number | null;
   onDatasetUploaded?: () => void;
 }) {
   const [token, setToken] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [hasEarlier, setHasEarlier] = useState(initialHasMore);
+  const [oldestSeq, setOldestSeq] = useState<number | null>(initialOldestSeq);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const skipScrollRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setToken(data.session?.access_token ?? null));
@@ -44,7 +53,7 @@ export function ChatWindow({
     [threadId],
   );
 
-  const { messages, sendMessage, status, error } = useChat({
+  const { messages, sendMessage, status, error, setMessages } = useChat({
     id: threadId,
     messages: initialMessages,
     transport,
@@ -54,8 +63,34 @@ export function ChatWindow({
   const isLoading = status === "submitted" || status === "streaming";
 
   useEffect(() => {
+    if (skipScrollRef.current) {
+      skipScrollRef.current = false;
+      return;
+    }
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, status]);
+
+  async function loadEarlier() {
+    if (!hasEarlier || oldestSeq == null || loadingEarlier) return;
+    setLoadingEarlier(true);
+    const el = scrollRef.current;
+    const previousHeight = el?.scrollHeight ?? 0;
+    try {
+      const { loadThreadMessages } = await import("@/lib/threads.functions");
+      const page = await loadThreadMessages({ data: { threadId, before: oldestSeq } });
+      skipScrollRef.current = true;
+      setMessages((prev) => [...(page.messages as unknown as UIMessage[]), ...prev]);
+      setHasEarlier(page.hasMore);
+      setOldestSeq(page.oldestSeq);
+      requestAnimationFrame(() => {
+        if (el) el.scrollTop = el.scrollHeight - previousHeight;
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not load earlier messages");
+    } finally {
+      setLoadingEarlier(false);
+    }
+  }
 
   useEffect(() => {
     if (!isLoading) inputRef.current?.focus();
@@ -122,6 +157,19 @@ export function ChatWindow({
     <div className="flex flex-col h-full">
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 md:px-8 py-6">
         <div className="max-w-3xl mx-auto space-y-6">
+          {hasEarlier && (
+            <div className="flex justify-center">
+              <Button variant="outline" size="sm" onClick={loadEarlier} disabled={loadingEarlier}>
+                {loadingEarlier ? (
+                  <>
+                    <Loader2 className="size-3.5 animate-spin" /> Loading earlier messages…
+                  </>
+                ) : (
+                  "Load earlier messages"
+                )}
+              </Button>
+            </div>
+          )}
           {messages.length === 0 && <EmptyState />}
           {messages.map((m) => (
             <MessageBubble key={m.id} message={m} />

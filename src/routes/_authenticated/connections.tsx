@@ -251,7 +251,12 @@ function CredentialForm({
   const forAssessment: Record<string, string> = { ...effective };
   for (const s of saved) if (s.secret && !forAssessment[s.key]) forAssessment[s.key] = "stored";
 
-  const assessment = assessCredentials(provider, forAssessment);
+  const raw = assessCredentials(provider, forAssessment);
+  // Never warn about the shape of a stored secret the member has not retyped.
+  const assessment = {
+    ...raw,
+    warnings: raw.warnings.filter((w) => !(savedByKey.get(w.key)?.secret && !values[w.key])),
+  };
   const loadReady = assessment.capabilities.find((c) => c.capability === "load")?.ready ?? false;
 
   async function onSave() {

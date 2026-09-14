@@ -180,3 +180,74 @@ export async function withRetry<T>(
 
 export const LOOP_NOTICE =
   "\n\n---\n\nI stopped this reply because it started repeating itself. Here is where things stand: the last step did not complete cleanly. Tell me how you'd like to proceed, or ask me to retry that step and I'll take a different approach.";
+
+export type StreamPart = { type: string; text?: string; delta?: string; [key: string]: unknown };
+
+/**
+ * streamText transform that ends the reply as soon as it starts looping, leaving
+ * the user with a readable note instead of an endless wall of repeated text.
+ */
+export function createLoopGuardTransform(options: {
+  stopStream: () => void;
+  onDetect?: (found: Repetition) => void;
+}) {
+  return () => {
+    const watcher = new RepetitionWatcher();
+    return new TransformStream<StreamPart, StreamPart>({
+      transform(chunk, controller) {
+        controller.enqueue(chunk);
+        if (chunk.type !== "text-delta") return;
+        const delta = typeof chunk.text === "string" ? chunk.text : typeof chunk.delta === "string" ? chunk.delta : "";
+        if (!delta) return;
+        const found = watcher.push(delta);
+        if (!found.looping) return;
+        options.onDetect?.(found);
+        controller.enqueue({ ...chunk, text: LOOP_NOTICE, delta: LOOP_NOTICE });
+        options.stopStream();
+      },
+    });
+  };
+}
+
+type AnyTool = { execute?: (input: unknown, extra: unknown) => Promise<unknown> };
+
+/**
+ * Wraps every tool with the repeated-call guard, bounded retries for transient
+ * failures, and error interception so an unhandled throw becomes a readable
+ * result the model can react to instead of breaking the stream.
+ */
+export function guardTools<T extends Record<string, unknown>>(
+  tools: T,
+  guard: ToolCallGuard,
+  log?: (message: string) => void,
+): T {
+  const wrapped: Record<string, unknown> = {};
+  for (const [name, definition] of Object.entries(tools)) {
+    const t = definition as AnyTool;
+    if (typeof t.execute !== "function") {
+      wrapped[name] = definition;
+      continue;
+    }
+    const original = t.execute.bind(t);
+    wrapped[name] = {
+      ...(definition as object),
+      execute: async (input: unknown, extra: unknown) => {
+        const verdict = guard.check(name, input);
+        if (!verdict.allowed) {
+          log?.(`[chat] blocked repeated tool call: ${name}`);
+          return { error: verdict.reason, blocked: true };
+        }
+        try {
+          return await withRetry(() => original(input, extra), {
+            onRetry: (info, attempt) => log?.(`[chat] retrying ${name} (attempt ${attempt}): ${info.message}`),
+          });
+        } catch (err) {
+          const info = classifyError(err);
+          log?.(`[chat] tool ${name} failed: ${info.message}`);
+          return { error: info.message, retryable: info.retryable };
+        }
+      },
+    };
+  }
+  return wrapped as T;
+}

@@ -232,15 +232,27 @@ export const Route = createFileRoute("/api/chat")({
           );
         }
 
+        const toolGuard = new ToolCallGuard();
+
         const result = streamText({
           model,
           system: `${DATA_ENGINEER_SYSTEM_PROMPT}\n${PLATFORM_DOCTRINE}\n${ARTIFACT_FIDELITY}${repoContext}`,
           messages: await convertToModelMessages(prepared.messages as unknown as UIMessage[]),
           stopWhen: stepCountIs(50),
+          abortSignal: request.signal,
+          experimental_transform: createLoopGuardTransform({
+            stopStream: () => stopStream?.(),
+            onDetect: (found) =>
+              console.warn(`[chat] repetition loop stopped after ${found.repeats} repeats of: ${found.phrase?.slice(0, 80)}`),
+          }) as never,
+          onError: ({ error }) => {
+            const info = classifyError(error);
+            console.error(`[chat] stream error${info.status ? ` (${info.status})` : ""}: ${info.message}`);
+          },
           onFinish: async ({ steps }) => {
             await persistAssistant(buildAssistantParts(steps as unknown as RawStep[]), assistantMessageId);
           },
-          tools: {
+          tools: guardTools({
             profileDataset: tool({
               description:
                 "Fetch the stored profile (column stats + quality issues + cleaning proposals) for a dataset the user has uploaded or described.",

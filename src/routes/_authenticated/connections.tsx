@@ -321,25 +321,39 @@ function CredentialForm({
 
           {group.fields.map((f) => {
             const warning = assessment.warnings.find((w) => w.key === f.key);
+            const savedField = savedByKey.get(f.key);
+            const storedSecret = savedField?.secret ?? false;
             return (
               <div key={f.key}>
-                <Label>
-                  {f.label}
-                  {f.required ? <span className="text-primary"> *</span> : <span className="text-muted-foreground"> (optional)</span>}
+                <Label className="flex flex-wrap items-center gap-2">
+                  <span>
+                    {f.label}
+                    {f.required ? <span className="text-primary"> *</span> : <span className="text-muted-foreground"> (optional)</span>}
+                  </span>
+                  {storedSecret && (
+                    <span className="rounded border border-primary/40 px-1.5 py-0.5 text-[10px] font-mono text-primary">
+                      SAVED ····{savedField?.hint}
+                    </span>
+                  )}
+                  {savedField && !storedSecret && (
+                    <span className="rounded border border-border px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
+                      SAVED
+                    </span>
+                  )}
                 </Label>
                 {f.textarea ? (
                   <Textarea
                     rows={6}
                     className="font-mono text-xs"
-                    placeholder={f.placeholder}
-                    value={values[f.key] ?? ""}
+                    placeholder={storedSecret ? "Saved — leave empty to keep it" : f.placeholder}
+                    value={values[f.key] ?? effective[f.key] ?? ""}
                     onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
                   />
                 ) : (
                   <Input
                     type={f.secret ? "password" : "text"}
-                    placeholder={f.placeholder}
-                    value={values[f.key] ?? ""}
+                    placeholder={storedSecret ? "Saved — leave empty to keep it" : f.placeholder}
+                    value={values[f.key] ?? effective[f.key] ?? ""}
                     onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
                   />
                 )}

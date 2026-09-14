@@ -53,45 +53,94 @@ export const deleteThread = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+/** Messages returned per page when a conversation is loaded in chunks. */
+export const MESSAGE_PAGE_SIZE = 60;
+
+type LoadedMessage = {
+  id: string;
+  role: "user" | "assistant" | "system";
+  parts: Array<{ type: string; text?: string }>;
+};
+
+export type ThreadMessagePage = {
+  messages: LoadedMessage[];
+  hasMore: boolean;
+  oldestSeq: number | null;
+};
+
 export const loadThreadMessages = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ threadId: z.string().uuid() }).parse(d))
-  .handler(async ({ data, context }) => {
-    const { data: rows, error } = await context.supabase
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        threadId: z.string().uuid(),
+        before: z.number().int().positive().optional(),
+        limit: z.number().int().min(5).max(500).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<ThreadMessagePage> => {
+    const limit = data.limit ?? MESSAGE_PAGE_SIZE;
+
+    // Newest-first window so long conversations load the tail immediately and
+    // earlier chunks are fetched on demand.
+    let query = context.supabase
       .from("messages")
-      .select("id, role, parts, ai_message_id, created_at")
+      .select("id, role, parts, ai_message_id, created_at, seq")
       .eq("thread_id", data.threadId)
-      .order("seq", { ascending: true });
+      .order("seq", { ascending: false })
+      .limit(limit + 1);
+    if (data.before != null) query = query.lt("seq", data.before);
+
+    const { data: rows, error } = await query;
     if (error) throw new Error(error.message);
 
-    // If the durable archive holds more of the conversation than the database
-    // (e.g. rows were lost), restore from it and return the fuller transcript.
-    if (!rows || rows.length === 0) {
-      const { restoreThreadFromArchive } = await import("@/lib/conversation-archive.server");
-      const restored = await restoreThreadFromArchive(data.threadId);
-      return restored.map((m) => ({
-        id: m.id,
-        role: m.role,
-        parts: m.parts as Array<{ type: string; text?: string }>,
-      }));
-    }
+    const found = rows ?? [];
+    const hasMore = found.length > limit;
+    const window = (hasMore ? found.slice(0, limit) : found).slice().reverse();
 
-    const { readArchive } = await import("@/lib/conversation-archive.server");
-    const archive = await readArchive(data.threadId);
-    if (archive && archive.messages.length > rows.length) {
-      await (
-        await import("@/lib/conversation-archive.server")
-      ).restoreThreadFromArchive(data.threadId);
-      return archive.messages.map((m) => ({
-        id: m.id,
-        role: m.role,
-        parts: m.parts as Array<{ type: string; text?: string }>,
-      }));
-    }
-
-    return rows.map((r) => ({
+    const map = (r: (typeof found)[number]): LoadedMessage => ({
       id: (r.ai_message_id as string | null) ?? (r.id as string),
       role: r.role as "user" | "assistant" | "system",
       parts: r.parts as unknown as Array<{ type: string; text?: string }>,
-    }));
+    });
+
+    const fromArchive = (messages: Array<{ id: string; role: string; parts: unknown }>) => {
+      const tail = messages.slice(Math.max(0, messages.length - limit));
+      return {
+        messages: tail.map((m) => ({
+          id: m.id,
+          role: m.role as "user" | "assistant" | "system",
+          parts: m.parts as Array<{ type: string; text?: string }>,
+        })),
+        hasMore: false,
+        oldestSeq: null,
+      };
+    };
+
+    // Only the first page consults the durable archive; later pages are pure
+    // database windows keyed off the sequence cursor.
+    if (data.before == null) {
+      if (found.length === 0) {
+        const { restoreThreadFromArchive } = await import("@/lib/conversation-archive.server");
+        const restored = await restoreThreadFromArchive(data.threadId);
+        return fromArchive(restored);
+      }
+      if (!hasMore) {
+        const { readArchive, restoreThreadFromArchive } = await import(
+          "@/lib/conversation-archive.server"
+        );
+        const archive = await readArchive(data.threadId);
+        if (archive && archive.messages.length > window.length) {
+          await restoreThreadFromArchive(data.threadId);
+          return fromArchive(archive.messages);
+        }
+      }
+    }
+
+    return {
+      messages: window.map(map),
+      hasMore,
+      oldestSeq: window.length > 0 ? Number(window[0].seq) : null,
+    };
   });

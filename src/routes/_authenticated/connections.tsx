@@ -4,7 +4,13 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { listConnections, createConnection, deleteConnection, connectionQuota } from "@/lib/plans.functions";
-import { saveCredentials, connectionCredentialStatus, validateConnection } from "@/lib/loads.functions";
+import {
+  saveCredentials,
+  connectionCredentialStatus,
+  connectionCredentialSummary,
+  validateConnection,
+  type CredentialSummaryField,
+} from "@/lib/loads.functions";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";

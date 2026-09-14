@@ -4,7 +4,13 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { listConnections, createConnection, deleteConnection, connectionQuota } from "@/lib/plans.functions";
-import { saveCredentials, connectionCredentialStatus, validateConnection } from "@/lib/loads.functions";
+import {
+  saveCredentials,
+  connectionCredentialStatus,
+  connectionCredentialSummary,
+  validateConnection,
+  type CredentialSummaryField,
+} from "@/lib/loads.functions";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -37,6 +43,11 @@ function ConnectionsPage() {
   const { data: conns } = useQuery({ queryKey: ["connections"], queryFn: () => listFn() });
   const credStatusFn = useServerFn(connectionCredentialStatus);
   const { data: credIds } = useQuery({ queryKey: ["credential-status"], queryFn: () => credStatusFn() });
+  const credSummaryFn = useServerFn(connectionCredentialSummary);
+  const { data: credSummary } = useQuery({
+    queryKey: ["credential-summary"],
+    queryFn: () => credSummaryFn(),
+  });
   const quotaFn = useServerFn(connectionQuota);
   const { data: quota } = useQuery({ queryKey: ["connection-quota"], queryFn: () => quotaFn() });
   const [provider, setProvider] = useState<"aws" | "gcp" | "azure">("aws");
@@ -171,7 +182,11 @@ function ConnectionsPage() {
                   </Button>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <CredentialForm connectionId={c.id} provider={c.provider as "aws" | "gcp" | "azure"} />
+                  <CredentialForm
+                    connectionId={c.id}
+                    provider={c.provider as "aws" | "gcp" | "azure"}
+                    saved={credSummary?.[c.id] ?? []}
+                  />
                   <VerifyButton connectionId={c.id} disabled={!(credIds ?? []).includes(c.id)} />
                 </div>
               </Card>
@@ -211,22 +226,48 @@ function CapabilityChips({ assessment }: { assessment: CredentialAssessment }) {
   );
 }
 
-function CredentialForm({ connectionId, provider }: { connectionId: string; provider: "aws" | "gcp" | "azure" }) {
+function CredentialForm({
+  connectionId,
+  provider,
+  saved,
+}: {
+  connectionId: string;
+  provider: "aws" | "gcp" | "azure";
+  saved: CredentialSummaryField[];
+}) {
   const saveFn = useServerFn(saveCredentials);
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const spec = CREDENTIAL_SPECS[provider];
-  const assessment = assessCredentials(provider, values);
+
+  const savedByKey = new Map(saved.map((s) => [s.key, s]));
+  // Prefill ordinary fields with what is stored; secrets stay blank but count as present.
+  const prefilled: Record<string, string> = {};
+  for (const s of saved) if (!s.secret && s.value) prefilled[s.key] = s.value;
+  const effective: Record<string, string> = { ...prefilled, ...values };
+  // Secrets already stored satisfy their requirement even though they are not shown.
+  const forAssessment: Record<string, string> = { ...effective };
+  for (const s of saved) if (s.secret && !forAssessment[s.key]) forAssessment[s.key] = "stored";
+
+  const raw = assessCredentials(provider, forAssessment);
+  // Never warn about the shape of a stored secret the member has not retyped.
+  const assessment = {
+    ...raw,
+    warnings: raw.warnings.filter((w) => !(savedByKey.get(w.key)?.secret && !values[w.key])),
+  };
   const loadReady = assessment.capabilities.find((c) => c.capability === "load")?.ready ?? false;
 
   async function onSave() {
     setBusy(true);
     try {
-      const payload = Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim() !== ""));
+      const payload = Object.fromEntries(
+        Object.entries(effective).filter(([, v]) => v.trim() !== ""),
+      );
       await saveFn({ data: { connectionId, payload } });
       await qc.invalidateQueries({ queryKey: ["credential-status"] });
+      await qc.invalidateQueries({ queryKey: ["credential-summary"] });
       const deployReady = assessment.capabilities.find((c) => c.capability === "deploy")?.ready;
       setValues({});
       setOpen(false);
@@ -245,7 +286,7 @@ function CredentialForm({ connectionId, provider }: { connectionId: string; prov
   if (!open) {
     return (
       <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-        Add / replace credentials
+        {saved.length > 0 ? "View / edit credentials" : "Add credentials"}
       </Button>
     );
   }
@@ -280,25 +321,39 @@ function CredentialForm({ connectionId, provider }: { connectionId: string; prov
 
           {group.fields.map((f) => {
             const warning = assessment.warnings.find((w) => w.key === f.key);
+            const savedField = savedByKey.get(f.key);
+            const storedSecret = savedField?.secret ?? false;
             return (
               <div key={f.key}>
-                <Label>
-                  {f.label}
-                  {f.required ? <span className="text-primary"> *</span> : <span className="text-muted-foreground"> (optional)</span>}
+                <Label className="flex flex-wrap items-center gap-2">
+                  <span>
+                    {f.label}
+                    {f.required ? <span className="text-primary"> *</span> : <span className="text-muted-foreground"> (optional)</span>}
+                  </span>
+                  {storedSecret && (
+                    <span className="rounded border border-primary/40 px-1.5 py-0.5 text-[10px] font-mono text-primary">
+                      SAVED ····{savedField?.hint}
+                    </span>
+                  )}
+                  {savedField && !storedSecret && (
+                    <span className="rounded border border-border px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
+                      SAVED
+                    </span>
+                  )}
                 </Label>
                 {f.textarea ? (
                   <Textarea
                     rows={6}
                     className="font-mono text-xs"
-                    placeholder={f.placeholder}
-                    value={values[f.key] ?? ""}
+                    placeholder={storedSecret ? "Saved — leave empty to keep it" : f.placeholder}
+                    value={values[f.key] ?? effective[f.key] ?? ""}
                     onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
                   />
                 ) : (
                   <Input
                     type={f.secret ? "password" : "text"}
-                    placeholder={f.placeholder}
-                    value={values[f.key] ?? ""}
+                    placeholder={storedSecret ? "Saved — leave empty to keep it" : f.placeholder}
+                    value={values[f.key] ?? effective[f.key] ?? ""}
                     onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
                   />
                 )}

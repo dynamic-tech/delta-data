@@ -182,7 +182,11 @@ function ConnectionsPage() {
                   </Button>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <CredentialForm connectionId={c.id} provider={c.provider as "aws" | "gcp" | "azure"} />
+                  <CredentialForm
+                    connectionId={c.id}
+                    provider={c.provider as "aws" | "gcp" | "azure"}
+                    saved={credSummary?.[c.id] ?? []}
+                  />
                   <VerifyButton connectionId={c.id} disabled={!(credIds ?? []).includes(c.id)} />
                 </div>
               </Card>

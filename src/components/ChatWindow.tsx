@@ -53,7 +53,7 @@ export function ChatWindow({
     [threadId],
   );
 
-  const { messages, sendMessage, status, error } = useChat({
+  const { messages, sendMessage, status, error, setMessages } = useChat({
     id: threadId,
     messages: initialMessages,
     transport,
@@ -63,8 +63,34 @@ export function ChatWindow({
   const isLoading = status === "submitted" || status === "streaming";
 
   useEffect(() => {
+    if (skipScrollRef.current) {
+      skipScrollRef.current = false;
+      return;
+    }
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, status]);
+
+  async function loadEarlier() {
+    if (!hasEarlier || oldestSeq == null || loadingEarlier) return;
+    setLoadingEarlier(true);
+    const el = scrollRef.current;
+    const previousHeight = el?.scrollHeight ?? 0;
+    try {
+      const { loadThreadMessages } = await import("@/lib/threads.functions");
+      const page = await loadThreadMessages({ data: { threadId, before: oldestSeq } });
+      skipScrollRef.current = true;
+      setMessages((prev) => [...(page.messages as unknown as UIMessage[]), ...prev]);
+      setHasEarlier(page.hasMore);
+      setOldestSeq(page.oldestSeq);
+      requestAnimationFrame(() => {
+        if (el) el.scrollTop = el.scrollHeight - previousHeight;
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not load earlier messages");
+    } finally {
+      setLoadingEarlier(false);
+    }
+  }
 
   useEffect(() => {
     if (!isLoading) inputRef.current?.focus();

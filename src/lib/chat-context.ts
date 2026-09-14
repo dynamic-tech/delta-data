@@ -27,8 +27,10 @@ export const MAX_CONTEXT_CHARS = 180_000;
 export const MAX_TOOL_PAYLOAD_CHARS = 4_000;
 /** Recent messages that are never summarised away. */
 export const KEEP_RECENT_MESSAGES = 16;
-/** Character cap for the recap of older turns. */
+/** Character cap for each chunk of older history. */
 export const MAX_RECAP_CHARS = 6_000;
+/** Older messages grouped per labelled chunk, so earlier turns stay addressable. */
+export const RECAP_CHUNK_MESSAGES = 12;
 
 function clampJson(value: unknown, max: number): unknown {
   if (value === null || value === undefined) return value;

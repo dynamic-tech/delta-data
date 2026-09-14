@@ -1,36 +1,39 @@
 /**
- * Durable conversation archive.
+ * Durable conversation archive (chunked JSON objects, v2).
  *
- * Every turn, the full transcript of a thread is written as a JSON object to the
- * private `conversations` object-store bucket at `<workspaceId>/<threadId>.json`
- * (legacy archives live at `<userId>/<threadId>.json` and are still read).
- * The database rows stay the primary source of truth; the archive guarantees the
- * conversation (and its tool-call context) is preserved indefinitely and can be
- * restored if a row is ever missing.
+ * Every turn, the full transcript of a thread is written to the private
+ * `conversations` object-store bucket as a set of JSON objects:
+ *
+ *   <scope>/<threadId>.json              — manifest (metadata + chunk index)
+ *   <scope>/<threadId>/chunk-0001.json   — up to CHUNK_SIZE messages each
+ *
+ * where <scope> is the workspace id (legacy archives live at
+ * <userId>/<threadId>.json in the old single-file v1 format and are still read).
+ *
+ * The database rows power fast listing and ordering; the chunked archive is the
+ * durable source of truth — every message (including Delta's replies and tool
+ * context) is preserved indefinitely as parseable JSON and can be restored if a
+ * row is ever missing.
  */
 
-export type ArchivedMessage = {
-  id: string;
-  role: "user" | "assistant" | "system";
-  parts: unknown[];
-  createdAt?: string | null;
-};
+import {
+  assembleMessages,
+  buildManifest,
+  chunkPath,
+  isManifest,
+  manifestPath,
+  splitIntoChunks,
+  type ArchivedMessage,
+  type ArchiveManifest,
+  type ChunkFile,
+  type ConversationArchiveV1,
+  CHUNK_SIZE,
+} from "./archive-chunks";
 
-export type ConversationArchive = {
-  version: 1;
-  threadId: string;
-  userId: string;
-  workspaceId?: string | null;
-  title?: string | null;
-  updatedAt: string;
-  messages: ArchivedMessage[];
-};
+export type { ArchivedMessage } from "./archive-chunks";
+export type ConversationArchive = ConversationArchiveV1;
 
 const BUCKET = "conversations";
-
-function objectPath(scope: string, threadId: string) {
-  return `${scope}/${threadId}.json`;
-}
 
 async function threadScope(threadId: string) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -53,44 +56,86 @@ export async function archiveThread(threadId: string): Promise<void> {
     .eq("thread_id", threadId)
     .order("seq", { ascending: true });
 
-  const archive: ConversationArchive = {
-    version: 1,
+  const messages: ArchivedMessage[] = (rows ?? []).map((r) => ({
+    id: (r.ai_message_id as string | null) ?? (r.id as string),
+    role: r.role as ArchivedMessage["role"],
+    parts: (r.parts ?? []) as unknown[],
+    createdAt: r.created_at as string | null,
+  }));
+
+  const scope = (thread.workspace_id as string | null) ?? (thread.user_id as string);
+  const { chunks, files } = splitIntoChunks(scope, threadId, messages, CHUNK_SIZE);
+  const manifest = buildManifest({
     threadId,
     userId: thread.user_id as string,
     workspaceId: (thread.workspace_id as string | null) ?? null,
     title: thread.title ?? null,
     updatedAt: new Date().toISOString(),
-    messages: (rows ?? []).map((r) => ({
-      id: (r.ai_message_id as string | null) ?? (r.id as string),
-      role: r.role as ArchivedMessage["role"],
-      parts: (r.parts ?? []) as unknown[],
-      createdAt: r.created_at as string | null,
-    })),
-  };
+    messageCount: messages.length,
+    chunks,
+  });
 
-  const body = new Blob([JSON.stringify(archive)], { type: "application/json" });
-  const scope = archive.workspaceId ?? archive.userId;
-  const { error } = await supabaseAdmin.storage
-    .from(BUCKET)
-    .upload(objectPath(scope, threadId), body, { upsert: true, contentType: "application/json" });
-  if (error) console.error("[archive] upload failed", error.message);
+  const upload = (path: string, value: unknown) =>
+    supabaseAdmin.storage
+      .from(BUCKET)
+      .upload(path, new Blob([JSON.stringify(value)], { type: "application/json" }), {
+        upsert: true,
+        contentType: "application/json",
+      });
+
+  const results = await Promise.all([
+    upload(manifestPath(scope, threadId), manifest),
+    ...files.map((f) => upload(chunkPath(scope, threadId, f.index), f)),
+  ]);
+  const failed = results.find((r) => r.error);
+  if (failed?.error) console.error("[archive] upload failed", failed.error.message);
 }
 
-export async function readArchive(threadId: string): Promise<ConversationArchive | null> {
+async function downloadJson(scope: string, path: string): Promise<unknown | null> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data } = await supabaseAdmin.storage.from(BUCKET).download(path);
+  if (!data) return null;
+  try {
+    return JSON.parse(await data.text());
+  } catch {
+    return null;
+  }
+}
+
+export async function readArchive(threadId: string): Promise<ConversationArchiveV1 | null> {
   const thread = await threadScope(threadId);
   if (!thread) return null;
 
-  const scopes = [thread.workspace_id as string | null, thread.user_id as string].filter(Boolean) as string[];
+  const scopes = [thread.workspace_id as string | null, thread.user_id as string].filter(
+    Boolean,
+  ) as string[];
+
   for (const scope of scopes) {
-    const { data } = await supabaseAdmin.storage.from(BUCKET).download(objectPath(scope, threadId));
-    if (data) {
-      try {
-        return JSON.parse(await data.text()) as ConversationArchive;
-      } catch {
-        /* try next scope */
-      }
+    const raw = await downloadJson(scope, manifestPath(scope, threadId));
+    if (!raw) continue;
+
+    // v2: manifest + chunk files → reassemble into the v1 shape callers use.
+    if (isManifest(raw)) {
+      const manifest: ArchiveManifest = raw;
+      const files = (
+        await Promise.all(
+          manifest.chunks.map((c) => downloadJson(scope, c.path) as Promise<ChunkFile | null>),
+        )
+      ).filter((f): f is ChunkFile => !!f);
+      return {
+        version: 1,
+        threadId: manifest.threadId,
+        userId: manifest.userId,
+        workspaceId: manifest.workspaceId ?? null,
+        title: manifest.title ?? null,
+        updatedAt: manifest.updatedAt,
+        messages: assembleMessages(manifest, files),
+      };
     }
+
+    // v1: single-file archive.
+    const v1 = raw as ConversationArchiveV1;
+    if (Array.isArray(v1.messages)) return v1;
   }
   return null;
 }

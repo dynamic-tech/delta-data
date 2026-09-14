@@ -288,21 +288,28 @@ function MessageBubble({ message }: { message: UIMessage }) {
             : "max-w-[92%] rounded-2xl rounded-bl-sm bg-card border border-border/60 px-4 py-3 text-sm"
         }
       >
-        {message.parts.map((part, i) => {
-          if (part.type === "text") {
-            return isUser ? (
-              <div key={i} className="whitespace-pre-wrap">{part.text}</div>
-            ) : (
-              <div key={i}>
-                <Markdown>{part.text}</Markdown>
-              </div>
-            );
-          }
-          if (part.type?.startsWith("tool-")) {
-            return <ToolCard key={i} part={part as ToolPart} />;
-          }
-          return null;
-        })}
+        <div className={isUser ? undefined : "space-y-3"}>
+          {message.parts.map((part, i) => {
+            if (part.type === "text") {
+              const text = (part as { text?: string }).text ?? "";
+              if (!text.trim()) return null;
+              return isUser ? (
+                <div key={i} className="whitespace-pre-wrap">{text}</div>
+              ) : (
+                <div key={i}>
+                  <Markdown>{text}</Markdown>
+                </div>
+              );
+            }
+            if (part.type === "reasoning") {
+              return <ThinkingBlock key={i} text={(part as { text?: string }).text ?? ""} />;
+            }
+            if (part.type?.startsWith("tool-")) {
+              return <ToolCard key={i} part={part as ToolPart} />;
+            }
+            return null;
+          })}
+        </div>
       </div>
     </div>
   );

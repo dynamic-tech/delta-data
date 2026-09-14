@@ -33,6 +33,12 @@ export const KEEP_RECENT_MESSAGES = 16;
 export const MAX_RECAP_CHARS = 6_000;
 /** Older messages grouped per labelled chunk, so earlier turns stay addressable. */
 export const RECAP_CHUNK_MESSAGES = 12;
+/**
+ * Overall cap across all recap sections. When the joined sections exceed
+ * this, the OLDEST sections are dropped first (never cut mid-section) and an
+ * omission note records how many sections and messages were left out.
+ */
+export const MAX_TOTAL_RECAP_CHARS = 18_000;
 
 function clampJson(value: unknown, max: number): unknown {
   if (value === null || value === undefined) return value;
@@ -128,7 +134,22 @@ export function summariseOlder(messages: ContextMessage[]): string {
     return `--- ${header} ---\n${body}`;
   };
 
+  // Bound the total recap size: drop oldest sections first, never cut
+  // mid-section, and say exactly what was omitted.
   const rendered = groups.map(chunkText);
+  let droppedSections = 0;
+  let droppedMessages = 0;
+  while (rendered.length > 1 && rendered.join("\n").length > MAX_TOTAL_RECAP_CHARS) {
+    rendered.shift();
+    droppedSections += 1;
+    droppedMessages += groups[droppedSections - 1]!.items.length;
+  }
+  if (droppedSections > 0) {
+    rendered.unshift(
+      `[…${droppedSections} earliest section${droppedSections === 1 ? "" : "s"} ` +
+        `(${droppedMessages} messages) omitted for size; they remain in the stored transcript]`,
+    );
+  }
   const header =
     `EARLIER CONVERSATION HISTORY (${messages.length} older message${messages.length === 1 ? "" : "s"}, ` +
     `split into ${groups.length} labelled section${groups.length === 1 ? "" : "s"} so you can track and reference earlier turns; ` +

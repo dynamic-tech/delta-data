@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
 import { Markdown } from "@/components/Markdown";
 import { toast } from "sonner";
-import { Paperclip, Send, Loader2, Wrench, ChevronDown, ChevronRight, Copy, Printer, Sparkles, GitBranch } from "lucide-react";
+import { Paperclip, Send, Loader2, Wrench, ChevronDown, ChevronRight, Copy, Printer, Sparkles, GitBranch, Brain } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { profileText, proposeCleaning } from "@/lib/profiling";
 
@@ -288,22 +288,56 @@ function MessageBubble({ message }: { message: UIMessage }) {
             : "max-w-[92%] rounded-2xl rounded-bl-sm bg-card border border-border/60 px-4 py-3 text-sm"
         }
       >
-        {message.parts.map((part, i) => {
-          if (part.type === "text") {
-            return isUser ? (
-              <div key={i} className="whitespace-pre-wrap">{part.text}</div>
-            ) : (
-              <div key={i}>
-                <Markdown>{part.text}</Markdown>
-              </div>
-            );
-          }
-          if (part.type?.startsWith("tool-")) {
-            return <ToolCard key={i} part={part as ToolPart} />;
-          }
-          return null;
-        })}
+        <div className={isUser ? undefined : "space-y-3"}>
+          {message.parts.map((part, i) => {
+            if (part.type === "text") {
+              const text = (part as { text?: string }).text ?? "";
+              if (!text.trim()) return null;
+              return isUser ? (
+                <div key={i} className="whitespace-pre-wrap">{text}</div>
+              ) : (
+                <div key={i}>
+                  <Markdown>{text}</Markdown>
+                </div>
+              );
+            }
+            if (part.type === "reasoning") {
+              return <ThinkingBlock key={i} text={(part as { text?: string }).text ?? ""} />;
+            }
+            if (part.type?.startsWith("tool-")) {
+              return <ToolCard key={i} part={part as ToolPart} />;
+            }
+            return null;
+          })}
+        </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Delta's reasoning, rendered as a collapsible, muted block with proper
+ * markdown formatting and breathing room — never jammed against the answer.
+ */
+function ThinkingBlock({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  if (!text.trim()) return null;
+  return (
+    <div className="rounded-lg border border-border/50 bg-muted/30 text-xs">
+      <button
+        onClick={() => setOpen(!open)}
+        className="w-full flex items-center gap-2 px-3 py-2 text-left text-muted-foreground"
+      >
+        {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+        <Brain className="size-3 text-primary" />
+        <span className="font-medium">Delta's thinking</span>
+        <span className="text-muted-foreground/70">· {open ? "hide" : "show"}</span>
+      </button>
+      {open && (
+        <div className="border-t border-border/50 px-3 py-3 text-muted-foreground leading-relaxed [&_p]:my-2 [&_li]:my-0.5">
+          <Markdown>{text}</Markdown>
+        </div>
+      )}
     </div>
   );
 }

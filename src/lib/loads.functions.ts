@@ -40,7 +40,21 @@ export const saveCredentials = createServerFn({ method: "POST" })
     }
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { sealCredentials } = await import("@/lib/crypto/credentials.server");
+    const { sealCredentials, openCredentials } = await import("@/lib/crypto/credentials.server");
+
+    // Merge over whatever is already stored so a partial edit never wipes values
+    // the member deliberately left blank (secrets are not shown back to them).
+    const { data: existingRow } = await supabaseAdmin
+      .from("cloud_credentials")
+      .select("payload")
+      .eq("connection_id", data.connectionId)
+      .maybeSingle();
+    const existing = existingRow ? openCredentials(existingRow.payload) : {};
+    const merged: Record<string, unknown> = { ...existing };
+    for (const [k, v] of Object.entries(data.payload)) {
+      if (typeof v === "string" && v.trim() !== "") merged[k] = v.trim();
+    }
+
     const { error } = await supabaseAdmin
       .from("cloud_credentials")
       .upsert(
@@ -48,7 +62,7 @@ export const saveCredentials = createServerFn({ method: "POST" })
           connection_id: data.connectionId,
           user_id: context.userId,
           workspace_id: ws.id,
-          payload: sealCredentials(data.payload) as never,
+          payload: sealCredentials(merged) as never,
         },
         { onConflict: "connection_id" },
       );

@@ -62,6 +62,24 @@ export function ChatWindow({
 
   const isLoading = status === "submitted" || status === "streaming";
 
+  // When the route re-reads the thread (e.g. switching back to this tab), adopt the
+  // fresh transcript instead of keeping whatever was rendered from the stale cache.
+  const appliedRef = useRef<string>("");
+  useEffect(() => {
+    if (isLoading) return;
+    const signature = `${initialMessages.length}:${initialMessages.at(-1)?.id ?? ""}`;
+    if (appliedRef.current === signature) return;
+    appliedRef.current = signature;
+    const currentLast = messages.at(-1)?.id ?? "";
+    const incomingLast = initialMessages.at(-1)?.id ?? "";
+    // Never drop locally loaded earlier pages or an in-flight reply.
+    if (incomingLast === currentLast && messages.length >= initialMessages.length) return;
+    setMessages(initialMessages);
+    setHasEarlier(initialHasMore);
+    setOldestSeq(initialOldestSeq);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialMessages, initialHasMore, initialOldestSeq, isLoading]);
+
   useEffect(() => {
     if (skipScrollRef.current) {
       skipScrollRef.current = false;

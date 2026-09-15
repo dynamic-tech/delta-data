@@ -227,6 +227,8 @@ export type Database = {
           region: string | null
           scope: string
           status: string
+          subscription_id: string | null
+          tenant_id: string | null
           user_id: string
           workspace_id: string | null
         }
@@ -239,6 +241,8 @@ export type Database = {
           region?: string | null
           scope?: string
           status?: string
+          subscription_id?: string | null
+          tenant_id?: string | null
           user_id: string
           workspace_id?: string | null
         }
@@ -251,6 +255,8 @@ export type Database = {
           region?: string | null
           scope?: string
           status?: string
+          subscription_id?: string | null
+          tenant_id?: string | null
           user_id?: string
           workspace_id?: string | null
         }

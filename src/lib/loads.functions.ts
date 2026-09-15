@@ -20,13 +20,15 @@ export const saveCredentials = createServerFn({ method: "POST" })
       .object({
         connectionId: z.string().uuid(),
         payload: z.record(z.string(), z.string()),
+        /** Explicit confirmation that an Azure account may move to another directory. */
+        confirmTenantChange: z.boolean().optional(),
       })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
     const { data: conn } = await context.supabase
       .from("cloud_connections")
-      .select("id, scope, user_id")
+      .select("id, scope, user_id, provider, tenant_id, subscription_id")
       .eq("id", data.connectionId)
       .maybeSingle();
     if (!conn) throw new Error("Connection not found");

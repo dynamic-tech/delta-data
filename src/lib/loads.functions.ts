@@ -88,8 +88,11 @@ export const saveCredentials = createServerFn({ method: "POST" })
       );
     if (error) throw new Error(error.message);
 
-    await context.supabase.from("cloud_connections").update({ status: "ready" }).eq("id", data.connectionId);
-    return { ok: true };
+    await context.supabase
+      .from("cloud_connections")
+      .update({ status: "ready", ...(pinUpdate ?? {}) })
+      .eq("id", data.connectionId);
+    return { ok: true, tenantId: pinUpdate?.tenant_id ?? null };
   });
 
 export const connectionCredentialStatus = createServerFn({ method: "GET" })

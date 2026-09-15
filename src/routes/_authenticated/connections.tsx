@@ -277,13 +277,23 @@ function CredentialForm({
   };
   const loadReady = assessment.capabilities.find((c) => c.capability === "load")?.ready ?? false;
 
+  const same = (a?: string | null, b?: string | null) =>
+    (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
+  // A directory move is only possible for Azure accounts that are already pinned.
+  const tenantMove =
+    provider === "azure" &&
+    ((!!pinnedTenantId && !!effective["tenantId"] && !same(pinnedTenantId, effective["tenantId"])) ||
+      (!!pinnedSubscriptionId &&
+        !!effective["subscriptionId"] &&
+        !same(pinnedSubscriptionId, effective["subscriptionId"])));
+
   async function onSave() {
     setBusy(true);
     try {
       const payload = Object.fromEntries(
         Object.entries(effective).filter(([, v]) => v.trim() !== ""),
       );
-      await saveFn({ data: { connectionId, payload } });
+      await saveFn({ data: { connectionId, payload, confirmTenantChange: tenantMove && confirmTenantChange } });
       await qc.invalidateQueries({ queryKey: ["credential-status"] });
       await qc.invalidateQueries({ queryKey: ["credential-summary"] });
       const deployReady = assessment.capabilities.find((c) => c.capability === "deploy")?.ready;

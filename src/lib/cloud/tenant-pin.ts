@@ -1,0 +1,81 @@
+/**
+ * Azure directory pinning.
+ *
+ * The first time an Azure account is authenticated, its directory (tenant) and
+ * subscription are remembered on the connection. Later edits or
+ * re-authentications must stay in that directory: a mistyped or pasted-over
+ * tenant would otherwise silently point Delta at a different Azure directory
+ * and deploy into the wrong subscription.
+ *
+ * Pure module — shared by the server function and the tests.
+ */
+
+export type TenantPin = {
+  tenantId: string | null;
+  subscriptionId: string | null;
+};
+
+export type TenantPinCheck =
+  | { ok: true; pin: TenantPin; changed: boolean }
+  | { ok: false; message: string };
+
+function norm(value: unknown): string | null {
+  const s = typeof value === "string" ? value.trim() : "";
+  return s === "" ? null : s.toLowerCase();
+}
+
+function raw(value: unknown): string | null {
+  const s = typeof value === "string" ? value.trim() : "";
+  return s === "" ? null : s;
+}
+
+/**
+ * Compare the incoming Azure values against what is pinned on the connection.
+ *
+ * @param pin      what was stored the first time this account was authenticated
+ * @param incoming the values being saved now
+ * @param opts     allowChange: the member explicitly confirmed a directory move
+ */
+export function checkTenantPin(
+  pin: TenantPin,
+  incoming: { tenantId?: unknown; subscriptionId?: unknown },
+  opts: { allowChange?: boolean } = {},
+): TenantPinCheck {
+  const pinnedTenant = norm(pin.tenantId);
+  const pinnedSub = norm(pin.subscriptionId);
+  const nextTenant = norm(incoming.tenantId);
+  const nextSub = norm(incoming.subscriptionId);
+
+  const tenantMoved = pinnedTenant != null && nextTenant != null && pinnedTenant !== nextTenant;
+  const subMoved = pinnedSub != null && nextSub != null && pinnedSub !== nextSub;
+
+  if ((tenantMoved || subMoved) && !opts.allowChange) {
+    const parts: string[] = [];
+    if (tenantMoved) parts.push(`directory (tenant) ${pin.tenantId} → ${raw(incoming.tenantId)}`);
+    if (subMoved) parts.push(`subscription ${pin.subscriptionId} → ${raw(incoming.subscriptionId)}`);
+    return {
+      ok: false,
+      message:
+        `This Azure account is pinned to a different ${parts.join(" and ")}. ` +
+        "Confirm the change to move it, or create a separate Azure account for the other directory.",
+    };
+  }
+
+  return {
+    ok: true,
+    changed: tenantMoved || subMoved,
+    // Keep the existing pin whenever nothing new was supplied.
+    pin: {
+      tenantId: raw(incoming.tenantId) ?? pin.tenantId ?? null,
+      subscriptionId: raw(incoming.subscriptionId) ?? pin.subscriptionId ?? null,
+    },
+  };
+}
+
+/** True when stored credentials still match the connection's pinned directory. */
+export function tenantMatchesPin(pin: TenantPin, cred: { tenantId?: unknown; subscriptionId?: unknown }) {
+  const pinnedTenant = norm(pin.tenantId);
+  const credTenant = norm(cred.tenantId);
+  if (pinnedTenant == null || credTenant == null) return true;
+  return pinnedTenant === credTenant;
+}

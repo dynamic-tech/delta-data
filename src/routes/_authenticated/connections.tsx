@@ -176,6 +176,17 @@ function ConnectionsPage() {
                       {c.region ? ` · ${c.region}` : ""}
                       {(credIds ?? []).includes(c.id) ? " · credentials stored" : " · no credentials"}
                     </div>
+                    {c.provider === "azure" && c.tenant_id && (
+                      <div className="text-xs text-muted-foreground mt-0.5">
+                        Pinned to directory <span className="font-mono">{c.tenant_id}</span>
+                        {c.subscription_id ? (
+                          <>
+                            {" "}
+                            · subscription <span className="font-mono">{c.subscription_id}</span>
+                          </>
+                        ) : null}
+                      </div>
+                    )}
                   </div>
                   <Button size="sm" variant="ghost" onClick={() => onDelete(c.id)}>
                     <Trash2 className="size-4" />
@@ -186,6 +197,8 @@ function ConnectionsPage() {
                     connectionId={c.id}
                     provider={c.provider as "aws" | "gcp" | "azure"}
                     saved={credSummary?.[c.id] ?? []}
+                    pinnedTenantId={(c as { tenant_id?: string | null }).tenant_id ?? null}
+                    pinnedSubscriptionId={(c as { subscription_id?: string | null }).subscription_id ?? null}
                   />
                   <VerifyButton connectionId={c.id} disabled={!(credIds ?? []).includes(c.id)} />
                 </div>
@@ -230,11 +243,16 @@ function CredentialForm({
   connectionId,
   provider,
   saved,
+  pinnedTenantId = null,
+  pinnedSubscriptionId = null,
 }: {
   connectionId: string;
   provider: "aws" | "gcp" | "azure";
   saved: CredentialSummaryField[];
+  pinnedTenantId?: string | null;
+  pinnedSubscriptionId?: string | null;
 }) {
+  const [confirmTenantChange, setConfirmTenantChange] = useState(false);
   const saveFn = useServerFn(saveCredentials);
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -259,17 +277,28 @@ function CredentialForm({
   };
   const loadReady = assessment.capabilities.find((c) => c.capability === "load")?.ready ?? false;
 
+  const same = (a?: string | null, b?: string | null) =>
+    (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
+  // A directory move is only possible for Azure accounts that are already pinned.
+  const tenantMove =
+    provider === "azure" &&
+    ((!!pinnedTenantId && !!effective["tenantId"] && !same(pinnedTenantId, effective["tenantId"])) ||
+      (!!pinnedSubscriptionId &&
+        !!effective["subscriptionId"] &&
+        !same(pinnedSubscriptionId, effective["subscriptionId"])));
+
   async function onSave() {
     setBusy(true);
     try {
       const payload = Object.fromEntries(
         Object.entries(effective).filter(([, v]) => v.trim() !== ""),
       );
-      await saveFn({ data: { connectionId, payload } });
+      await saveFn({ data: { connectionId, payload, confirmTenantChange: tenantMove && confirmTenantChange } });
       await qc.invalidateQueries({ queryKey: ["credential-status"] });
       await qc.invalidateQueries({ queryKey: ["credential-summary"] });
       const deployReady = assessment.capabilities.find((c) => c.capability === "deploy")?.ready;
       setValues({});
+      setConfirmTenantChange(false);
       setOpen(false);
       toast.success(
         deployReady
@@ -365,8 +394,37 @@ function CredentialForm({
         </div>
       ))}
 
+      {provider === "azure" && pinnedTenantId && (
+        <div className="rounded-md border border-border/60 bg-muted/30 p-3 text-xs space-y-2">
+          <div>
+            This account is pinned to Azure directory <span className="font-mono">{pinnedTenantId}</span>
+            {pinnedSubscriptionId ? (
+              <>
+                {" "}
+                and subscription <span className="font-mono">{pinnedSubscriptionId}</span>
+              </>
+            ) : null}
+            . Re-entering credentials keeps that directory, so a mistyped value can never switch accounts.
+          </div>
+          {tenantMove && (
+            <label className="flex items-start gap-2 text-amber-500">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={confirmTenantChange}
+                onChange={(e) => setConfirmTenantChange(e.target.checked)}
+              />
+              <span>
+                The values you entered point at a different directory or subscription. Tick this to move this
+                account there on purpose — otherwise clear the change, or add a separate Azure account instead.
+              </span>
+            </label>
+          )}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={onSave} disabled={busy || !loadReady}>
+        <Button size="sm" onClick={onSave} disabled={busy || !loadReady || (tenantMove && !confirmTenantChange)}>
           Save credentials
         </Button>
         <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>

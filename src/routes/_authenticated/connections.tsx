@@ -176,6 +176,17 @@ function ConnectionsPage() {
                       {c.region ? ` · ${c.region}` : ""}
                       {(credIds ?? []).includes(c.id) ? " · credentials stored" : " · no credentials"}
                     </div>
+                    {c.provider === "azure" && c.tenant_id && (
+                      <div className="text-xs text-muted-foreground mt-0.5">
+                        Pinned to directory <span className="font-mono">{c.tenant_id}</span>
+                        {c.subscription_id ? (
+                          <>
+                            {" "}
+                            · subscription <span className="font-mono">{c.subscription_id}</span>
+                          </>
+                        ) : null}
+                      </div>
+                    )}
                   </div>
                   <Button size="sm" variant="ghost" onClick={() => onDelete(c.id)}>
                     <Trash2 className="size-4" />

@@ -197,6 +197,8 @@ function ConnectionsPage() {
                     connectionId={c.id}
                     provider={c.provider as "aws" | "gcp" | "azure"}
                     saved={credSummary?.[c.id] ?? []}
+                    pinnedTenantId={(c as { tenant_id?: string | null }).tenant_id ?? null}
+                    pinnedSubscriptionId={(c as { subscription_id?: string | null }).subscription_id ?? null}
                   />
                   <VerifyButton connectionId={c.id} disabled={!(credIds ?? []).includes(c.id)} />
                 </div>

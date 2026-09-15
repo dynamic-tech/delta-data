@@ -298,6 +298,7 @@ function CredentialForm({
       await qc.invalidateQueries({ queryKey: ["credential-summary"] });
       const deployReady = assessment.capabilities.find((c) => c.capability === "deploy")?.ready;
       setValues({});
+      setConfirmTenantChange(false);
       setOpen(false);
       toast.success(
         deployReady

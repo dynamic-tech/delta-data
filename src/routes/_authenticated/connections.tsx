@@ -243,11 +243,16 @@ function CredentialForm({
   connectionId,
   provider,
   saved,
+  pinnedTenantId = null,
+  pinnedSubscriptionId = null,
 }: {
   connectionId: string;
   provider: "aws" | "gcp" | "azure";
   saved: CredentialSummaryField[];
+  pinnedTenantId?: string | null;
+  pinnedSubscriptionId?: string | null;
 }) {
+  const [confirmTenantChange, setConfirmTenantChange] = useState(false);
   const saveFn = useServerFn(saveCredentials);
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);

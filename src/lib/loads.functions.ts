@@ -57,6 +57,24 @@ export const saveCredentials = createServerFn({ method: "POST" })
       if (typeof v === "string" && v.trim() !== "") merged[k] = v.trim();
     }
 
+    // Azure: remember the directory (tenant) and subscription this account belongs
+    // to, and refuse a silent move to another directory on re-authentication.
+    let pinUpdate: { tenant_id: string | null; subscription_id: string | null } | null = null;
+    if (conn.provider === "azure") {
+      const { checkTenantPin } = await import("@/lib/cloud/tenant-pin");
+      const check = checkTenantPin(
+        {
+          tenantId: (conn.tenant_id as string | null) ?? (existing["tenantId"] as string | null) ?? null,
+          subscriptionId:
+            (conn.subscription_id as string | null) ?? (existing["subscriptionId"] as string | null) ?? null,
+        },
+        { tenantId: data.payload["tenantId"], subscriptionId: data.payload["subscriptionId"] },
+        { allowChange: data.confirmTenantChange === true },
+      );
+      if (!check.ok) throw new Error(check.message);
+      pinUpdate = { tenant_id: check.pin.tenantId, subscription_id: check.pin.subscriptionId };
+    }
+
     const { error } = await supabaseAdmin
       .from("cloud_credentials")
       .upsert(

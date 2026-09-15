@@ -394,8 +394,37 @@ function CredentialForm({
         </div>
       ))}
 
+      {provider === "azure" && pinnedTenantId && (
+        <div className="rounded-md border border-border/60 bg-muted/30 p-3 text-xs space-y-2">
+          <div>
+            This account is pinned to Azure directory <span className="font-mono">{pinnedTenantId}</span>
+            {pinnedSubscriptionId ? (
+              <>
+                {" "}
+                and subscription <span className="font-mono">{pinnedSubscriptionId}</span>
+              </>
+            ) : null}
+            . Re-entering credentials keeps that directory, so a mistyped value can never switch accounts.
+          </div>
+          {tenantMove && (
+            <label className="flex items-start gap-2 text-amber-500">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={confirmTenantChange}
+                onChange={(e) => setConfirmTenantChange(e.target.checked)}
+              />
+              <span>
+                The values you entered point at a different directory or subscription. Tick this to move this
+                account there on purpose — otherwise clear the change, or add a separate Azure account instead.
+              </span>
+            </label>
+          )}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={onSave} disabled={busy || !loadReady}>
+        <Button size="sm" onClick={onSave} disabled={busy || !loadReady || (tenantMove && !confirmTenantChange)}>
           Save credentials
         </Button>
         <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>

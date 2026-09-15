@@ -17,6 +17,10 @@ function ChatThreadPage() {
   const { data, isLoading } = useQuery({
     queryKey: ["messages", threadId],
     queryFn: () => loadFn({ data: { threadId } }),
+    // Always re-read the thread when it is opened again so replies written after
+    // the last visit are never served from a stale cache.
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   return (

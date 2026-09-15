@@ -38,7 +38,9 @@ export const listConnections = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const { data, error } = await context.supabase
       .from("cloud_connections")
-      .select("id, provider, label, region, credential_hint, status, scope, user_id, created_at")
+      .select(
+        "id, provider, label, region, credential_hint, status, scope, user_id, created_at, tenant_id, subscription_id",
+      )
       .order("created_at", { ascending: false });
     if (error) throw new Error(error.message);
     return data ?? [];

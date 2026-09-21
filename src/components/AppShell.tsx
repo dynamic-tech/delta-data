@@ -68,7 +68,6 @@ const NAV_ITEMS = [
   { to: "/team", label: "Team & workspace", icon: Users },
   { to: "/github", label: "GitHub repositories", icon: Github },
   { to: "/profile", label: "Your profile", icon: UserCircle },
-  { to: "/connections", label: "Cloud connections", icon: PlugZap },
 ] as const;
 
 function SideLabel({

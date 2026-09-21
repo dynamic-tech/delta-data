@@ -534,6 +534,16 @@ export async function executeDeployment(args: {
           : await applyAzure(spec, cred, log);
 
     const finalMode = (result as { mode?: string }).mode ?? mode;
+    const chosen = (result as { names?: Record<string, string | null> }).names;
+    if (chosen && args.pipelineId) {
+      // Reuse the same globally-unique names on every later run and in generated code.
+      const { data: p } = await args.sb.from("pipelines").select("config").eq("id", args.pipelineId).maybeSingle();
+      const cfg = (p?.config ?? {}) as Record<string, unknown>;
+      await args.sb
+        .from("pipelines")
+        .update({ config: { ...cfg, azure: { ...(cfg["azure"] as object | undefined), ...chosen } } as never })
+        .eq("id", args.pipelineId);
+    }
     await args.sb
       .from("cloud_deployments")
       .update({

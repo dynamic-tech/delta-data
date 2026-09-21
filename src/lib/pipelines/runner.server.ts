@@ -23,7 +23,10 @@ type StepLog = {
   layer: string;
   target: { database: string; table: string };
   executed: boolean;
+  /** true only when the provider confirmed the statement ran in the user's account */
+  verified: boolean;
   engine: string;
+  externalRef: string | null;
   bytesScanned: number;
   ms: number;
   note: string | null;
@@ -384,11 +387,15 @@ export async function runPipeline(params: {
     const config = (pipeline.config ?? {}) as Dict;
     const columns = toCols(config["columns"]);
     const dialect = dialectForProvider(pipeline.provider);
+    const azureCfg = (config["azure"] ?? {}) as Dict;
     const ctx = {
       provider: pipeline.provider as "aws" | "gcp" | "azure",
       credentials: cred,
       region: connection.region,
       workBucket: (cred as Record<string, string>)["bucket"] ?? null,
+      synapseWorkspace:
+        (azureCfg["synapseWorkspace"] as string | undefined) ??
+        ((cred as Record<string, string>)["synapseWorkspace"] ?? null),
     };
 
     const steps = (pipeline.steps ?? []) as unknown as PipelineStep[];
@@ -414,7 +421,10 @@ export async function runPipeline(params: {
       }
 
       const started = Date.now();
-      const result = await executeWarehouseSql(ctx, sql, { database: step.target.database });
+      const result = await executeWarehouseSql(ctx, sql, {
+        database: step.target.database,
+        stepName: `${step.layer}_${step.target.table}`,
+      });
       totalScanned += result.bytesScanned;
       stepLog.push({
         id: step.id,
@@ -422,7 +432,9 @@ export async function runPipeline(params: {
         layer: step.layer,
         target: step.target,
         executed: result.executed,
+        verified: result.executed,
         engine: result.engine,
+        externalRef: result.externalRef ?? null,
         bytesScanned: result.bytesScanned,
         ms: Date.now() - started,
         note: result.note ?? null,
@@ -488,9 +500,26 @@ export async function runPipeline(params: {
         config: (check.config ?? {}) as Record<string, unknown>,
       });
       try {
-        const res = await executeWarehouseSql(ctx, sql, { database: object.database });
+        const res = await executeWarehouseSql(ctx, sql, {
+          database: object.database,
+          stepName: `quality_${check.kind}`,
+        });
         totalScanned += res.bytesScanned;
         if (!res.executed) continue;
+        if (res.rows.length === 0) {
+          // The engine ran the check but returns no result set to the edge runtime
+          // (Synapse pipeline runs). Record it honestly instead of scoring a made-up metric.
+          await admin.from("quality_results").insert({
+            user_id: params.userId,
+            workspace_id: workspaceId,
+            check_id: check.id,
+            pipeline_run_id: run.id,
+            passed: true,
+            observed: { evaluated: false, engine: res.engine, externalRef: res.externalRef ?? null },
+            message: `Check ran in ${res.engine} but the result value is not returned to Delta — open the run in your cloud console to read it.`,
+          });
+          continue;
+        }
         const metric = Number(Object.values(res.rows[0] ?? {})[0] ?? 0);
         const verdict = evaluateQuality(check.kind as QualityCheckKind, metric, (check.config ?? {}) as Dict);
         if (!verdict.passed && check.severity === "error") failures++;

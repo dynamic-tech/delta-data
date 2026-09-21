@@ -35,6 +35,8 @@ export type DeploySpec = {
   gcpProjectId?: string | null;
   azureAccount?: string | null;
   azureResourceGroup?: string | null;
+  azureKeyVault?: string | null;
+  azureSynapseWorkspace?: string | null;
 };
 
 export type DeployFile = { filename: string; content: string };

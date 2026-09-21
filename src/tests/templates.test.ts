@@ -40,15 +40,39 @@ describe("provider-native deployment templates", () => {
     expect(JSON.stringify(t)).toMatchSnapshot();
   });
 
-  it("builds an ARM template with a storage account and container", () => {
+  it("builds an ARM template with storage and the three medallion containers", () => {
     const t = buildArmTemplate({ ...spec, provider: "azure", region: "eastus" }, "deltaorders") as {
       resources: Array<{ type: string; name: string }>;
     };
     expect(t.resources.map((r) => r.type)).toEqual([
       "Microsoft.Storage/storageAccounts",
       "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "Microsoft.Storage/storageAccounts/blobServices/containers",
     ]);
-    expect(t.resources[1]!.name).toBe("deltaorders/default/bronze");
+    expect(t.resources.map((r) => r.name)).toEqual([
+      "deltaorders",
+      "deltaorders/default/bronze",
+      "deltaorders/default/silver",
+      "deltaorders/default/gold",
+    ]);
+    expect(JSON.stringify(t)).toMatchSnapshot();
+  });
+
+  it("adds the Key Vault, Synapse workspace and role assignments when names are given", () => {
+    const t = buildArmTemplate(
+      { ...spec, provider: "azure", region: "eastus" },
+      { storageAccount: "deltaorders", keyVault: "delta-orders-kv", synapseWorkspace: "delta-orders-syn" },
+    ) as { resources: Array<{ type: string; name: string }>; outputs: Record<string, unknown> };
+    const types = t.resources.map((r) => r.type);
+    expect(types).toContain("Microsoft.KeyVault/vaults");
+    expect(types).toContain("Microsoft.Synapse/workspaces");
+    expect(types).toContain("Microsoft.Synapse/workspaces/firewallRules");
+    expect(types.filter((x) => x.includes("roleAssignments"))).toHaveLength(2);
+    expect(t.outputs["serverlessSqlEndpoint"]).toEqual({
+      type: "string",
+      value: "delta-orders-syn-ondemand.sql.azuresynapse.net",
+    });
     expect(JSON.stringify(t)).toMatchSnapshot();
   });
 });

@@ -161,7 +161,8 @@ async function applyAws(spec: DeploySpec, cred: Cred, log: Log) {
       return {
         status: "succeeded" as const,
         externalRef: stackName,
-        resources: [{ kind: "cloudformation-stack", id: stackName }],
+        resources: await finishAws(spec, cred, creds, stackName, region, log),
+        names,
       };
     }
   }
@@ -180,12 +181,8 @@ async function applyAws(spec: DeploySpec, cred: Cred, log: Log) {
       return {
         status: "succeeded" as const,
         externalRef: stackId,
-        resources: [
-          { kind: "cloudformation-stack", id: stackName },
-          { kind: "s3-bucket", id: spec.bucket },
-          { kind: "glue-table", id: `${spec.bronze.database}.${spec.bronze.table}` },
-          { kind: "athena-workgroup", id: `${stackName}-wg` },
-        ],
+        resources: await finishAws(spec, cred, creds, stackName, region, log),
+        names,
       };
     }
     if (/FAILED|ROLLBACK_COMPLETE/.test(status)) {
@@ -194,7 +191,60 @@ async function applyAws(spec: DeploySpec, cred: Cred, log: Log) {
     }
   }
   await log("cfn:poll", "Still provisioning — use Refresh status to check again", { level: "warn" });
-  return { status: "running" as const, externalRef: stackId, resources: [{ kind: "cloudformation-stack", id: stackName }] };
+  return {
+    status: "running" as const,
+    externalRef: stackId,
+    resources: [{ kind: "cloudformation-stack", id: stackName, status: "creating" }],
+    names,
+  };
+}
+
+/**
+ * Reads every object back from AWS, then runs the silver/gold SQL for real.
+ * Nothing is reported as created unless AWS confirmed it.
+ */
+async function finishAws(
+  spec: DeploySpec,
+  cred: Cred,
+  creds: AwsCreds,
+  stackName: string,
+  region: string,
+  log: Log,
+): Promise<Array<{ kind: string; id: string; status?: string }>> {
+  const { verifyAwsObjects } = await import("@/lib/cloud/aws-verify.server");
+  await log("aws:verify", "Asking AWS which objects actually exist");
+  const verified = await verifyAwsObjects(creds, {
+    bucket: spec.bucket,
+    workgroup: `${stackName}-wg`,
+    databases: Array.from(
+      new Set([spec.bronze.database, spec.silver?.database, spec.gold?.database].filter(Boolean) as string[]),
+    ),
+    tables: [{ database: spec.bronze.database, table: spec.bronze.table }],
+  });
+  for (const r of verified) {
+    if (r.status !== "created") {
+      await log("aws:verify", `${r.kind} ${r.id} is ${r.status === "missing" ? "not there" : "not visible to these keys"}`, {
+        level: "warn",
+      });
+    }
+  }
+
+  const resources: Array<{ kind: string; id: string; status?: string }> = [
+    { kind: "cloudformation-stack", id: stackName, status: "created" },
+    ...verified,
+  ];
+
+  const bucketOk = verified.some((r) => r.kind === "s3-bucket" && r.status === "created");
+  if (!bucketOk) {
+    await log(
+      "athena:skipped",
+      "The S3 bucket could not be confirmed, so the silver and gold tables have NOT been built in AWS yet.",
+      { level: "warn" },
+    );
+    return resources;
+  }
+  resources.push(...(await applyAthenaSteps(spec, cred, region, log)));
+  return resources;
 }
 
 /* ------------------------------------------------------------------ GCP ---- */

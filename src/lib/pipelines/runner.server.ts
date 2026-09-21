@@ -387,11 +387,15 @@ export async function runPipeline(params: {
     const config = (pipeline.config ?? {}) as Dict;
     const columns = toCols(config["columns"]);
     const dialect = dialectForProvider(pipeline.provider);
+    const azureCfg = (config["azure"] ?? {}) as Dict;
     const ctx = {
       provider: pipeline.provider as "aws" | "gcp" | "azure",
       credentials: cred,
       region: connection.region,
       workBucket: (cred as Record<string, string>)["bucket"] ?? null,
+      synapseWorkspace:
+        (azureCfg["synapseWorkspace"] as string | undefined) ??
+        ((cred as Record<string, string>)["synapseWorkspace"] ?? null),
     };
 
     const steps = (pipeline.steps ?? []) as unknown as PipelineStep[];
@@ -417,7 +421,10 @@ export async function runPipeline(params: {
       }
 
       const started = Date.now();
-      const result = await executeWarehouseSql(ctx, sql, { database: step.target.database });
+      const result = await executeWarehouseSql(ctx, sql, {
+        database: step.target.database,
+        stepName: `${step.layer}_${step.target.table}`,
+      });
       totalScanned += result.bytesScanned;
       stepLog.push({
         id: step.id,
@@ -425,7 +432,9 @@ export async function runPipeline(params: {
         layer: step.layer,
         target: step.target,
         executed: result.executed,
+        verified: result.executed,
         engine: result.engine,
+        externalRef: result.externalRef ?? null,
         bytesScanned: result.bytesScanned,
         ms: Date.now() - started,
         note: result.note ?? null,

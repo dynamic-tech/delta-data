@@ -8,7 +8,13 @@ import { prepareMermaid } from "@/lib/mermaid-source";
 let initialised = false;
 function ensureInit() {
   if (initialised) return;
-  mermaid.initialize({ startOnLoad: false, theme: "dark", securityLevel: "loose" });
+  mermaid.initialize({
+    startOnLoad: false,
+    theme: "dark",
+    securityLevel: "loose",
+    suppressErrorRendering: true,
+    flowchart: { htmlLabels: true },
+  });
   initialised = true;
 }
 
@@ -131,7 +137,10 @@ export function Diagram({
         </Button>
       </div>
       {error ? (
-        <pre className="rounded bg-muted p-2 text-xs text-destructive">{error}</pre>
+        <div className="rounded-md border border-destructive/40 bg-muted/40 p-2 text-xs">
+          <div className="text-destructive">This diagram could not be drawn: {error}</div>
+          <pre className="mt-2 max-h-48 overflow-auto font-mono text-[11px] text-muted-foreground">{chart}</pre>
+        </div>
       ) : (
         <div className="overflow-auto rounded-md border border-border/60 p-2">
           <div

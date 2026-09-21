@@ -1,26 +1,6 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { useEffect, useRef } from "react";
-import mermaid from "mermaid";
-
-mermaid.initialize({ startOnLoad: false, theme: "dark", securityLevel: "loose" });
-
-function Mermaid({ chart }: { chart: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!ref.current) return;
-    const id = `m${Math.random().toString(36).slice(2)}`;
-    mermaid
-      .render(id, chart)
-      .then(({ svg }) => {
-        if (ref.current) ref.current.innerHTML = svg;
-      })
-      .catch(() => {
-        if (ref.current) ref.current.innerHTML = `<pre class="text-xs text-destructive">Diagram error</pre>`;
-      });
-  }, [chart]);
-  return <div ref={ref} className="my-2 overflow-x-auto" />;
-}
+import { Diagram } from "@/components/Diagram";
 
 export function Markdown({ children }: { children: string }) {
   return (

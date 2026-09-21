@@ -277,20 +277,25 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
               </button>
             </SideLabel>
           )}
-          {!navCollapsed && NAV_ITEMS.map((item) => (
-            <SideLabel key={item.to} collapsed={isCollapsed} label={item.label}>
-              <Link
-                to={item.to}
-                onClick={onNavigate}
-                className={cn(
-                  "flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent",
-                  isCollapsed && "justify-center px-0",
-                )}
-              >
-                <item.icon className="size-3.5 shrink-0" /> {!isCollapsed && item.label}
-              </Link>
-            </SideLabel>
-          ))}
+          {!navCollapsed && (
+            <div className="max-h-[45vh] overflow-y-auto space-y-0.5 pr-0.5">
+              {NAV_ITEMS.map((item) => (
+                <SideLabel key={item.to} collapsed={isCollapsed} label={item.label}>
+                  <Link
+                    to={item.to}
+                    onClick={onNavigate}
+                    className={cn(
+                      "flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent",
+                      isCollapsed && "justify-center px-0",
+                    )}
+                  >
+                    <item.icon className="size-3.5 shrink-0" /> {!isCollapsed && item.label}
+                  </Link>
+                </SideLabel>
+              ))}
+            </div>
+          )}
+
           <SideLabel collapsed={isCollapsed} label="Sign out">
             <button
               onClick={onSignOut}

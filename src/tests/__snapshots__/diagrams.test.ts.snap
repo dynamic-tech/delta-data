@@ -1,0 +1,13 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`diagrams > marks unexecuted pipeline steps as not created yet 1`] = `
+"flowchart LR
+  bronze["Bronze<br/>delta_bronze.orders"]
+  s0["silver<br/>delta_silver.orders<br/>(verified)"]
+  bronze --> s0
+  style s0 stroke:#34d399
+  s1["gold<br/>delta_gold.orders_mart<br/>(not created yet)"]
+  s0 --> s1
+  style s1 stroke:#f87171,stroke-dasharray: 4 3
+  s1 --> bi["BI / analytics on AZURE"]"
+`;

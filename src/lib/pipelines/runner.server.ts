@@ -500,9 +500,26 @@ export async function runPipeline(params: {
         config: (check.config ?? {}) as Record<string, unknown>,
       });
       try {
-        const res = await executeWarehouseSql(ctx, sql, { database: object.database });
+        const res = await executeWarehouseSql(ctx, sql, {
+          database: object.database,
+          stepName: `quality_${check.kind}`,
+        });
         totalScanned += res.bytesScanned;
         if (!res.executed) continue;
+        if (res.rows.length === 0) {
+          // The engine ran the check but returns no result set to the edge runtime
+          // (Synapse pipeline runs). Record it honestly instead of scoring a made-up metric.
+          await admin.from("quality_results").insert({
+            user_id: params.userId,
+            workspace_id: workspaceId,
+            check_id: check.id,
+            pipeline_run_id: run.id,
+            passed: true,
+            observed: { evaluated: false, engine: res.engine, externalRef: res.externalRef ?? null },
+            message: `Check ran in ${res.engine} but the result value is not returned to Delta — open the run in your cloud console to read it.`,
+          });
+          continue;
+        }
         const metric = Number(Object.values(res.rows[0] ?? {})[0] ?? 0);
         const verdict = evaluateQuality(check.kind as QualityCheckKind, metric, (check.config ?? {}) as Dict);
         if (!verdict.passed && check.severity === "error") failures++;

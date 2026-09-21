@@ -17,6 +17,8 @@ import {
   updateSchedule,
 } from "@/lib/platform.functions";
 import { describeCron } from "@/lib/pipelines/cron";
+import { Diagram } from "@/components/Diagram";
+import { pipelineDiagram } from "@/lib/diagrams";
 import { cn } from "@/lib/utils";
 import { DeployPanel } from "@/components/DeployPanel";
 
@@ -34,7 +36,17 @@ export const Route = createFileRoute("/_authenticated/pipelines/$pipelineId")({
   component: PipelineDetail,
 });
 
-type StepLog = { name?: string; layer?: string; executed?: boolean; engine?: string; bytesScanned?: number; note?: string | null; sql?: string };
+type StepLog = {
+  name?: string;
+  layer?: string;
+  executed?: boolean;
+  verified?: boolean;
+  externalRef?: string | null;
+  engine?: string;
+  bytesScanned?: number;
+  note?: string | null;
+  sql?: string;
+};
 
 function PipelineDetail() {
   const { pipelineId } = Route.useParams();
@@ -62,6 +74,7 @@ function PipelineDetail() {
   const pipeline = data?.pipeline;
   const steps = (pipeline?.steps ?? []) as unknown as Array<{ id: string; name: string; layer: string; sql: string; target: { database: string; table: string } }>;
   const cronValue = cron ?? pipeline?.schedule_cron ?? "";
+  const lastStepLogs = ((data?.runs ?? [])[0]?.steps ?? []) as unknown as StepLog[];
 
   const run = useMutation({
     mutationFn: () => runFn({ data: { pipelineId } }),
@@ -163,6 +176,30 @@ function PipelineDetail() {
             </div>
           </Card>
 
+          <Card className="p-4 overflow-x-auto">
+            <Diagram
+              chart={pipelineDiagram({
+                provider: pipeline.provider,
+                bronze: null,
+                steps: steps.map((s) => {
+                  const log = lastStepLogs.find((l) => (l.name ?? l.layer) === s.name || l.layer === s.layer);
+                  return {
+                    name: s.name,
+                    layer: s.layer,
+                    target: s.target,
+                    executed: log?.executed ?? false,
+                    verified: log?.verified ?? false,
+                    engine: log?.engine,
+                  };
+                }),
+              })}
+              title="Pipeline"
+            />
+            <p className="text-xs text-muted-foreground mt-2">
+              Dashed red means the object has not been created in your cloud yet — the SQL exists, the table does not.
+            </p>
+          </Card>
+
           <DeployPanel pipelineId={pipelineId} />
 
           <Card className="p-4 space-y-4">
@@ -247,7 +284,14 @@ function PipelineDetail() {
                   {r.error && <div className="text-xs text-destructive">{r.error}</div>}
                   {stepLogs.map((s, i) => (
                     <div key={i} className="text-xs text-muted-foreground">
-                      {s.name} · {s.executed ? `${s.engine}, ${((s.bytesScanned ?? 0) / 1024 ** 2).toFixed(1)} MB scanned` : s.note ?? "not executed"}
+                      <span className={s.verified ? "text-primary" : "text-amber-400"}>
+                        {s.verified ? "created in cloud" : "not created yet"}
+                      </span>{" "}
+                      · {s.name} ·{" "}
+                      {s.executed
+                        ? `${s.engine}, ${((s.bytesScanned ?? 0) / 1024 ** 2).toFixed(1)} MB scanned`
+                        : (s.note ?? "nothing ran in your cloud account")}
+                      {s.externalRef ? ` · ${s.externalRef}` : ""}
                     </div>
                   ))}
                   {results.map((q) => (

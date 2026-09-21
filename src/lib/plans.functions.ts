@@ -33,6 +33,23 @@ export const getPlan = createServerFn({ method: "GET" })
     return { plan, artifacts: artifacts ?? [] };
   });
 
+/** Saves an edited architecture diagram back onto the plan so it persists. */
+export const savePlanDiagram = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ id: z.string().uuid(), diagram: z.string().max(40000) }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await requireWorkspaceWrite(context.supabase, context.userId);
+    const body = data.diagram.includes("```") ? data.diagram : `\`\`\`mermaid\n${data.diagram.trim()}\n\`\`\``;
+    const { error } = await context.supabase
+      .from("architecture_plans")
+      .update({ diagram_md: body })
+      .eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { saved: true, diagram_md: body };
+  });
+
 export const listConnections = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {

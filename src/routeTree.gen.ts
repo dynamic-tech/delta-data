@@ -25,6 +25,7 @@ import { Route as AuthenticatedGithubRouteImport } from './routes/_authenticated
 import { Route as AuthenticatedConsoleRouteImport } from './routes/_authenticated/console'
 import { Route as AuthenticatedConnectionsRouteImport } from './routes/_authenticated/connections'
 import { Route as AuthenticatedCatalogRouteImport } from './routes/_authenticated/catalog'
+import { Route as AuthenticatedAzureReadinessRouteImport } from './routes/_authenticated/azure-readiness'
 import { Route as AuthenticatedRunsIndexRouteImport } from './routes/_authenticated/runs.index'
 import { Route as AuthenticatedPlansIndexRouteImport } from './routes/_authenticated/plans.index'
 import { Route as AuthenticatedPipelinesIndexRouteImport } from './routes/_authenticated/pipelines.index'
@@ -122,6 +123,12 @@ const AuthenticatedCatalogRoute = AuthenticatedCatalogRouteImport.update({
   path: '/catalog',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedAzureReadinessRoute =
+  AuthenticatedAzureReadinessRouteImport.update({
+    id: '/azure-readiness',
+    path: '/azure-readiness',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedRunsIndexRoute = AuthenticatedRunsIndexRouteImport.update({
   id: '/runs/',
   path: '/runs/',
@@ -198,6 +205,7 @@ const ApiPublicGithubCallbackRoute = ApiPublicGithubCallbackRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/azure-readiness': typeof AuthenticatedAzureReadinessRoute
   '/catalog': typeof AuthenticatedCatalogRoute
   '/connections': typeof AuthenticatedConnectionsRoute
   '/console': typeof AuthenticatedConsoleRoute
@@ -228,6 +236,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/azure-readiness': typeof AuthenticatedAzureReadinessRoute
   '/catalog': typeof AuthenticatedCatalogRoute
   '/connections': typeof AuthenticatedConnectionsRoute
   '/console': typeof AuthenticatedConsoleRoute
@@ -260,6 +269,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
+  '/_authenticated/azure-readiness': typeof AuthenticatedAzureReadinessRoute
   '/_authenticated/catalog': typeof AuthenticatedCatalogRoute
   '/_authenticated/connections': typeof AuthenticatedConnectionsRoute
   '/_authenticated/console': typeof AuthenticatedConsoleRoute
@@ -292,6 +302,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/auth'
+    | '/azure-readiness'
     | '/catalog'
     | '/connections'
     | '/console'
@@ -322,6 +333,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
+    | '/azure-readiness'
     | '/catalog'
     | '/connections'
     | '/console'
@@ -353,6 +365,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/auth'
+    | '/_authenticated/azure-readiness'
     | '/_authenticated/catalog'
     | '/_authenticated/connections'
     | '/_authenticated/console'
@@ -504,6 +517,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedCatalogRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/azure-readiness': {
+      id: '/_authenticated/azure-readiness'
+      path: '/azure-readiness'
+      fullPath: '/azure-readiness'
+      preLoaderRoute: typeof AuthenticatedAzureReadinessRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/runs/': {
       id: '/_authenticated/runs/'
       path: '/runs'
@@ -599,6 +619,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedAzureReadinessRoute: typeof AuthenticatedAzureReadinessRoute
   AuthenticatedCatalogRoute: typeof AuthenticatedCatalogRoute
   AuthenticatedConnectionsRoute: typeof AuthenticatedConnectionsRoute
   AuthenticatedConsoleRoute: typeof AuthenticatedConsoleRoute
@@ -625,6 +646,7 @@ interface AuthenticatedRouteRouteChildren {
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedAzureReadinessRoute: AuthenticatedAzureReadinessRoute,
   AuthenticatedCatalogRoute: AuthenticatedCatalogRoute,
   AuthenticatedConnectionsRoute: AuthenticatedConnectionsRoute,
   AuthenticatedConsoleRoute: AuthenticatedConsoleRoute,

@@ -17,6 +17,8 @@ import {
   updateSchedule,
 } from "@/lib/platform.functions";
 import { describeCron } from "@/lib/pipelines/cron";
+import { Diagram } from "@/components/Diagram";
+import { pipelineDiagram } from "@/lib/diagrams";
 import { cn } from "@/lib/utils";
 import { DeployPanel } from "@/components/DeployPanel";
 
@@ -34,7 +36,17 @@ export const Route = createFileRoute("/_authenticated/pipelines/$pipelineId")({
   component: PipelineDetail,
 });
 
-type StepLog = { name?: string; layer?: string; executed?: boolean; engine?: string; bytesScanned?: number; note?: string | null; sql?: string };
+type StepLog = {
+  name?: string;
+  layer?: string;
+  executed?: boolean;
+  verified?: boolean;
+  externalRef?: string | null;
+  engine?: string;
+  bytesScanned?: number;
+  note?: string | null;
+  sql?: string;
+};
 
 function PipelineDetail() {
   const { pipelineId } = Route.useParams();
@@ -161,6 +173,30 @@ function PipelineDetail() {
               {pipeline.enabled ? "enabled" : "paused"}
               {pipeline.next_run_at ? ` · next ${new Date(pipeline.next_run_at).toLocaleString()}` : ""}
             </div>
+          </Card>
+
+          <Card className="p-4 overflow-x-auto">
+            <Diagram
+              chart={pipelineDiagram({
+                provider: pipeline.provider,
+                bronze: null,
+                steps: steps.map((s) => {
+                  const log = lastStepLogs.find((l) => (l.name ?? l.layer) === s.name || l.layer === s.layer);
+                  return {
+                    name: s.name,
+                    layer: s.layer,
+                    target: s.target,
+                    executed: log?.executed ?? false,
+                    verified: log?.verified ?? false,
+                    engine: log?.engine,
+                  };
+                }),
+              })}
+              title="Pipeline"
+            />
+            <p className="text-xs text-muted-foreground mt-2">
+              Dashed red means the object has not been created in your cloud yet — the SQL exists, the table does not.
+            </p>
           </Card>
 
           <DeployPanel pipelineId={pipelineId} />

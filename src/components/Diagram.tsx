@@ -3,11 +3,18 @@ import mermaid from "mermaid";
 import { Button } from "@/components/ui/button";
 import { Copy, Download, ZoomIn, ZoomOut, Pencil, Check, X } from "lucide-react";
 import { toast } from "sonner";
+import { prepareMermaid } from "@/lib/mermaid-source";
 
 let initialised = false;
 function ensureInit() {
   if (initialised) return;
-  mermaid.initialize({ startOnLoad: false, theme: "dark", securityLevel: "loose" });
+  mermaid.initialize({
+    startOnLoad: false,
+    theme: "dark",
+    securityLevel: "loose",
+    suppressErrorRendering: true,
+    flowchart: { htmlLabels: true },
+  });
   initialised = true;
 }
 
@@ -38,19 +45,32 @@ export function Diagram({
   useEffect(() => {
     ensureInit();
     let alive = true;
-    const id = `m${Math.random().toString(36).slice(2)}`;
-    mermaid
-      .render(id, chart)
-      .then((res) => {
-        if (!alive) return;
-        setSvg(res.svg);
-        setError(null);
-      })
-      .catch((err: unknown) => {
-        if (!alive) return;
-        setSvg(null);
-        setError(err instanceof Error ? err.message : "This diagram could not be drawn.");
-      });
+    const attempts = [prepareMermaid(chart), chart.trim()].filter((c, i, all) => c && all.indexOf(c) === i);
+
+    (async () => {
+      let lastError: unknown = null;
+      for (const source of attempts) {
+        const id = `m${Math.random().toString(36).slice(2)}`;
+        try {
+          const res = await mermaid.render(id, source);
+          if (!alive) return;
+          setSvg(res.svg);
+          setError(null);
+          return;
+        } catch (err) {
+          lastError = err;
+        } finally {
+          document.getElementById(id)?.remove();
+          document.getElementById(`d${id}`)?.remove();
+        }
+      }
+      if (!alive) return;
+      setSvg(null);
+      setError(
+        lastError instanceof Error ? lastError.message : attempts.length ? "This diagram could not be drawn." : "Empty diagram.",
+      );
+    })();
+
     return () => {
       alive = false;
     };
@@ -117,7 +137,10 @@ export function Diagram({
         </Button>
       </div>
       {error ? (
-        <pre className="rounded bg-muted p-2 text-xs text-destructive">{error}</pre>
+        <div className="rounded-md border border-destructive/40 bg-muted/40 p-2 text-xs">
+          <div className="text-destructive">This diagram could not be drawn: {error}</div>
+          <pre className="mt-2 max-h-48 overflow-auto font-mono text-[11px] text-muted-foreground">{chart}</pre>
+        </div>
       ) : (
         <div className="overflow-auto rounded-md border border-border/60 p-2">
           <div

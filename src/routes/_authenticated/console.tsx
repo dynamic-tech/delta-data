@@ -16,6 +16,8 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { RefreshCw, RotateCcw, ExternalLink } from "lucide-react";
 import type { LiveResource } from "@/lib/deploy/live";
+import { Diagram } from "@/components/Diagram";
+import { deploymentDiagram } from "@/lib/diagrams";
 
 type LiveState = LiveResource["state"];
 
@@ -252,6 +254,23 @@ function ConsolePage() {
                         <div className="text-[10px] text-muted-foreground">
                           Checked {new Date(live.checkedAt).toLocaleTimeString()}
                         </div>
+                      )}
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <Diagram
+                        chart={deploymentDiagram({
+                          provider: d.provider,
+                          providerStatus: live?.providerStatus ?? d.status,
+                          resources: resources.map((r) => ({ name: r.name, type: r.type, state: r.state })),
+                        })}
+                        title="Deployed objects"
+                      />
+                      {!liveResources.length && (
+                        <p className="text-xs text-amber-400 mt-1">
+                          These are Delta's own records, not a live read of your cloud — press Refresh to confirm what
+                          exists.
+                        </p>
                       )}
                     </div>
 

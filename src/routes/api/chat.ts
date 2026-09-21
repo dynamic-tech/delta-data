@@ -8,7 +8,7 @@ import {
 } from "ai";
 import { z } from "zod";
 import { createLovableAiGatewayProvider } from "@/lib/ai-gateway.server";
-import { DATA_ENGINEER_SYSTEM_PROMPT, PLATFORM_DOCTRINE, ARTIFACT_FIDELITY } from "@/lib/system-prompt";
+import { DATA_ENGINEER_SYSTEM_PROMPT, PLATFORM_DOCTRINE, ARTIFACT_FIDELITY, VERIFIED_OBJECTS } from "@/lib/system-prompt";
 import { compareAllClouds, estimateCost, type CloudProvider, type Pattern, type Tier } from "@/lib/cost-tables";
 import { prepareContext, type ContextMessage } from "@/lib/chat-context";
 import {
@@ -243,7 +243,7 @@ export const Route = createFileRoute("/api/chat")({
 
         const result = streamText({
           model,
-          system: `${DATA_ENGINEER_SYSTEM_PROMPT}\n${PLATFORM_DOCTRINE}\n${ARTIFACT_FIDELITY}${repoContext}`,
+          system: `${DATA_ENGINEER_SYSTEM_PROMPT}\n${PLATFORM_DOCTRINE}\n${ARTIFACT_FIDELITY}\n${VERIFIED_OBJECTS}${repoContext}`,
           messages: await convertToModelMessages(prepared.messages as unknown as UIMessage[]),
           stopWhen: stepCountIs(50),
           abortSignal: request.signal,
@@ -652,6 +652,23 @@ export const Route = createFileRoute("/api/chat")({
                   });
                 } catch (err) {
                   return { error: err instanceof Error ? err.message : String(err) };
+                }
+              },
+            }),
+            checkAzureReadiness: tool({
+              description:
+                "Ask Azure itself whether every prerequisite for Delta is in place for one Azure connection (app registration, subscription, resource group, role assignment, resource providers, storage account, Key Vault, Synapse workspace). Run this before any Azure deployment.",
+              inputSchema: z.object({ connectionId: z.string().uuid() }),
+              execute: async ({ connectionId }) => {
+                try {
+                  const { loadCredentials } = await import("@/lib/crypto/credentials.server");
+                  const cred = await loadCredentials(connectionId, { workspaceId, userId });
+                  if (!cred) return { error: "No credentials stored for that Azure account yet.", verified: false };
+                  const { checkAzureReadiness } = await import("@/lib/cloud/readiness.server");
+                  const report = await checkAzureReadiness({ connectionId, credentials: cred });
+                  return { ...report, verified: true };
+                } catch (err) {
+                  return { error: err instanceof Error ? err.message : String(err), verified: false };
                 }
               },
             }),

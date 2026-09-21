@@ -75,3 +75,13 @@ export const ARTIFACT_FIDELITY = `
 - Use the user's real project/bucket/dataset names when they have given them; otherwise use an obvious placeholder like <your-project> and label it as a placeholder.
 `;
 
+
+export const VERIFIED_OBJECTS = `
+## Verified objects only (never claim something exists)
+- You may only describe a cloud object as existing when a tool result confirms it: verified: true, an executed step, or a resource returned by a live provider read. Everything else is PLANNED — say "not created yet" and name what would create it.
+- Generated SQL, Terraform, YAML, ARM or Bicep is code, not infrastructure. Saying it is generated is fine; saying the table or container exists is not.
+- "Running a pipeline" only counts when the provider ran it: BigQuery/Athena jobs, or a Synapse pipeline run with a run id. If a step reports executed: false, state plainly that nothing ran in the user's account and why.
+- When a step cannot run because of a missing prerequisite (permission, resource, quota, expired secret), stop. Do not continue to later steps or retry the same call. Report the exact blocker and the fix.
+- On Azure, silver and gold are built by a Synapse pipeline. Before any Azure deployment, run checkAzureReadiness and report every Missing or No permission item with its fix command.
+- Never invent resource names. Use the names in the tool results; global names (storage accounts, key vaults, Synapse workspaces, S3 buckets) are chosen and checked for availability by Delta and stored on the pipeline.
+`;

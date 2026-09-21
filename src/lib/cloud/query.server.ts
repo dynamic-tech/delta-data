@@ -128,7 +128,14 @@ async function runAthena(ctx: QueryContext, sql: string, database?: string): Pro
   const rows = results.ResultSet.Rows.slice(1).map((r) =>
     Object.fromEntries(cols.map((name, i) => [name, r.Data[i]?.VarCharValue ?? null])),
   );
-  return { executed: true, rows, bytesScanned: bytes, engine: "athena" };
+  return {
+    executed: true,
+    rows,
+    bytesScanned: bytes,
+    engine: "athena",
+    externalRef: start.QueryExecutionId,
+    note: `Executed by Athena query ${start.QueryExecutionId} (${bytes} bytes scanned).`,
+  };
 }
 
 function sanitizeActivity(name: string) {

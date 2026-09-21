@@ -60,12 +60,22 @@ function PlanDetailPage() {
             </div>
           </div>
 
-          {plan.diagram_md && (
-            <Card className="p-4">
-              <h2 className="text-sm font-semibold text-muted-foreground mb-2">Architecture</h2>
-              <Markdown>{plan.diagram_md}</Markdown>
-            </Card>
-          )}
+          <Card className="p-4">
+            <h2 className="text-sm font-semibold text-muted-foreground mb-2">Architecture</h2>
+            <DiagramEditor
+              title="Architecture"
+              chart={mermaidSource(plan.diagram_md) || FALLBACK_DIAGRAM}
+              saving={saveDiagram.isPending}
+              onSave={async (next) => {
+                await saveDiagram.mutateAsync(next);
+              }}
+            />
+            {plan.diagram_md && !mermaidSource(plan.diagram_md) ? (
+              <div className="mt-3 border-t border-border/60 pt-3">
+                <Markdown>{plan.diagram_md}</Markdown>
+              </div>
+            ) : null}
+          </Card>
 
           {plan.rationale && (
             <Card className="p-4">

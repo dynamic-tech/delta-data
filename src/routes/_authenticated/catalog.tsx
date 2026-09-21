@@ -6,7 +6,7 @@ import { AppShell } from "@/components/AppShell";
 import { listCatalog } from "@/lib/platform.functions";
 import { catalogDatasets } from "@/lib/datasets.functions";
 import { Card } from "@/components/ui/card";
-import { Markdown } from "@/components/Markdown";
+import { Diagram } from "@/components/Diagram";
 import { formatBytes } from "@/lib/governance";
 import { ColumnTable, SampleRowsTable } from "@/components/DatasetSchema";
 import { columnNamesFrom, summarizeColumns, type Row } from "@/lib/dataset-columns";
@@ -50,7 +50,7 @@ function CatalogPage() {
   const diagram = useMemo(() => {
     if (objects.length === 0) return null;
     const id = (s: string) => "n" + s.replace(/-/g, "").slice(0, 12);
-    const lines = ["```mermaid", "flowchart LR"];
+    const lines = ["flowchart LR"];
     const byLayer: Record<string, typeof objects> = { bronze: [], silver: [], gold: [] };
     for (const o of objects) (byLayer[o.layer] ??= []).push(o);
     for (const [layer, objs] of Object.entries(byLayer)) {
@@ -65,7 +65,6 @@ function CatalogPage() {
       else if (e.source_label)
         lines.push(`  ${id(e.target_object_id + "src")}[/"${e.source_label}"/] --> ${id(e.target_object_id)}`);
     }
-    lines.push("```");
     return lines.join("\n");
   }, [objects, edges]);
 
@@ -90,8 +89,7 @@ function CatalogPage() {
 
           {diagram && (
             <Card className="p-4 overflow-x-auto">
-              <div className="text-[10px] uppercase tracking-widest text-muted-foreground mb-2">Lineage</div>
-              <Markdown>{diagram}</Markdown>
+              <Diagram chart={diagram} title="Lineage" />
             </Card>
           )}
 

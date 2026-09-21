@@ -11,7 +11,7 @@ export function Markdown({ children }: { children: string }) {
           const match = /language-(\w+)/.exec(className ?? "");
           const lang = match?.[1];
           const text = String(children).replace(/\n$/, "");
-          if (lang === "mermaid") return <Mermaid chart={text} />;
+          if (lang === "mermaid") return <Diagram chart={text} className="my-2" />;
           if (lang) {
             return (
               <pre className="bg-muted rounded-md p-3 overflow-x-auto text-xs font-mono my-2">

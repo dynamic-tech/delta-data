@@ -3,6 +3,7 @@ import mermaid from "mermaid";
 import { Button } from "@/components/ui/button";
 import { Copy, Download, ZoomIn, ZoomOut, Pencil, Check, X } from "lucide-react";
 import { toast } from "sonner";
+import { prepareMermaid } from "@/lib/mermaid-source";
 
 let initialised = false;
 function ensureInit() {
@@ -38,19 +39,32 @@ export function Diagram({
   useEffect(() => {
     ensureInit();
     let alive = true;
-    const id = `m${Math.random().toString(36).slice(2)}`;
-    mermaid
-      .render(id, chart)
-      .then((res) => {
-        if (!alive) return;
-        setSvg(res.svg);
-        setError(null);
-      })
-      .catch((err: unknown) => {
-        if (!alive) return;
-        setSvg(null);
-        setError(err instanceof Error ? err.message : "This diagram could not be drawn.");
-      });
+    const attempts = [prepareMermaid(chart), chart.trim()].filter((c, i, all) => c && all.indexOf(c) === i);
+
+    (async () => {
+      let lastError: unknown = null;
+      for (const source of attempts) {
+        const id = `m${Math.random().toString(36).slice(2)}`;
+        try {
+          const res = await mermaid.render(id, source);
+          if (!alive) return;
+          setSvg(res.svg);
+          setError(null);
+          return;
+        } catch (err) {
+          lastError = err;
+        } finally {
+          document.getElementById(id)?.remove();
+          document.getElementById(`d${id}`)?.remove();
+        }
+      }
+      if (!alive) return;
+      setSvg(null);
+      setError(
+        lastError instanceof Error ? lastError.message : attempts.length ? "This diagram could not be drawn." : "Empty diagram.",
+      );
+    })();
+
     return () => {
       alive = false;
     };

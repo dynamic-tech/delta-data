@@ -388,11 +388,15 @@ export async function runPipeline(params: {
     const columns = toCols(config["columns"]);
     const dialect = dialectForProvider(pipeline.provider);
     const azureCfg = (config["azure"] ?? {}) as Dict;
+    const awsCfg = (config["aws"] ?? {}) as Dict;
     const ctx = {
       provider: pipeline.provider as "aws" | "gcp" | "azure",
       credentials: cred,
       region: connection.region,
-      workBucket: (cred as Record<string, string>)["bucket"] ?? null,
+      workBucket:
+        (awsCfg["bucket"] as string | undefined) ??
+        (config["bucket"] as string | undefined) ??
+        ((cred as Record<string, string>)["bucket"] ?? null),
       synapseWorkspace:
         (azureCfg["synapseWorkspace"] as string | undefined) ??
         ((cred as Record<string, string>)["synapseWorkspace"] ?? null),

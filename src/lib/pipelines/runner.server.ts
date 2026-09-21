@@ -23,7 +23,10 @@ type StepLog = {
   layer: string;
   target: { database: string; table: string };
   executed: boolean;
+  /** true only when the provider confirmed the statement ran in the user's account */
+  verified: boolean;
   engine: string;
+  externalRef: string | null;
   bytesScanned: number;
   ms: number;
   note: string | null;

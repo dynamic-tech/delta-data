@@ -49,7 +49,9 @@ function clampWidth(w: number) {
 }
 
 const NAV_ITEMS = [
+  { to: "/connections", label: "Cloud connections", icon: PlugZap },
   { to: "/datasets", label: "Dataset explorer", icon: Table2 },
+
   { to: "/plans", label: "Plans", icon: LayoutGrid },
   { to: "/runs", label: "Load runs", icon: Rocket },
   { to: "/catalog", label: "Catalog & lineage", icon: Database },
@@ -66,7 +68,6 @@ const NAV_ITEMS = [
   { to: "/team", label: "Team & workspace", icon: Users },
   { to: "/github", label: "GitHub repositories", icon: Github },
   { to: "/profile", label: "Your profile", icon: UserCircle },
-  { to: "/connections", label: "Cloud connections", icon: PlugZap },
 ] as const;
 
 function SideLabel({
@@ -277,20 +278,25 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
               </button>
             </SideLabel>
           )}
-          {!navCollapsed && NAV_ITEMS.map((item) => (
-            <SideLabel key={item.to} collapsed={isCollapsed} label={item.label}>
-              <Link
-                to={item.to}
-                onClick={onNavigate}
-                className={cn(
-                  "flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent",
-                  isCollapsed && "justify-center px-0",
-                )}
-              >
-                <item.icon className="size-3.5 shrink-0" /> {!isCollapsed && item.label}
-              </Link>
-            </SideLabel>
-          ))}
+          {!navCollapsed && (
+            <div className="max-h-[45vh] overflow-y-auto space-y-0.5 pr-0.5">
+              {NAV_ITEMS.map((item) => (
+                <SideLabel key={item.to} collapsed={isCollapsed} label={item.label}>
+                  <Link
+                    to={item.to}
+                    onClick={onNavigate}
+                    className={cn(
+                      "flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-accent",
+                      isCollapsed && "justify-center px-0",
+                    )}
+                  >
+                    <item.icon className="size-3.5 shrink-0" /> {!isCollapsed && item.label}
+                  </Link>
+                </SideLabel>
+              ))}
+            </div>
+          )}
+
           <SideLabel collapsed={isCollapsed} label="Sign out">
             <button
               onClick={onSignOut}

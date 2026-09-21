@@ -74,6 +74,7 @@ function PipelineDetail() {
   const pipeline = data?.pipeline;
   const steps = (pipeline?.steps ?? []) as unknown as Array<{ id: string; name: string; layer: string; sql: string; target: { database: string; table: string } }>;
   const cronValue = cron ?? pipeline?.schedule_cron ?? "";
+  const lastStepLogs = ((data?.runs ?? [])[0]?.steps ?? []) as unknown as StepLog[];
 
   const run = useMutation({
     mutationFn: () => runFn({ data: { pipelineId } }),

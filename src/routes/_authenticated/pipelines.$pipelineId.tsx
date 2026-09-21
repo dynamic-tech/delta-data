@@ -284,7 +284,14 @@ function PipelineDetail() {
                   {r.error && <div className="text-xs text-destructive">{r.error}</div>}
                   {stepLogs.map((s, i) => (
                     <div key={i} className="text-xs text-muted-foreground">
-                      {s.name} · {s.executed ? `${s.engine}, ${((s.bytesScanned ?? 0) / 1024 ** 2).toFixed(1)} MB scanned` : s.note ?? "not executed"}
+                      <span className={s.verified ? "text-primary" : "text-amber-400"}>
+                        {s.verified ? "created in cloud" : "not created yet"}
+                      </span>{" "}
+                      · {s.name} ·{" "}
+                      {s.executed
+                        ? `${s.engine}, ${((s.bytesScanned ?? 0) / 1024 ** 2).toFixed(1)} MB scanned`
+                        : (s.note ?? "nothing ran in your cloud account")}
+                      {s.externalRef ? ` · ${s.externalRef}` : ""}
                     </div>
                   ))}
                   {results.map((q) => (

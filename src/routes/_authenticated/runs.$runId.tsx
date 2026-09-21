@@ -5,6 +5,8 @@ import { AppShell } from "@/components/AppShell";
 import { getRun } from "@/lib/loads.functions";
 import { Card } from "@/components/ui/card";
 import { DeployPanel } from "@/components/DeployPanel";
+import { Diagram } from "@/components/Diagram";
+import { loadDiagram } from "@/lib/diagrams";
 
 export const Route = createFileRoute("/_authenticated/runs/$runId")({
   head: () => ({
@@ -52,6 +54,23 @@ function RunDetail() {
               {typeof target.bucket === "string" && <div>bucket: {target.bucket}</div>}
               {typeof target.database === "string" && <div>database: {target.database}</div>}
               {typeof target.table === "string" && <div>table: {target.table}</div>}
+            </Card>
+          )}
+
+          {run && (
+            <Card className="p-4 overflow-x-auto">
+              <Diagram
+                chart={loadDiagram({
+                  provider: run.provider,
+                  location: typeof target.location === "string" ? target.location : null,
+                  warehouse:
+                    typeof target.database === "string" && typeof target.table === "string"
+                      ? `${target.database}.${target.table}`
+                      : null,
+                  status: run.status,
+                })}
+                title="What this run created"
+              />
             </Card>
           )}
 

@@ -648,7 +648,12 @@ export async function executeDeployment(args: {
       const cfg = (p?.config ?? {}) as Record<string, unknown>;
       await args.sb
         .from("pipelines")
-        .update({ config: { ...cfg, azure: { ...(cfg["azure"] as object | undefined), ...chosen } } as never })
+        .update({
+          config: {
+            ...cfg,
+            [spec.provider]: { ...(cfg[spec.provider] as object | undefined), ...chosen },
+          } as never,
+        })
         .eq("id", args.pipelineId);
     }
     await args.sb

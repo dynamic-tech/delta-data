@@ -249,16 +249,135 @@ async function azureToken(cred: Cred) {
   return (await res.json() as { access_token: string }).access_token;
 }
 
+/** Resolve the globally-unique Azure names, checking availability with Azure before using them. */
+async function resolveAzureNames(
+  spec: DeploySpec,
+  cred: Cred,
+  token: string,
+  subscription: string,
+  seed: string,
+  log: Log,
+) {
+  const {
+    azureKeyVaultAvailable,
+    azureStorageAccountAvailable,
+    azureSynapseWorkspaceAvailable,
+    pickAvailableName,
+  } = await import("@/lib/cloud/naming.server");
+
+  const existingAccount = (spec.azureAccount || String(cred["storageAccount"] ?? "")).replace(/[^a-z0-9]/g, "").slice(0, 24);
+  let storageAccount = existingAccount;
+  if (!storageAccount) {
+    const picked = await pickAvailableName("azure-storage-account", `delta${spec.projectName}`, seed, (n) =>
+      azureStorageAccountAvailable(token, subscription, n),
+    );
+    if (!picked.available) {
+      throw new Error(
+        `Could not find a free storage account name (tried ${picked.tried.join(", ")})${picked.reason ? `: ${picked.reason}` : ""}.`,
+      );
+    }
+    storageAccount = picked.name;
+    await log("names", `Reserved storage account name ${storageAccount}`);
+  }
+
+  const vaultPick = await pickAvailableName(
+    "azure-key-vault",
+    `delta-${spec.projectName}-kv`,
+    seed,
+    (n) => azureKeyVaultAvailable(token, subscription, n),
+  );
+  const workspacePick = await pickAvailableName(
+    "azure-synapse-workspace",
+    `delta-${spec.projectName}-syn`,
+    seed,
+    (n) => azureSynapseWorkspaceAvailable(token, subscription, n),
+  );
+
+  const keyVault = spec.azureKeyVault || (vaultPick.available ? vaultPick.name : null);
+  const synapseWorkspace = spec.azureSynapseWorkspace || (workspacePick.available ? workspacePick.name : null);
+  if (!keyVault) await log("names", `Skipping Key Vault: no free name available (${vaultPick.reason ?? "name taken"})`, { level: "warn" });
+  if (!synapseWorkspace) {
+    await log("names", `Skipping Synapse workspace: no free name available (${workspacePick.reason ?? "name taken"})`, {
+      level: "warn",
+    });
+  }
+  return { storageAccount, keyVault, synapseWorkspace };
+}
+
+/** Creates the Synapse linked service, the medallion pipeline and its schedule, then runs it once. */
+async function applySynapseObjects(
+  spec: DeploySpec,
+  cred: Cred,
+  workspace: string,
+  log: Log,
+): Promise<Array<{ kind: string; id: string; status: string }>> {
+  const {
+    azureAccessToken,
+    ensureScheduleTrigger,
+    ensureScriptPipeline,
+    ensureServerlessLinkedService,
+    runPipelineAndWait,
+    synapseAuthFrom,
+  } = await import("@/lib/cloud/synapse.server");
+
+  const auth = synapseAuthFrom(cred as Record<string, unknown>);
+  if (!auth) return [];
+  const target = { ...auth, workspace };
+  const out: Array<{ kind: string; id: string; status: string }> = [];
+
+  await log("synapse:auth", `Signing in to Synapse workspace ${workspace}`);
+  const token = await azureAccessToken(auth, "dev");
+  await ensureServerlessLinkedService(target, token);
+  out.push({ kind: "synapse-linked-service", id: "DeltaServerlessSql", status: "created" });
+
+  const scripts = spec.steps.map((s) => ({
+    name: `${s.layer}_${s.target.table}`.replace(/[^A-Za-z0-9_ ]+/g, "_").slice(0, 55),
+    sql: s.sql,
+  }));
+  if (scripts.length === 0) {
+    await log("synapse:pipeline", "No transformation steps to deploy — only storage was provisioned", { level: "warn" });
+    return out;
+  }
+
+  const pipelineName = `delta_${deploymentName(spec).replace(/-/g, "_")}`.slice(0, 60);
+  await log("synapse:pipeline", `Creating Synapse pipeline ${pipelineName} with ${scripts.length} script step(s)`);
+  await ensureScriptPipeline(target, token, pipelineName, scripts);
+  out.push({ kind: "synapse-pipeline", id: pipelineName, status: "created" });
+
+  await log("synapse:run", `Starting ${pipelineName} so the silver/gold tables are really built`);
+  const run = await runPipelineAndWait(target, token, pipelineName);
+  if (run.status !== "Succeeded") {
+    throw new Error(
+      `Synapse pipeline run ${run.runId} finished as ${run.status}${run.message ? `: ${run.message}` : ""}. Nothing beyond storage was created.`,
+    );
+  }
+  await log("synapse:run", `Pipeline run ${run.runId} succeeded in ${Math.round(run.durationMs / 1000)}s`);
+  out.push({ kind: "synapse-pipeline-run", id: run.runId, status: "succeeded" });
+  for (const s of spec.steps) {
+    out.push({ kind: `synapse-${s.layer}-table`, id: `${s.target.database}.${s.target.table}`, status: "created" });
+  }
+
+  if (spec.scheduleCron) {
+    const triggerName = `${pipelineName}_trigger`.slice(0, 60);
+    await log("synapse:trigger", `Creating schedule trigger ${triggerName} (${spec.scheduleCron})`);
+    await ensureScheduleTrigger(target, token, triggerName, pipelineName, spec.scheduleCron);
+    out.push({ kind: "synapse-trigger", id: triggerName, status: "started" });
+  }
+  return out;
+}
+
 async function applyAzure(spec: DeploySpec, cred: Cred, log: Log) {
   const token = await azureToken(cred);
   const subscription = String(cred["subscriptionId"] ?? "");
   const resourceGroup = spec.azureResourceGroup || String(cred["resourceGroup"] ?? "");
-  const account = (spec.azureAccount || String(cred["storageAccount"] ?? "")).replace(/[^a-z0-9]/g, "").slice(0, 24);
   const container = spec.prefix || "bronze";
 
-  if (token && subscription && resourceGroup && account) {
+  if (token && subscription && resourceGroup) {
+    const seed = `${subscription}:${spec.projectName}`;
+    const names = await resolveAzureNames(spec, cred, token, subscription, seed, log);
+    const account = names.storageAccount;
     const name = deploymentName(spec);
-    const template = buildArmTemplate(spec, account);
+    const template = buildArmTemplate(spec, names);
     await log("arm:submit", `Submitting ARM deployment ${name} to resource group ${resourceGroup}`);
     const url = `https://management.azure.com/subscriptions/${subscription}/resourcegroups/${resourceGroup}/providers/Microsoft.Resources/deployments/${name}?api-version=2021-04-01`;
     const put = await fetch(url, {

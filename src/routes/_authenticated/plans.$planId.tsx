@@ -1,21 +1,46 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { AppShell } from "@/components/AppShell";
-import { getPlan } from "@/lib/plans.functions";
+import { getPlan, savePlanDiagram } from "@/lib/plans.functions";
 import { Card } from "@/components/ui/card";
 import { Markdown } from "@/components/Markdown";
+import { DiagramEditor } from "@/components/Diagram";
 import { Button } from "@/components/ui/button";
 import { Download } from "lucide-react";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/plans/$planId")({
   component: PlanDetailPage,
 });
 
+const FALLBACK_DIAGRAM = `flowchart LR
+  src[Source dataset] --> bronze[Bronze - raw landing]
+  bronze --> silver[Silver - cleansed]
+  silver --> gold[Gold - business marts]
+  gold --> bi[BI and analytics]`;
+
+/** Pulls the mermaid source out of a markdown block, when there is one. */
+function mermaidSource(md: string | null): string {
+  if (!md) return "";
+  const m = /```mermaid\s*\n([\s\S]*?)```/.exec(md);
+  return (m?.[1] ?? "").trim();
+}
+
 function PlanDetailPage() {
   const { planId } = Route.useParams();
+  const qc = useQueryClient();
   const getFn = useServerFn(getPlan);
+  const saveDiagramFn = useServerFn(savePlanDiagram);
   const { data } = useQuery({ queryKey: ["plan", planId], queryFn: () => getFn({ data: { id: planId } }) });
+  const saveDiagram = useMutation({
+    mutationFn: (diagram: string) => saveDiagramFn({ data: { id: planId, diagram } }),
+    onSuccess: () => {
+      toast.success("Diagram saved to the plan");
+      void qc.invalidateQueries({ queryKey: ["plan", planId] });
+    },
+    onError: (err: unknown) => toast.error(err instanceof Error ? err.message : String(err)),
+  });
   if (!data) {
     return (
       <AppShell>

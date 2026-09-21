@@ -395,15 +395,30 @@ async function applyAzure(spec: DeploySpec, cred: Cred, log: Log) {
       const state = sj.properties?.provisioningState ?? "Unknown";
       await log("arm:poll", `Deployment state: ${state}`);
       if (state === "Succeeded") {
+        const resources: Array<{ kind: string; id: string; status?: string }> = [
+          { kind: "arm-deployment", id: name, status: "succeeded" },
+          { kind: "storage-account", id: account, status: "created" },
+          { kind: "blob-container", id: container, status: "created" },
+          { kind: "blob-container", id: "silver", status: "created" },
+          { kind: "blob-container", id: "gold", status: "created" },
+        ];
+        if (names.keyVault) resources.push({ kind: "key-vault", id: names.keyVault, status: "created" });
+        if (names.synapseWorkspace) {
+          resources.push({ kind: "synapse-workspace", id: names.synapseWorkspace, status: "created" });
+          resources.push(...(await applySynapseObjects(spec, cred, names.synapseWorkspace, log)));
+        } else {
+          await log(
+            "synapse:skipped",
+            "No Synapse workspace was created, so the silver and gold tables have NOT been built in Azure yet.",
+            { level: "warn" },
+          );
+        }
         return {
           status: "succeeded" as const,
           externalRef: name,
-          resources: [
-            { kind: "arm-deployment", id: name },
-            { kind: "storage-account", id: account },
-            { kind: "blob-container", id: container },
-          ],
+          resources,
           mode: "arm",
+          names,
         };
       }
       if (state === "Failed" || state === "Canceled") {
@@ -415,6 +430,7 @@ async function applyAzure(spec: DeploySpec, cred: Cred, log: Log) {
   }
 
   // Fallback: no service principal — provision what a storage account key allows.
+  const account = (spec.azureAccount || String(cred["storageAccount"] ?? "")).replace(/[^a-z0-9]/g, "").slice(0, 24);
   const key = String(cred["storageAccountKey"] ?? "");
   if (!account || !key) {
     throw new Error(

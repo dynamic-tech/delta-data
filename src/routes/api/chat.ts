@@ -672,6 +672,23 @@ export const Route = createFileRoute("/api/chat")({
                 }
               },
             }),
+            checkAwsReadiness: tool({
+              description:
+                "Ask AWS itself whether every prerequisite for Delta is in place for one AWS connection (access keys, caller identity, region, S3 permission, saved bucket, Glue catalog access, Athena, CloudFormation). Run this before any AWS deployment.",
+              inputSchema: z.object({ connectionId: z.string().uuid() }),
+              execute: async ({ connectionId }) => {
+                try {
+                  const { loadCredentials } = await import("@/lib/crypto/credentials.server");
+                  const cred = await loadCredentials(connectionId, { workspaceId, userId });
+                  if (!cred) return { error: "No credentials stored for that AWS account yet.", verified: false };
+                  const { checkAwsReadiness } = await import("@/lib/cloud/readiness-aws.server");
+                  const report = await checkAwsReadiness({ connectionId, credentials: cred });
+                  return { ...report, verified: true };
+                } catch (err) {
+                  return { error: err instanceof Error ? err.message : String(err), verified: false };
+                }
+              },
+            }),
             listCloudConnections: tool({
               description:
                 "List the cloud provider set-ups available in this workspace (shared plus the member's personal ones), with their ids, providers and whether credentials are stored — use before deployToProvider.",

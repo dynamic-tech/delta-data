@@ -20,7 +20,7 @@ export type ReadinessItem = {
 };
 
 export type ReadinessReport = {
-  provider: "azure";
+  provider: "azure" | "aws";
   connectionId: string;
   checkedAt: string;
   ready: boolean;

@@ -63,12 +63,69 @@ function awsCreds(cred: Cred, region: string): AwsCreds {
   };
 }
 
+/** Resolve the globally-unique S3 bucket name, checking availability with AWS before using it. */
+async function resolveAwsNames(spec: DeploySpec, cred: Cred, creds: AwsCreds, seed: string, log: Log) {
+  const { pickAvailableName, s3BucketAvailable } = await import("@/lib/cloud/naming.server");
+  const { validateName } = await import("@/lib/cloud/naming");
+
+  const existing = (spec.bucket || String(cred["bucket"] ?? "")).trim().toLowerCase();
+  if (existing) {
+    const check = validateName("s3-bucket", existing);
+    if (!check.ok) throw new Error(`The saved bucket name “${existing}” cannot be used: ${check.message}`);
+    spec.bucket = existing;
+    return { bucket: existing };
+  }
+
+  const picked = await pickAvailableName("s3-bucket", `delta-${spec.projectName}`, seed, (n) =>
+    s3BucketAvailable(creds, n),
+  );
+  if (!picked.available) {
+    throw new Error(
+      `Could not find a free S3 bucket name (tried ${picked.tried.join(", ")})${picked.reason ? `: ${picked.reason}` : ""}.`,
+    );
+  }
+  spec.bucket = picked.name;
+  await log("names", `Reserved S3 bucket name ${picked.name}`);
+  return { bucket: picked.name };
+}
+
+/** Builds silver and gold for real by running each step's SQL through Athena. */
+async function applyAthenaSteps(
+  spec: DeploySpec,
+  cred: Cred,
+  region: string,
+  log: Log,
+): Promise<Array<{ kind: string; id: string; status: string }>> {
+  if (spec.steps.length === 0) {
+    await log("athena:steps", "No transformation steps to run — only storage and the bronze table were provisioned", {
+      level: "warn",
+    });
+    return [];
+  }
+  const { executeWarehouseSql } = await import("@/lib/cloud/query.server");
+  const out: Array<{ kind: string; id: string; status: string }> = [];
+  for (const step of spec.steps) {
+    const label = `${step.target.database}.${step.target.table}`;
+    await log("athena:run", `Running ${step.layer} step ${label} in Athena`);
+    const result = await executeWarehouseSql(
+      { provider: "aws", credentials: cred, region, workBucket: spec.bucket },
+      step.sql,
+      { database: step.target.database, stepName: `${step.layer}_${step.target.table}` },
+    );
+    await log("athena:run", `${label} built — ${result.note ?? `query ${result.externalRef ?? "complete"}`}`);
+    out.push({ kind: `glue-${step.layer}-table`, id: label, status: "created" });
+  }
+  return out;
+}
+
 async function applyAws(spec: DeploySpec, cred: Cred, log: Log) {
   const region = spec.region || String(cred["region"] ?? "us-east-1");
   const creds = awsCreds(cred, region);
+  const names = await resolveAwsNames(spec, cred, creds, `${creds.accessKeyId}:${spec.projectName}`, log);
   const stackName = deploymentName(spec);
   const template = JSON.stringify(buildCloudFormationTemplate(spec));
   const url = `https://cloudformation.${region}.amazonaws.com/`;
+
 
   const call = async (params: Record<string, string>) => {
     const body = new URLSearchParams({ Version: "2010-05-15", ...params }).toString();
@@ -104,7 +161,8 @@ async function applyAws(spec: DeploySpec, cred: Cred, log: Log) {
       return {
         status: "succeeded" as const,
         externalRef: stackName,
-        resources: [{ kind: "cloudformation-stack", id: stackName }],
+        resources: await finishAws(spec, cred, creds, stackName, region, log),
+        names,
       };
     }
   }
@@ -123,12 +181,8 @@ async function applyAws(spec: DeploySpec, cred: Cred, log: Log) {
       return {
         status: "succeeded" as const,
         externalRef: stackId,
-        resources: [
-          { kind: "cloudformation-stack", id: stackName },
-          { kind: "s3-bucket", id: spec.bucket },
-          { kind: "glue-table", id: `${spec.bronze.database}.${spec.bronze.table}` },
-          { kind: "athena-workgroup", id: `${stackName}-wg` },
-        ],
+        resources: await finishAws(spec, cred, creds, stackName, region, log),
+        names,
       };
     }
     if (/FAILED|ROLLBACK_COMPLETE/.test(status)) {
@@ -137,7 +191,60 @@ async function applyAws(spec: DeploySpec, cred: Cred, log: Log) {
     }
   }
   await log("cfn:poll", "Still provisioning — use Refresh status to check again", { level: "warn" });
-  return { status: "running" as const, externalRef: stackId, resources: [{ kind: "cloudformation-stack", id: stackName }] };
+  return {
+    status: "running" as const,
+    externalRef: stackId,
+    resources: [{ kind: "cloudformation-stack", id: stackName, status: "creating" }],
+    names,
+  };
+}
+
+/**
+ * Reads every object back from AWS, then runs the silver/gold SQL for real.
+ * Nothing is reported as created unless AWS confirmed it.
+ */
+async function finishAws(
+  spec: DeploySpec,
+  cred: Cred,
+  creds: AwsCreds,
+  stackName: string,
+  region: string,
+  log: Log,
+): Promise<Array<{ kind: string; id: string; status?: string }>> {
+  const { verifyAwsObjects } = await import("@/lib/cloud/aws-verify.server");
+  await log("aws:verify", "Asking AWS which objects actually exist");
+  const verified = await verifyAwsObjects(creds, {
+    bucket: spec.bucket,
+    workgroup: `${stackName}-wg`,
+    databases: Array.from(
+      new Set([spec.bronze.database, spec.silver?.database, spec.gold?.database].filter(Boolean) as string[]),
+    ),
+    tables: [{ database: spec.bronze.database, table: spec.bronze.table }],
+  });
+  for (const r of verified) {
+    if (r.status !== "created") {
+      await log("aws:verify", `${r.kind} ${r.id} is ${r.status === "missing" ? "not there" : "not visible to these keys"}`, {
+        level: "warn",
+      });
+    }
+  }
+
+  const resources: Array<{ kind: string; id: string; status?: string }> = [
+    { kind: "cloudformation-stack", id: stackName, status: "created" },
+    ...verified,
+  ];
+
+  const bucketOk = verified.some((r) => r.kind === "s3-bucket" && r.status === "created");
+  if (!bucketOk) {
+    await log(
+      "athena:skipped",
+      "The S3 bucket could not be confirmed, so the silver and gold tables have NOT been built in AWS yet.",
+      { level: "warn" },
+    );
+    return resources;
+  }
+  resources.push(...(await applyAthenaSteps(spec, cred, region, log)));
+  return resources;
 }
 
 /* ------------------------------------------------------------------ GCP ---- */
@@ -541,7 +648,12 @@ export async function executeDeployment(args: {
       const cfg = (p?.config ?? {}) as Record<string, unknown>;
       await args.sb
         .from("pipelines")
-        .update({ config: { ...cfg, azure: { ...(cfg["azure"] as object | undefined), ...chosen } } as never })
+        .update({
+          config: {
+            ...cfg,
+            [spec.provider]: { ...(cfg[spec.provider] as object | undefined), ...chosen },
+          } as never,
+        })
         .eq("id", args.pipelineId);
     }
     await args.sb

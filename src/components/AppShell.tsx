@@ -57,6 +57,7 @@ const NAV_ITEMS = [
   { to: "/pipelines/new", label: "Build a pipeline", icon: Rocket },
   { to: "/console", label: "Provider console", icon: MonitorPlay },
   { to: "/azure-readiness", label: "Azure readiness", icon: ShieldCheck },
+  { to: "/aws-readiness", label: "AWS readiness", icon: ShieldCheck },
   { to: "/governance", label: "Cost & governance", icon: ShieldCheck },
   { to: "/governance-rules", label: "Governance rules", icon: SlidersHorizontal },
   { to: "/stress", label: "Stress lab", icon: FlaskConical },

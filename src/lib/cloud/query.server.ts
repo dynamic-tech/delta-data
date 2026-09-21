@@ -1,5 +1,12 @@
 import { signedFetch, type AwsCreds } from "./sigv4.server";
 import { gcpAccessToken } from "./gcp.server";
+import {
+  azureAccessToken,
+  ensureScriptPipeline,
+  ensureServerlessLinkedService,
+  runPipelineAndWait,
+  synapseAuthFrom,
+} from "./synapse.server";
 import type { Provider } from "./types";
 
 export type QueryResult = {
@@ -8,6 +15,8 @@ export type QueryResult = {
   bytesScanned: number;
   engine: string;
   note?: string;
+  /** Provider-side identifier for the execution (Synapse pipeline run id, Athena query id). */
+  externalRef?: string | null;
 };
 
 export type QueryContext = {
@@ -16,6 +25,8 @@ export type QueryContext = {
   region?: string | null;
   /** S3 bucket used for Athena query results (AWS only) */
   workBucket?: string | null;
+  /** Synapse workspace provisioned for this pipeline (Azure only) */
+  synapseWorkspace?: string | null;
 };
 
 function sleep(ms: number) {
@@ -120,23 +131,57 @@ async function runAthena(ctx: QueryContext, sql: string, database?: string): Pro
   return { executed: true, rows, bytesScanned: bytes, engine: "athena" };
 }
 
+function sanitizeActivity(name: string) {
+  return name.replace(/[^A-Za-z0-9_ ]+/g, " ").trim().slice(0, 55) || "delta_step";
+}
+
 /**
- * Executes SQL against the connected warehouse.
- * Azure Synapse serverless has no REST query endpoint reachable from the edge runtime,
- * so Azure returns the SQL as a script to run, rather than pretending to execute it.
+ * Azure: the SQL is executed by a Synapse pipeline in the user's workspace.
+ * Delta creates/updates the pipeline, starts a run, and reports what Azure says.
  */
+async function runSynapse(ctx: QueryContext, sql: string, stepName?: string): Promise<QueryResult> {
+  const auth = synapseAuthFrom(ctx.credentials);
+  if (!auth) {
+    throw new Error(
+      "Azure needs an app registration (tenant id, client id, client secret) before Delta can run SQL in Synapse. Add it on the Cloud connections page.",
+    );
+  }
+  const workspace = ctx.synapseWorkspace || String(ctx.credentials["synapseWorkspace"] ?? "");
+  if (!workspace) {
+    throw new Error(
+      "No Synapse workspace has been provisioned for this pipeline yet. Deploy the pipeline to Azure first — Delta will not report transformations it has not run.",
+    );
+  }
+  const target = { ...auth, workspace };
+  const token = await azureAccessToken(auth, "dev");
+  await ensureServerlessLinkedService(target, token);
+  const activity = sanitizeActivity(stepName ?? "delta_step");
+  const pipelineName = `delta_${activity.replace(/\s+/g, "_").toLowerCase()}`.slice(0, 60);
+  await ensureScriptPipeline(target, token, pipelineName, [{ name: activity, sql }]);
+  const run = await runPipelineAndWait(target, token, pipelineName);
+
+  if (run.status !== "Succeeded") {
+    throw new Error(
+      `Synapse pipeline run ${run.runId} finished as ${run.status}${run.message ? `: ${run.message}` : ""}.`,
+    );
+  }
+  return {
+    executed: true,
+    rows: [],
+    bytesScanned: 0,
+    engine: "synapse-pipeline",
+    externalRef: run.runId,
+    note: `Executed by Synapse pipeline ${pipelineName} (run ${run.runId}) in ${Math.round(run.durationMs / 1000)}s.`,
+  };
+}
+
+/** Executes SQL against the connected warehouse: BigQuery, Athena, or a Synapse pipeline. */
 export async function executeWarehouseSql(
   ctx: QueryContext,
   sql: string,
-  opts?: { database?: string },
+  opts?: { database?: string; stepName?: string },
 ): Promise<QueryResult> {
   if (ctx.provider === "gcp") return runBigQuery(ctx, sql);
   if (ctx.provider === "aws") return runAthena(ctx, sql, opts?.database);
-  return {
-    executed: false,
-    rows: [],
-    bytesScanned: 0,
-    engine: "synapse",
-    note: "Azure Synapse SQL must be run in your Synapse workspace — the statement was generated and stored, not executed.",
-  };
+  return runSynapse(ctx, sql, opts?.stepName);
 }

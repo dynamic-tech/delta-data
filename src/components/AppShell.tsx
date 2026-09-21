@@ -49,7 +49,9 @@ function clampWidth(w: number) {
 }
 
 const NAV_ITEMS = [
+  { to: "/connections", label: "Cloud connections", icon: PlugZap },
   { to: "/datasets", label: "Dataset explorer", icon: Table2 },
+
   { to: "/plans", label: "Plans", icon: LayoutGrid },
   { to: "/runs", label: "Load runs", icon: Rocket },
   { to: "/catalog", label: "Catalog & lineage", icon: Database },

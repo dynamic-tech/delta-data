@@ -788,6 +788,3 @@ export async function refreshDeploymentStatus(args: {
     ...(v.unavailable ? { unavailable: v.unavailable } : {}),
   };
 }
-
-  return { status, error };
-}

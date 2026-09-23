@@ -18,6 +18,9 @@ import type { DeploySpec } from "@/lib/deploy/package";
 import { signedFetch, type AwsCreds } from "@/lib/cloud/sigv4.server";
 import { azureBlobFetch } from "@/lib/cloud/azure.server";
 import { gcpAccessToken } from "@/lib/cloud/gcp.server";
+import type { TenantPin } from "@/lib/cloud/tenant-pin";
+import { VERIFY_WINDOW_MS } from "@/lib/deploy/verify";
+
 
 type Client = SupabaseClient<Database>;
 type Cred = Record<string, unknown>;

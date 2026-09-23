@@ -141,10 +141,22 @@ async function azureToken(cred: Cred) {
 }
 
 async function inspectAzure(args: { cred: Cred; deployment: string }): Promise<Omit<LiveDeployment, "deploymentId" | "provider" | "checkedAt">> {
+  const { isBlockedTenant, blockedTenantMessage } = await import("@/lib/cloud/tenant-pin");
+  if (isBlockedTenant(args.cred["tenantId"])) {
+    return {
+      providerStatus: "blocked directory",
+      status: "failed",
+      externalRef: args.deployment,
+      detail: blockedTenantMessage(args.cred["tenantId"]),
+      resources: [],
+      unavailable: blockedTenantMessage(args.cred["tenantId"]),
+    };
+  }
   const token = await azureToken(args.cred);
   const subscription = String(args.cred["subscriptionId"] ?? "");
   const rg = String(args.cred["resourceGroup"] ?? "");
   if (!token || !subscription || !rg) {
+
     return {
       providerStatus: "unavailable",
       status: "unknown",

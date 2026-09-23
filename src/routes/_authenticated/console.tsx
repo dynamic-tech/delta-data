@@ -264,6 +264,21 @@ function ConsolePage() {
                       {d.provider.toUpperCase()} · {d.mode} · started {new Date(d.started_at).toLocaleString()} ·{" "}
                       {duration(d.started_at, d.finished_at)}
                     </div>
+                    <div className="text-xs mt-1">
+                      {d.status === "succeeded" && d.verified_at ? (
+                        <span className="text-primary inline-flex items-center gap-1">
+                          <ShieldCheck className="size-3.5" /> Resources confirmed in {d.provider.toUpperCase()} at{" "}
+                          {new Date(d.verified_at).toLocaleTimeString()}
+                        </span>
+                      ) : d.status === "running" || d.status === "pending" ? (
+                        <span className="text-muted-foreground">
+                          Waiting for {d.provider.toUpperCase()} to confirm the resources
+                          {d.verify_deadline_at ? ` — ${verifyCountdown(d.verify_deadline_at)}` : ""}
+                        </span>
+                      ) : d.needs_fix ? (
+                        <span className="text-destructive">Resources were never confirmed — needs a fix</span>
+                      ) : null}
+                    </div>
                     {d.error && <div className="text-xs text-destructive mt-1">{d.error}</div>}
                   </button>
                   <span
@@ -272,15 +287,51 @@ function ConsolePage() {
                       statusStyle[d.status] ?? statusStyle["pending"],
                     )}
                   >
-                    {d.status}
+                    {d.status === "running" ? "verifying" : d.status}
                   </span>
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => onRefresh(d.id)}>
                     <RefreshCw className="size-3.5 mr-1" /> Refresh
                   </Button>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => onValidate(d.id)}>
+                    <FileCheck2 className="size-3.5 mr-1" /> Validate code
+                  </Button>
+                  {(d.needs_fix || d.status === "failed") && (
+                    <Button size="sm" disabled={busy} onClick={() => onDiagnose(d.id)}>
+                      <Wrench className="size-3.5 mr-1" /> Fix with AI
+                    </Button>
+                  )}
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => onRestart(d.id)}>
-                    <RotateCcw className="size-3.5 mr-1" /> Restart
+                    <RotateCcw className="size-3.5 mr-1" />{" "}
+                    {d.needs_fix || d.status === "failed" ? "Redeploy" : "Restart"}
                   </Button>
                 </div>
+
+                {validation?.id === d.id && (
+                  <div className="mt-3 rounded-md border border-border/60 p-3 text-xs space-y-1">
+                    <div className={validation.report.ok ? "text-primary" : "text-destructive"}>{validation.summary}</div>
+                    {validation.report.issues.slice(0, 8).map((i, idx) => (
+                      <div key={`${i.file}-${idx}`} className={i.level === "error" ? "text-destructive" : "text-amber-400"}>
+                        <span className="font-mono">{i.file}</span> — {i.message}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {diagnosis?.id === d.id && (
+                  <div className="mt-3 rounded-md border border-border/60 p-3 text-xs space-y-2">
+                    <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Suggested fix</div>
+                    <div className="text-foreground">{diagnosis.cause}</div>
+                    <ol className="list-decimal pl-4 space-y-1 text-muted-foreground">
+                      {diagnosis.steps.map((s, idx) => (
+                        <li key={idx}>{s}</li>
+                      ))}
+                    </ol>
+                    <Button size="sm" variant="outline" disabled={busy} onClick={() => onRestart(d.id)}>
+                      <RotateCcw className="size-3.5 mr-1" /> Redeploy now
+                    </Button>
+                  </div>
+                )}
+
 
                 {selected === d.id && detail && (
                   <div className="mt-4 space-y-4 border-t border-border/60 pt-4">

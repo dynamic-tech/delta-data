@@ -750,7 +750,7 @@ export async function executeDeployment(args: {
     await log("failed", message, { level: "error" });
     await args.sb
       .from("cloud_deployments")
-      .update({ status: "failed", error: message, finished_at: new Date().toISOString() })
+      .update({ status: "failed", error: message, needs_fix: true, finished_at: new Date().toISOString() })
       .eq("id", dep.id);
     return {
       deploymentId: dep.id,
@@ -764,72 +764,30 @@ export async function executeDeployment(args: {
   }
 }
 
-/** Re-check a deployment that was still provisioning when the request returned. */
+/**
+ * Re-checks a deployment against the provider: the resources must read back as
+ * present before it is called succeeded, and the one-hour window applies.
+ */
 export async function refreshDeploymentStatus(args: {
   sb: Client;
   userId: string;
   workspaceId: string;
   deploymentId: string;
 }) {
-  const { data: dep } = await args.sb
-    .from("cloud_deployments")
-    .select("id, provider, mode, status, connection_id, external_ref, project_name")
-    .eq("id", args.deploymentId)
-    .maybeSingle();
-  if (!dep) throw new Error("Deployment not found");
-  if (dep.status !== "running" || !dep.connection_id || !dep.external_ref) return { status: dep.status };
+  const { verifyDeployment } = await import("@/lib/deploy/verify.server");
+  const v = await verifyDeployment(args);
+  return {
+    status: v.status,
+    error: v.status === "failed" ? v.reason : null,
+    verified: v.verified,
+    needsFix: v.needsFix,
+    reason: v.reason,
+    remainingMs: v.remainingMs,
+    pending: v.pending,
+    missing: v.missing,
+    ...(v.unavailable ? { unavailable: v.unavailable } : {}),
+  };
+}
 
-  const { loadCredentials } = await import("@/lib/crypto/credentials.server");
-  const cred = await loadCredentials(dep.connection_id, { workspaceId: args.workspaceId, userId: args.userId });
-  if (!cred) return { status: dep.status };
-
-  let status = dep.status;
-  let error: string | null = null;
-
-  if (dep.provider === "aws") {
-    const { data: conn } = await args.sb.from("cloud_connections").select("region").eq("id", dep.connection_id).maybeSingle();
-    const region = conn?.region || String(cred["region"] ?? "us-east-1");
-    const res = await signedFetch(awsCreds(cred, region), "cloudformation", {
-      url: `https://cloudformation.${region}.amazonaws.com/`,
-      method: "POST",
-      body: new URLSearchParams({
-        Version: "2010-05-15",
-        Action: "DescribeStacks",
-        StackName: dep.external_ref,
-      }).toString(),
-      headers: { "content-type": "application/x-www-form-urlencoded; charset=utf-8" },
-    });
-    const t = await bodyText(res);
-    const st = xml("StackStatus", t) ?? "UNKNOWN";
-    if (TERMINAL_OK.includes(st)) status = "succeeded";
-    else if (/FAILED|ROLLBACK_COMPLETE/.test(st)) {
-      status = "failed";
-      error = xml("StatusReason", t) ?? st;
-    }
-  } else if (dep.provider === "azure") {
-    const token = await azureToken(cred);
-    const subscription = String(cred["subscriptionId"] ?? "");
-    const rg = String(cred["resourceGroup"] ?? "");
-    if (token && subscription && rg) {
-      const res = await fetch(
-        `https://management.azure.com/subscriptions/${subscription}/resourcegroups/${rg}/providers/Microsoft.Resources/deployments/${dep.external_ref}?api-version=2021-04-01`,
-        { headers: { authorization: `Bearer ${token}` } },
-      );
-      const sj = (await res.json()) as { properties?: { provisioningState?: string; error?: { message?: string } } };
-      const state = sj.properties?.provisioningState;
-      if (state === "Succeeded") status = "succeeded";
-      else if (state === "Failed" || state === "Canceled") {
-        status = "failed";
-        error = sj.properties?.error?.message ?? state;
-      }
-    }
-  }
-
-  if (status !== dep.status) {
-    await args.sb
-      .from("cloud_deployments")
-      .update({ status, error, finished_at: status === "running" ? null : new Date().toISOString() })
-      .eq("id", dep.id);
-  }
   return { status, error };
 }

@@ -473,19 +473,38 @@ async function applySynapseObjects(
   return out;
 }
 
-async function applyAzure(spec: DeploySpec, cred: Cred, log: Log) {
-  const token = await azureToken(cred);
-  const subscription = String(cred["subscriptionId"] ?? "");
-  const resourceGroup = spec.azureResourceGroup || String(cred["resourceGroup"] ?? "");
+async function applyAzure(spec: DeploySpec, cred: Cred, log: Log, pin: TenantPin) {
   const container = spec.prefix || "bronze";
+  const hasServicePrincipal = Boolean(cred["tenantId"] && cred["clientId"] && cred["clientSecret"] && cred["subscriptionId"]);
 
-  if (token && subscription && resourceGroup) {
+  if (hasServicePrincipal) {
+    // Blocked directories, pin mismatches and wrong subscriptions stop here — before anything is created.
+    const { resolveAzureTarget, validateArmTemplate } = await import("@/lib/cloud/azure-target.server");
+    const target = await resolveAzureTarget({
+      cred,
+      pin,
+      ...(spec.azureResourceGroup ? { resourceGroup: spec.azureResourceGroup } : {}),
+      log,
+    });
+    const token = target.token;
+    const subscription = target.subscriptionId;
+    const resourceGroup = target.resourceGroup;
+
     const seed = `${subscription}:${spec.projectName}`;
     const names = await resolveAzureNames(spec, cred, token, subscription, seed, log);
     const account = names.storageAccount;
     const name = deploymentName(spec);
     const template = buildArmTemplate(spec, names);
-    await log("arm:submit", `Submitting ARM deployment ${name} to resource group ${resourceGroup}`);
+
+    await log("arm:validate", `Asking Azure to validate ${name} before deploying`);
+    const armCheck = await validateArmTemplate(target, name, template);
+    if (!armCheck.ok) throw new Error(`Azure template validation failed, nothing was deployed: ${armCheck.message}`);
+    await log("arm:validate", "Azure accepted the template");
+
+    await log(
+      "arm:submit",
+      `Submitting ARM deployment ${name} to resource group ${resourceGroup} in subscription ${target.subscriptionName ?? subscription} (directory ${target.tenantId})`,
+    );
     const url = `https://management.azure.com/subscriptions/${subscription}/resourcegroups/${resourceGroup}/providers/Microsoft.Resources/deployments/${name}?api-version=2021-04-01`;
     const put = await fetch(url, {
       method: "PUT",
@@ -494,6 +513,7 @@ async function applyAzure(spec: DeploySpec, cred: Cred, log: Log) {
     });
     const pt = await bodyText(put);
     if (!put.ok) throw new Error(`Azure rejected the deployment (${put.status}): ${pt.slice(0, 600)}`);
+
 
     for (let i = 0; i < 18; i++) {
       await sleep(4000);

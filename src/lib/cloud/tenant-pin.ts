@@ -63,10 +63,14 @@ export function checkTenantPin(
   incoming: { tenantId?: unknown; subscriptionId?: unknown },
   opts: { allowChange?: boolean } = {},
 ): TenantPinCheck {
+  // A blocked directory is refused outright — confirming the change cannot override it.
+  if (isBlockedTenant(incoming.tenantId)) return { ok: false, message: blockedTenantMessage(incoming.tenantId) };
+
   const pinnedTenant = norm(pin.tenantId);
   const pinnedSub = norm(pin.subscriptionId);
   const nextTenant = norm(incoming.tenantId);
   const nextSub = norm(incoming.subscriptionId);
+
 
   const tenantMoved = pinnedTenant != null && nextTenant != null && pinnedTenant !== nextTenant;
   const subMoved = pinnedSub != null && nextSub != null && pinnedSub !== nextSub;

@@ -10,6 +10,14 @@
  * Pure module — shared by the server function and the tests.
  */
 
+/**
+ * Directories that must never be deployed into, whatever a credential says.
+ * 72f988bf-… is Microsoft's own corporate directory: resources must never be
+ * created there.
+ */
+export const MICROSOFT_HOME_TENANT_ID = "72f988bf-86f1-41af-91ab-2d7cd011db47";
+export const BLOCKED_TENANT_IDS: readonly string[] = [MICROSOFT_HOME_TENANT_ID];
+
 export type TenantPin = {
   tenantId: string | null;
   subscriptionId: string | null;
@@ -18,6 +26,20 @@ export type TenantPin = {
 export type TenantPinCheck =
   | { ok: true; pin: TenantPin; changed: boolean }
   | { ok: false; message: string };
+
+/** True when the directory is on the never-deploy list. */
+export function isBlockedTenant(value: unknown): boolean {
+  const id = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return id !== "" && BLOCKED_TENANT_IDS.includes(id);
+}
+
+export function blockedTenantMessage(value: unknown) {
+  return (
+    `Directory (tenant) ${typeof value === "string" ? value.trim() : value} is blocked in Delta and can never be used ` +
+    "for deployments or resource creation. Use your own Azure directory and its subscription instead."
+  );
+}
+
 
 function norm(value: unknown): string | null {
   const s = typeof value === "string" ? value.trim() : "";

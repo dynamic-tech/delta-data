@@ -705,26 +705,46 @@ export async function executeDeployment(args: {
         })
         .eq("id", args.pipelineId);
     }
+    // The apply step finished — but success is only claimed once the provider
+    // confirms the resources exist, so the record stays "running" until then.
     await args.sb
       .from("cloud_deployments")
       .update({
-        status: result.status,
+        status: "running",
         mode: finalMode,
         external_ref: result.externalRef,
         resources: result.resources as never,
-        finished_at: result.status === "running" ? null : new Date().toISOString(),
+        finished_at: null,
       })
       .eq("id", dep.id);
-    await log("done", `Deployment ${result.status}`);
+
+    await log("verify", "Checking the provider for the resources that were just requested");
+    const { verifyDeployment } = await import("@/lib/deploy/verify.server");
+    let verdict: { status: "succeeded" | "failed" | "running"; reason: string } = {
+      status: "running",
+      reason: "Verification pending",
+    };
+    try {
+      verdict = await verifyDeployment({
+        sb: args.sb,
+        userId: args.userId,
+        workspaceId: args.workspaceId,
+        deploymentId: dep.id,
+      });
+    } catch (err) {
+      await log("verify", err instanceof Error ? err.message : "Could not verify the resources yet", { level: "warn" });
+    }
+    await log("done", `Deployment ${verdict.status}: ${verdict.reason}`);
     return {
       deploymentId: dep.id,
-      status: result.status,
+      status: verdict.status,
       mode: finalMode,
       provider: spec.provider,
       externalRef: result.externalRef,
       resources: result.resources,
-      error: null,
+      error: verdict.status === "failed" ? verdict.reason : null,
     };
+
   } catch (err) {
     const message = err instanceof Error ? err.message : "Deployment failed";
     await log("failed", message, { level: "error" });

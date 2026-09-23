@@ -57,7 +57,7 @@ export const listDeployments = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const { data, error } = await context.supabase
       .from("cloud_deployments")
-      .select("id, provider, mode, status, error, project_name, external_ref, resources, started_at, finished_at, load_run_id, pipeline_id")
+      .select("id, provider, mode, status, error, project_name, external_ref, resources, started_at, finished_at, load_run_id, pipeline_id, needs_fix, verify_deadline_at, verified_at, last_checked_at")
       .order("started_at", { ascending: false })
       .limit(50);
     if (error) throw new Error(error.message);

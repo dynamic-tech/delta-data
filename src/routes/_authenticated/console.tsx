@@ -71,6 +71,8 @@ function duration(startedAt: string, finishedAt: string | null) {
   return `${Math.floor(ms / 60000)}m ${Math.round((ms % 60000) / 1000)}s`;
 }
 
+type Diagnosis = { cause: string; steps: string[] };
+
 function ConsolePage() {
   const qc = useQueryClient();
   const listFn = useServerFn(listDeployments);
@@ -78,9 +80,13 @@ function ConsolePage() {
   const refreshFn = useServerFn(refreshDeployment);
   const restartFn = useServerFn(restartDeployment);
   const inspectFn = useServerFn(inspectDeployment);
+  const validateFn = useServerFn(validateDeployment);
+  const diagnoseFn = useServerFn(diagnoseDeployment);
 
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [diagnosis, setDiagnosis] = useState<{ id: string; cause: string; steps: string[]; summary: string } | null>(null);
+  const [validation, setValidation] = useState<{ id: string; report: ValidationReport; summary: string } | null>(null);
 
   const { data: deployments, isLoading } = useQuery({
     queryKey: ["deployments"],
@@ -108,15 +114,56 @@ function ConsolePage() {
     retry: false,
   });
 
+  // Keeps polling the provider for every deployment that is still being verified,
+  // so the dashboard only turns green once the resources really exist — and turns
+  // red by itself once the one-hour window has passed.
+  const rows = deployments ?? [];
+  const pendingIds = rows.filter((d) => d.status === "running" || d.status === "pending").map((d) => d.id);
+  const pollingRef = useRef(false);
+  const pendingKey = pendingIds.join(",");
+  useEffect(() => {
+    if (pendingIds.length === 0) return;
+    let cancelled = false;
+    const tick = async () => {
+      if (pollingRef.current) return;
+      pollingRef.current = true;
+      try {
+        for (const id of pendingIds) {
+          if (cancelled) break;
+          try {
+            await refreshFn({ data: { id } });
+          } catch {
+            /* keep polling the rest */
+          }
+        }
+        if (!cancelled) {
+          await qc.invalidateQueries({ queryKey: ["deployments"] });
+          for (const id of pendingIds) {
+            await qc.invalidateQueries({ queryKey: ["deployment", id] });
+            await qc.invalidateQueries({ queryKey: ["deployment-live", id] });
+          }
+        }
+      } finally {
+        pollingRef.current = false;
+      }
+    };
+    void tick();
+    const timer = setInterval(() => void tick(), 45000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingKey]);
 
   async function onRefresh(id: string) {
     setBusy(true);
     try {
-      await refreshFn({ data: { id } });
+      const res = await refreshFn({ data: { id } });
       await qc.invalidateQueries({ queryKey: ["deployments"] });
       await qc.invalidateQueries({ queryKey: ["deployment", id] });
       await qc.invalidateQueries({ queryKey: ["deployment-live", id] });
-      toast.success("Status refreshed from the provider");
+      toast.success(res.reason ?? "Status refreshed from the provider");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not refresh status");
     } finally {
@@ -130,13 +177,44 @@ function ConsolePage() {
       const res = await restartFn({ data: { id } });
       await qc.invalidateQueries({ queryKey: ["deployments"] });
       setSelected(res.deploymentId ?? id);
-      toast.success("Deployment restarted");
+      if (res.status === "failed") toast.error(res.error ?? "The redeployment failed");
+      else toast.success(res.status === "succeeded" ? "Redeployed and verified" : "Redeployed — verifying in the provider");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not restart the deployment");
     } finally {
       setBusy(false);
     }
   }
+
+  async function onValidate(id: string) {
+    setBusy(true);
+    try {
+      const res = await validateFn({ data: { deploymentId: id } });
+      setValidation({ id, report: { ok: res.ok, checked: res.checked, issues: res.issues }, summary: res.summary });
+      if (res.ok) toast.success(res.summary);
+      else toast.error(res.summary);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not validate the deployment code");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onDiagnose(id: string) {
+    setBusy(true);
+    try {
+      const res = await diagnoseFn({ data: { id } });
+      const d = res.diagnosis as Diagnosis;
+      setDiagnosis({ id, cause: d.cause, steps: d.steps, summary: res.summary });
+      setValidation({ id, report: { ok: res.validation.ok, checked: res.validation.checked, issues: res.validation.issues }, summary: res.summary });
+      toast.success("Diagnosis ready");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not diagnose the deployment");
+    } finally {
+      setBusy(false);
+    }
+  }
+
 
   const rows = deployments ?? [];
   const events = detail?.events ?? [];

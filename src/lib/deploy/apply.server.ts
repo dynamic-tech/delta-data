@@ -669,12 +669,25 @@ export async function executeDeployment(args: {
   };
 
   try {
+    await log("validate", validationSummary(validation), { level: validation.ok ? "info" : "error", detail: validation });
+    if (!validation.ok) {
+      throw new Error(
+        `${validationSummary(validation)} Nothing was deployed. ` +
+          validation.issues
+            .filter((i) => i.level === "error")
+            .slice(0, 5)
+            .map((i) => `${i.file}: ${i.message}`)
+            .join(" | "),
+      );
+    }
+
     const result =
       spec.provider === "aws"
         ? await applyAws(spec, cred, log)
         : spec.provider === "gcp"
           ? await applyGcp(spec, cred, log)
-          : await applyAzure(spec, cred, log);
+          : await applyAzure(spec, cred, log, pin);
+
 
     const finalMode = (result as { mode?: string }).mode ?? mode;
     const chosen = (result as { names?: Record<string, string | null> }).names;

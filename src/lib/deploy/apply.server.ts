@@ -609,7 +609,7 @@ export async function executeDeployment(args: {
 
   const { data: conn } = await args.sb
     .from("cloud_connections")
-    .select("id, provider, region, scope, user_id, workspace_id")
+    .select("id, provider, region, scope, user_id, workspace_id, tenant_id, subscription_id")
     .eq("id", args.connectionId)
     .maybeSingle();
   if (!conn) throw new Error("That cloud provider set-up was not found.");
@@ -617,12 +617,21 @@ export async function executeDeployment(args: {
     throw new Error(`This deployment targets ${spec.provider.toUpperCase()} but the selected provider is ${String(conn.provider).toUpperCase()}.`);
   }
   if (conn.region) spec.region = spec.region || conn.region;
+  const pin: TenantPin = {
+    tenantId: (conn.tenant_id as string | null) ?? null,
+    subscriptionId: (conn.subscription_id as string | null) ?? null,
+  };
 
   const { loadCredentials } = await import("@/lib/crypto/credentials.server");
   const cred = await loadCredentials(args.connectionId, { workspaceId: args.workspaceId, userId: args.userId });
   if (!cred) throw new Error("No credentials are stored for that provider yet. Add them on the Connections page.");
 
+  // The generated Terraform / YAML / ARM is validated before it can reach a cloud account.
+  const { validateDeployFiles, validationSummary } = await import("@/lib/deploy/validate");
+  const validation = validateDeployFiles(pkg.files);
+
   const mode = spec.provider === "aws" ? "cloudformation" : spec.provider === "azure" ? "arm" : "native";
+  const startedAt = new Date();
   const { data: dep, error: depErr } = await args.sb
     .from("cloud_deployments")
     .insert({
@@ -636,10 +645,14 @@ export async function executeDeployment(args: {
       load_run_id: args.loadRunId ?? null,
       pipeline_id: args.pipelineId ?? null,
       files: pkg.files as never,
+      validation: validation as never,
+      needs_fix: false,
+      verify_deadline_at: new Date(startedAt.getTime() + VERIFY_WINDOW_MS).toISOString(),
     })
     .select("id")
     .single();
   if (depErr || !dep) throw new Error(depErr?.message ?? "Could not start the deployment");
+
 
   const log: Log = async (step, message, opts) => {
     await supabaseAdmin.from("cloud_deployment_events").insert({

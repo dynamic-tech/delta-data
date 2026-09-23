@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -11,13 +11,17 @@ import {
   refreshDeployment,
   restartDeployment,
   inspectDeployment,
+  validateDeployment,
+  diagnoseDeployment,
 } from "@/lib/deploy.functions";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import { RefreshCw, RotateCcw, ExternalLink } from "lucide-react";
+import { RefreshCw, RotateCcw, ExternalLink, Wrench, ShieldCheck, FileCheck2 } from "lucide-react";
 import type { LiveResource } from "@/lib/deploy/live";
 import { Diagram } from "@/components/Diagram";
 import { deploymentDiagram } from "@/lib/diagrams";
+import type { ValidationReport } from "@/lib/deploy/validate";
+
 
 type LiveState = LiveResource["state"];
 

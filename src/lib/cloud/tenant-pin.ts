@@ -98,6 +98,65 @@ export function checkTenantPin(
   };
 }
 
+export type DeployTargetCheck =
+  | { ok: true; tenantId: string; subscriptionId: string }
+  | { ok: false; message: string };
+
+/**
+ * Last gate before anything is created in Azure: the credentials must name a
+ * directory that is allowed, that matches the account's pinned directory, and a
+ * subscription that matches the pinned subscription.
+ */
+export function checkDeployTarget(
+  pin: TenantPin,
+  cred: { tenantId?: unknown; subscriptionId?: unknown },
+): DeployTargetCheck {
+  const tenantId = raw(cred.tenantId);
+  const subscriptionId = raw(cred.subscriptionId);
+
+  if (!tenantId) return { ok: false, message: "This Azure account has no directory (tenant) ID, so Delta cannot tell which directory it would deploy into." };
+  if (isBlockedTenant(tenantId)) return { ok: false, message: blockedTenantMessage(tenantId) };
+  if (isBlockedTenant(pin.tenantId)) return { ok: false, message: blockedTenantMessage(pin.tenantId) };
+  if (!subscriptionId) return { ok: false, message: "This Azure account has no subscription ID, so Delta cannot confirm which subscription it would deploy into." };
+
+  const pinnedTenant = norm(pin.tenantId);
+  if (pinnedTenant != null && pinnedTenant !== norm(tenantId)) {
+    return {
+      ok: false,
+      message:
+        `The stored sign-in details point at directory ${tenantId}, but this account is pinned to ${pin.tenantId}. ` +
+        "Nothing was deployed. Re-save the credentials for the pinned directory, or create a separate Azure account.",
+    };
+  }
+  const pinnedSub = norm(pin.subscriptionId);
+  if (pinnedSub != null && pinnedSub !== norm(subscriptionId)) {
+    return {
+      ok: false,
+      message:
+        `The stored sign-in details point at subscription ${subscriptionId}, but this account is pinned to ${pin.subscriptionId}. ` +
+        "Nothing was deployed — confirm which subscription is correct on the Cloud connections page.",
+    };
+  }
+  return { ok: true, tenantId, subscriptionId };
+}
+
+/** Checks the directory Azure itself issued the token for against what was expected. */
+export function checkIssuedTenant(expectedTenantId: string, issuedTenantId: unknown): DeployTargetCheck | null {
+  const issued = raw(issuedTenantId);
+  if (!issued) return null;
+  if (isBlockedTenant(issued)) return { ok: false, message: blockedTenantMessage(issued) };
+  if (norm(issued) !== norm(expectedTenantId)) {
+    return {
+      ok: false,
+      message:
+        `Azure signed Delta in to directory ${issued}, not the expected ${expectedTenantId}. ` +
+        "Nothing was deployed — check the app registration's directory.",
+    };
+  }
+  return { ok: true, tenantId: issued, subscriptionId: "" };
+}
+
+
 /** True when stored credentials still match the connection's pinned directory. */
 export function tenantMatchesPin(pin: TenantPin, cred: { tenantId?: unknown; subscriptionId?: unknown }) {
   const pinnedTenant = norm(pin.tenantId);

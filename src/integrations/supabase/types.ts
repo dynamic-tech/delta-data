@@ -368,8 +368,10 @@ export type Database = {
           files: Json
           finished_at: string | null
           id: string
+          last_checked_at: string | null
           load_run_id: string | null
           mode: string
+          needs_fix: boolean
           pipeline_id: string | null
           plan_id: string | null
           project_name: string | null
@@ -378,6 +380,9 @@ export type Database = {
           started_at: string
           status: string
           user_id: string
+          validation: Json | null
+          verified_at: string | null
+          verify_deadline_at: string | null
           workspace_id: string
         }
         Insert: {
@@ -387,8 +392,10 @@ export type Database = {
           files?: Json
           finished_at?: string | null
           id?: string
+          last_checked_at?: string | null
           load_run_id?: string | null
           mode?: string
+          needs_fix?: boolean
           pipeline_id?: string | null
           plan_id?: string | null
           project_name?: string | null
@@ -397,6 +404,9 @@ export type Database = {
           started_at?: string
           status?: string
           user_id: string
+          validation?: Json | null
+          verified_at?: string | null
+          verify_deadline_at?: string | null
           workspace_id: string
         }
         Update: {
@@ -406,8 +416,10 @@ export type Database = {
           files?: Json
           finished_at?: string | null
           id?: string
+          last_checked_at?: string | null
           load_run_id?: string | null
           mode?: string
+          needs_fix?: boolean
           pipeline_id?: string | null
           plan_id?: string | null
           project_name?: string | null
@@ -416,6 +428,9 @@ export type Database = {
           started_at?: string
           status?: string
           user_id?: string
+          validation?: Json | null
+          verified_at?: string | null
+          verify_deadline_at?: string | null
           workspace_id?: string
         }
         Relationships: [

@@ -18,6 +18,9 @@ import type { DeploySpec } from "@/lib/deploy/package";
 import { signedFetch, type AwsCreds } from "@/lib/cloud/sigv4.server";
 import { azureBlobFetch } from "@/lib/cloud/azure.server";
 import { gcpAccessToken } from "@/lib/cloud/gcp.server";
+import type { TenantPin } from "@/lib/cloud/tenant-pin";
+import { VERIFY_WINDOW_MS } from "@/lib/deploy/verify";
+
 
 type Client = SupabaseClient<Database>;
 type Cred = Record<string, unknown>;
@@ -473,19 +476,38 @@ async function applySynapseObjects(
   return out;
 }
 
-async function applyAzure(spec: DeploySpec, cred: Cred, log: Log) {
-  const token = await azureToken(cred);
-  const subscription = String(cred["subscriptionId"] ?? "");
-  const resourceGroup = spec.azureResourceGroup || String(cred["resourceGroup"] ?? "");
+async function applyAzure(spec: DeploySpec, cred: Cred, log: Log, pin: TenantPin) {
   const container = spec.prefix || "bronze";
+  const hasServicePrincipal = Boolean(cred["tenantId"] && cred["clientId"] && cred["clientSecret"] && cred["subscriptionId"]);
 
-  if (token && subscription && resourceGroup) {
+  if (hasServicePrincipal) {
+    // Blocked directories, pin mismatches and wrong subscriptions stop here — before anything is created.
+    const { resolveAzureTarget, validateArmTemplate } = await import("@/lib/cloud/azure-target.server");
+    const target = await resolveAzureTarget({
+      cred,
+      pin,
+      ...(spec.azureResourceGroup ? { resourceGroup: spec.azureResourceGroup } : {}),
+      log,
+    });
+    const token = target.token;
+    const subscription = target.subscriptionId;
+    const resourceGroup = target.resourceGroup;
+
     const seed = `${subscription}:${spec.projectName}`;
     const names = await resolveAzureNames(spec, cred, token, subscription, seed, log);
     const account = names.storageAccount;
     const name = deploymentName(spec);
     const template = buildArmTemplate(spec, names);
-    await log("arm:submit", `Submitting ARM deployment ${name} to resource group ${resourceGroup}`);
+
+    await log("arm:validate", `Asking Azure to validate ${name} before deploying`);
+    const armCheck = await validateArmTemplate(target, name, template);
+    if (!armCheck.ok) throw new Error(`Azure template validation failed, nothing was deployed: ${armCheck.message}`);
+    await log("arm:validate", "Azure accepted the template");
+
+    await log(
+      "arm:submit",
+      `Submitting ARM deployment ${name} to resource group ${resourceGroup} in subscription ${target.subscriptionName ?? subscription} (directory ${target.tenantId})`,
+    );
     const url = `https://management.azure.com/subscriptions/${subscription}/resourcegroups/${resourceGroup}/providers/Microsoft.Resources/deployments/${name}?api-version=2021-04-01`;
     const put = await fetch(url, {
       method: "PUT",
@@ -494,6 +516,7 @@ async function applyAzure(spec: DeploySpec, cred: Cred, log: Log) {
     });
     const pt = await bodyText(put);
     if (!put.ok) throw new Error(`Azure rejected the deployment (${put.status}): ${pt.slice(0, 600)}`);
+
 
     for (let i = 0; i < 18; i++) {
       await sleep(4000);
@@ -589,7 +612,7 @@ export async function executeDeployment(args: {
 
   const { data: conn } = await args.sb
     .from("cloud_connections")
-    .select("id, provider, region, scope, user_id, workspace_id")
+    .select("id, provider, region, scope, user_id, workspace_id, tenant_id, subscription_id")
     .eq("id", args.connectionId)
     .maybeSingle();
   if (!conn) throw new Error("That cloud provider set-up was not found.");
@@ -597,12 +620,21 @@ export async function executeDeployment(args: {
     throw new Error(`This deployment targets ${spec.provider.toUpperCase()} but the selected provider is ${String(conn.provider).toUpperCase()}.`);
   }
   if (conn.region) spec.region = spec.region || conn.region;
+  const pin: TenantPin = {
+    tenantId: (conn.tenant_id as string | null) ?? null,
+    subscriptionId: (conn.subscription_id as string | null) ?? null,
+  };
 
   const { loadCredentials } = await import("@/lib/crypto/credentials.server");
   const cred = await loadCredentials(args.connectionId, { workspaceId: args.workspaceId, userId: args.userId });
   if (!cred) throw new Error("No credentials are stored for that provider yet. Add them on the Connections page.");
 
+  // The generated Terraform / YAML / ARM is validated before it can reach a cloud account.
+  const { validateDeployFiles, validationSummary } = await import("@/lib/deploy/validate");
+  const validation = validateDeployFiles(pkg.files);
+
   const mode = spec.provider === "aws" ? "cloudformation" : spec.provider === "azure" ? "arm" : "native";
+  const startedAt = new Date();
   const { data: dep, error: depErr } = await args.sb
     .from("cloud_deployments")
     .insert({
@@ -616,10 +648,14 @@ export async function executeDeployment(args: {
       load_run_id: args.loadRunId ?? null,
       pipeline_id: args.pipelineId ?? null,
       files: pkg.files as never,
+      validation: validation as never,
+      needs_fix: false,
+      verify_deadline_at: new Date(startedAt.getTime() + VERIFY_WINDOW_MS).toISOString(),
     })
     .select("id")
     .single();
   if (depErr || !dep) throw new Error(depErr?.message ?? "Could not start the deployment");
+
 
   const log: Log = async (step, message, opts) => {
     await supabaseAdmin.from("cloud_deployment_events").insert({
@@ -633,12 +669,25 @@ export async function executeDeployment(args: {
   };
 
   try {
+    await log("validate", validationSummary(validation), { level: validation.ok ? "info" : "error", detail: validation });
+    if (!validation.ok) {
+      throw new Error(
+        `${validationSummary(validation)} Nothing was deployed. ` +
+          validation.issues
+            .filter((i) => i.level === "error")
+            .slice(0, 5)
+            .map((i) => `${i.file}: ${i.message}`)
+            .join(" | "),
+      );
+    }
+
     const result =
       spec.provider === "aws"
         ? await applyAws(spec, cred, log)
         : spec.provider === "gcp"
           ? await applyGcp(spec, cred, log)
-          : await applyAzure(spec, cred, log);
+          : await applyAzure(spec, cred, log, pin);
+
 
     const finalMode = (result as { mode?: string }).mode ?? mode;
     const chosen = (result as { names?: Record<string, string | null> }).names;
@@ -656,32 +705,52 @@ export async function executeDeployment(args: {
         })
         .eq("id", args.pipelineId);
     }
+    // The apply step finished — but success is only claimed once the provider
+    // confirms the resources exist, so the record stays "running" until then.
     await args.sb
       .from("cloud_deployments")
       .update({
-        status: result.status,
+        status: "running",
         mode: finalMode,
         external_ref: result.externalRef,
         resources: result.resources as never,
-        finished_at: result.status === "running" ? null : new Date().toISOString(),
+        finished_at: null,
       })
       .eq("id", dep.id);
-    await log("done", `Deployment ${result.status}`);
+
+    await log("verify", "Checking the provider for the resources that were just requested");
+    const { verifyDeployment } = await import("@/lib/deploy/verify.server");
+    let verdict: { status: "succeeded" | "failed" | "running"; reason: string } = {
+      status: "running",
+      reason: "Verification pending",
+    };
+    try {
+      verdict = await verifyDeployment({
+        sb: args.sb,
+        userId: args.userId,
+        workspaceId: args.workspaceId,
+        deploymentId: dep.id,
+      });
+    } catch (err) {
+      await log("verify", err instanceof Error ? err.message : "Could not verify the resources yet", { level: "warn" });
+    }
+    await log("done", `Deployment ${verdict.status}: ${verdict.reason}`);
     return {
       deploymentId: dep.id,
-      status: result.status,
+      status: verdict.status,
       mode: finalMode,
       provider: spec.provider,
       externalRef: result.externalRef,
       resources: result.resources,
-      error: null,
+      error: verdict.status === "failed" ? verdict.reason : null,
     };
+
   } catch (err) {
     const message = err instanceof Error ? err.message : "Deployment failed";
     await log("failed", message, { level: "error" });
     await args.sb
       .from("cloud_deployments")
-      .update({ status: "failed", error: message, finished_at: new Date().toISOString() })
+      .update({ status: "failed", error: message, needs_fix: true, finished_at: new Date().toISOString() })
       .eq("id", dep.id);
     return {
       deploymentId: dep.id,
@@ -695,72 +764,27 @@ export async function executeDeployment(args: {
   }
 }
 
-/** Re-check a deployment that was still provisioning when the request returned. */
+/**
+ * Re-checks a deployment against the provider: the resources must read back as
+ * present before it is called succeeded, and the one-hour window applies.
+ */
 export async function refreshDeploymentStatus(args: {
   sb: Client;
   userId: string;
   workspaceId: string;
   deploymentId: string;
 }) {
-  const { data: dep } = await args.sb
-    .from("cloud_deployments")
-    .select("id, provider, mode, status, connection_id, external_ref, project_name")
-    .eq("id", args.deploymentId)
-    .maybeSingle();
-  if (!dep) throw new Error("Deployment not found");
-  if (dep.status !== "running" || !dep.connection_id || !dep.external_ref) return { status: dep.status };
-
-  const { loadCredentials } = await import("@/lib/crypto/credentials.server");
-  const cred = await loadCredentials(dep.connection_id, { workspaceId: args.workspaceId, userId: args.userId });
-  if (!cred) return { status: dep.status };
-
-  let status = dep.status;
-  let error: string | null = null;
-
-  if (dep.provider === "aws") {
-    const { data: conn } = await args.sb.from("cloud_connections").select("region").eq("id", dep.connection_id).maybeSingle();
-    const region = conn?.region || String(cred["region"] ?? "us-east-1");
-    const res = await signedFetch(awsCreds(cred, region), "cloudformation", {
-      url: `https://cloudformation.${region}.amazonaws.com/`,
-      method: "POST",
-      body: new URLSearchParams({
-        Version: "2010-05-15",
-        Action: "DescribeStacks",
-        StackName: dep.external_ref,
-      }).toString(),
-      headers: { "content-type": "application/x-www-form-urlencoded; charset=utf-8" },
-    });
-    const t = await bodyText(res);
-    const st = xml("StackStatus", t) ?? "UNKNOWN";
-    if (TERMINAL_OK.includes(st)) status = "succeeded";
-    else if (/FAILED|ROLLBACK_COMPLETE/.test(st)) {
-      status = "failed";
-      error = xml("StatusReason", t) ?? st;
-    }
-  } else if (dep.provider === "azure") {
-    const token = await azureToken(cred);
-    const subscription = String(cred["subscriptionId"] ?? "");
-    const rg = String(cred["resourceGroup"] ?? "");
-    if (token && subscription && rg) {
-      const res = await fetch(
-        `https://management.azure.com/subscriptions/${subscription}/resourcegroups/${rg}/providers/Microsoft.Resources/deployments/${dep.external_ref}?api-version=2021-04-01`,
-        { headers: { authorization: `Bearer ${token}` } },
-      );
-      const sj = (await res.json()) as { properties?: { provisioningState?: string; error?: { message?: string } } };
-      const state = sj.properties?.provisioningState;
-      if (state === "Succeeded") status = "succeeded";
-      else if (state === "Failed" || state === "Canceled") {
-        status = "failed";
-        error = sj.properties?.error?.message ?? state;
-      }
-    }
-  }
-
-  if (status !== dep.status) {
-    await args.sb
-      .from("cloud_deployments")
-      .update({ status, error, finished_at: status === "running" ? null : new Date().toISOString() })
-      .eq("id", dep.id);
-  }
-  return { status, error };
+  const { verifyDeployment } = await import("@/lib/deploy/verify.server");
+  const v = await verifyDeployment(args);
+  return {
+    status: v.status,
+    error: v.status === "failed" ? v.reason : null,
+    verified: v.verified,
+    needsFix: v.needsFix,
+    reason: v.reason,
+    remainingMs: v.remainingMs,
+    pending: v.pending,
+    missing: v.missing,
+    ...(v.unavailable ? { unavailable: v.unavailable } : {}),
+  };
 }

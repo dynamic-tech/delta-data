@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -11,13 +11,17 @@ import {
   refreshDeployment,
   restartDeployment,
   inspectDeployment,
+  validateDeployment,
+  diagnoseDeployment,
 } from "@/lib/deploy.functions";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import { RefreshCw, RotateCcw, ExternalLink } from "lucide-react";
+import { RefreshCw, RotateCcw, ExternalLink, Wrench, ShieldCheck, FileCheck2 } from "lucide-react";
 import type { LiveResource } from "@/lib/deploy/live";
 import { Diagram } from "@/components/Diagram";
 import { deploymentDiagram } from "@/lib/diagrams";
+import type { ValidationReport } from "@/lib/deploy/validate";
+
 
 type LiveState = LiveResource["state"];
 
@@ -67,6 +71,17 @@ function duration(startedAt: string, finishedAt: string | null) {
   return `${Math.floor(ms / 60000)}m ${Math.round((ms % 60000) / 1000)}s`;
 }
 
+/** How long is left in the one-hour window before the deployment is called failed. */
+function verifyCountdown(deadline: string) {
+  const ms = new Date(deadline).getTime() - Date.now();
+  if (ms <= 0) return "the one-hour window has passed";
+  const mins = Math.ceil(ms / 60000);
+  return mins >= 60 ? "up to an hour left" : `${mins} min left`;
+}
+
+type Diagnosis = { cause: string; steps: string[] };
+
+
 function ConsolePage() {
   const qc = useQueryClient();
   const listFn = useServerFn(listDeployments);
@@ -74,9 +89,13 @@ function ConsolePage() {
   const refreshFn = useServerFn(refreshDeployment);
   const restartFn = useServerFn(restartDeployment);
   const inspectFn = useServerFn(inspectDeployment);
+  const validateFn = useServerFn(validateDeployment);
+  const diagnoseFn = useServerFn(diagnoseDeployment);
 
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [diagnosis, setDiagnosis] = useState<{ id: string; cause: string; steps: string[]; summary: string } | null>(null);
+  const [validation, setValidation] = useState<{ id: string; report: ValidationReport; summary: string } | null>(null);
 
   const { data: deployments, isLoading } = useQuery({
     queryKey: ["deployments"],
@@ -104,15 +123,56 @@ function ConsolePage() {
     retry: false,
   });
 
+  // Keeps polling the provider for every deployment that is still being verified,
+  // so the dashboard only turns green once the resources really exist — and turns
+  // red by itself once the one-hour window has passed.
+  const rows = deployments ?? [];
+  const pendingIds = rows.filter((d) => d.status === "running" || d.status === "pending").map((d) => d.id);
+  const pollingRef = useRef(false);
+  const pendingKey = pendingIds.join(",");
+  useEffect(() => {
+    if (pendingIds.length === 0) return;
+    let cancelled = false;
+    const tick = async () => {
+      if (pollingRef.current) return;
+      pollingRef.current = true;
+      try {
+        for (const id of pendingIds) {
+          if (cancelled) break;
+          try {
+            await refreshFn({ data: { id } });
+          } catch {
+            /* keep polling the rest */
+          }
+        }
+        if (!cancelled) {
+          await qc.invalidateQueries({ queryKey: ["deployments"] });
+          for (const id of pendingIds) {
+            await qc.invalidateQueries({ queryKey: ["deployment", id] });
+            await qc.invalidateQueries({ queryKey: ["deployment-live", id] });
+          }
+        }
+      } finally {
+        pollingRef.current = false;
+      }
+    };
+    void tick();
+    const timer = setInterval(() => void tick(), 45000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingKey]);
 
   async function onRefresh(id: string) {
     setBusy(true);
     try {
-      await refreshFn({ data: { id } });
+      const res = await refreshFn({ data: { id } });
       await qc.invalidateQueries({ queryKey: ["deployments"] });
       await qc.invalidateQueries({ queryKey: ["deployment", id] });
       await qc.invalidateQueries({ queryKey: ["deployment-live", id] });
-      toast.success("Status refreshed from the provider");
+      toast.success(res.reason ?? "Status refreshed from the provider");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not refresh status");
     } finally {
@@ -126,7 +186,8 @@ function ConsolePage() {
       const res = await restartFn({ data: { id } });
       await qc.invalidateQueries({ queryKey: ["deployments"] });
       setSelected(res.deploymentId ?? id);
-      toast.success("Deployment restarted");
+      if (res.status === "failed") toast.error(res.error ?? "The redeployment failed");
+      else toast.success(res.status === "succeeded" ? "Redeployed and verified" : "Redeployed — verifying in the provider");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not restart the deployment");
     } finally {
@@ -134,7 +195,34 @@ function ConsolePage() {
     }
   }
 
-  const rows = deployments ?? [];
+  async function onValidate(id: string) {
+    setBusy(true);
+    try {
+      const res = await validateFn({ data: { deploymentId: id } });
+      setValidation({ id, report: { ok: res.ok, checked: res.checked, issues: res.issues }, summary: res.summary });
+      if (res.ok) toast.success(res.summary);
+      else toast.error(res.summary);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not validate the deployment code");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onDiagnose(id: string) {
+    setBusy(true);
+    try {
+      const res = await diagnoseFn({ data: { id } });
+      const d = res.diagnosis as Diagnosis;
+      setDiagnosis({ id, cause: d.cause, steps: d.steps, summary: res.summary });
+      setValidation({ id, report: { ok: res.validation.ok, checked: res.validation.checked, issues: res.validation.issues }, summary: res.summary });
+      toast.success("Diagnosis ready");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not diagnose the deployment");
+    } finally {
+      setBusy(false);
+    }
+  }
   const events = detail?.events ?? [];
   const errorEvents = events.filter((e) => e.level === "error").length;
   const recorded = Array.isArray(detail?.deployment?.resources)
@@ -185,6 +273,21 @@ function ConsolePage() {
                       {d.provider.toUpperCase()} · {d.mode} · started {new Date(d.started_at).toLocaleString()} ·{" "}
                       {duration(d.started_at, d.finished_at)}
                     </div>
+                    <div className="text-xs mt-1">
+                      {d.status === "succeeded" && d.verified_at ? (
+                        <span className="text-primary inline-flex items-center gap-1">
+                          <ShieldCheck className="size-3.5" /> Resources confirmed in {d.provider.toUpperCase()} at{" "}
+                          {new Date(d.verified_at).toLocaleTimeString()}
+                        </span>
+                      ) : d.status === "running" || d.status === "pending" ? (
+                        <span className="text-muted-foreground">
+                          Waiting for {d.provider.toUpperCase()} to confirm the resources
+                          {d.verify_deadline_at ? ` — ${verifyCountdown(d.verify_deadline_at)}` : ""}
+                        </span>
+                      ) : d.needs_fix ? (
+                        <span className="text-destructive">Resources were never confirmed — needs a fix</span>
+                      ) : null}
+                    </div>
                     {d.error && <div className="text-xs text-destructive mt-1">{d.error}</div>}
                   </button>
                   <span
@@ -193,15 +296,51 @@ function ConsolePage() {
                       statusStyle[d.status] ?? statusStyle["pending"],
                     )}
                   >
-                    {d.status}
+                    {d.status === "running" ? "verifying" : d.status}
                   </span>
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => onRefresh(d.id)}>
                     <RefreshCw className="size-3.5 mr-1" /> Refresh
                   </Button>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => onValidate(d.id)}>
+                    <FileCheck2 className="size-3.5 mr-1" /> Validate code
+                  </Button>
+                  {(d.needs_fix || d.status === "failed") && (
+                    <Button size="sm" disabled={busy} onClick={() => onDiagnose(d.id)}>
+                      <Wrench className="size-3.5 mr-1" /> Fix with AI
+                    </Button>
+                  )}
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => onRestart(d.id)}>
-                    <RotateCcw className="size-3.5 mr-1" /> Restart
+                    <RotateCcw className="size-3.5 mr-1" />{" "}
+                    {d.needs_fix || d.status === "failed" ? "Redeploy" : "Restart"}
                   </Button>
                 </div>
+
+                {validation?.id === d.id && (
+                  <div className="mt-3 rounded-md border border-border/60 p-3 text-xs space-y-1">
+                    <div className={validation.report.ok ? "text-primary" : "text-destructive"}>{validation.summary}</div>
+                    {validation.report.issues.slice(0, 8).map((i, idx) => (
+                      <div key={`${i.file}-${idx}`} className={i.level === "error" ? "text-destructive" : "text-amber-400"}>
+                        <span className="font-mono">{i.file}</span> — {i.message}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {diagnosis?.id === d.id && (
+                  <div className="mt-3 rounded-md border border-border/60 p-3 text-xs space-y-2">
+                    <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Suggested fix</div>
+                    <div className="text-foreground">{diagnosis.cause}</div>
+                    <ol className="list-decimal pl-4 space-y-1 text-muted-foreground">
+                      {diagnosis.steps.map((s, idx) => (
+                        <li key={idx}>{s}</li>
+                      ))}
+                    </ol>
+                    <Button size="sm" variant="outline" disabled={busy} onClick={() => onRestart(d.id)}>
+                      <RotateCcw className="size-3.5 mr-1" /> Redeploy now
+                    </Button>
+                  </div>
+                )}
+
 
                 {selected === d.id && detail && (
                   <div className="mt-4 space-y-4 border-t border-border/60 pt-4">

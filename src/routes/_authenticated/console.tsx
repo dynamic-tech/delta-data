@@ -214,9 +214,6 @@ function ConsolePage() {
       setBusy(false);
     }
   }
-
-
-  const rows = deployments ?? [];
   const events = detail?.events ?? [];
   const errorEvents = events.filter((e) => e.level === "error").length;
   const recorded = Array.isArray(detail?.deployment?.resources)

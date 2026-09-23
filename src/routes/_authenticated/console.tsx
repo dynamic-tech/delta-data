@@ -71,7 +71,16 @@ function duration(startedAt: string, finishedAt: string | null) {
   return `${Math.floor(ms / 60000)}m ${Math.round((ms % 60000) / 1000)}s`;
 }
 
+/** How long is left in the one-hour window before the deployment is called failed. */
+function verifyCountdown(deadline: string) {
+  const ms = new Date(deadline).getTime() - Date.now();
+  if (ms <= 0) return "the one-hour window has passed";
+  const mins = Math.ceil(ms / 60000);
+  return mins >= 60 ? "up to an hour left" : `${mins} min left`;
+}
+
 type Diagnosis = { cause: string; steps: string[] };
+
 
 function ConsolePage() {
   const qc = useQueryClient();

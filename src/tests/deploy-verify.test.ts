@@ -117,11 +117,10 @@ describe("blocked Microsoft directory", () => {
     expect(checkDeployTarget({ tenantId: OK, subscriptionId: SUB }, { tenantId: OK, subscriptionId: SUB }).ok).toBe(true);
   });
 
-  it("rejects a token issued by a different or blocked directory", () => {
-    const token = (tid: string) =>
-      `x.${Buffer.from(JSON.stringify({ tid })).toString("base64url")}.y`;
-    expect(checkIssuedTenant(OK, token(OK)).ok).toBe(true);
-    expect(checkIssuedTenant(OK, token("22222222-2222-2222-2222-222222222222")).ok).toBe(false);
-    expect(checkIssuedTenant(MICROSOFT_HOME_TENANT_ID, token(MICROSOFT_HOME_TENANT_ID)).ok).toBe(false);
+  it("rejects a directory that does not match the one it signed in to", () => {
+    expect(checkIssuedTenant(OK, OK)).toBeNull();
+    expect(checkIssuedTenant(OK, "22222222-2222-2222-2222-222222222222")?.ok).toBe(false);
+    expect(checkIssuedTenant(MICROSOFT_HOME_TENANT_ID, MICROSOFT_HOME_TENANT_ID)?.ok).toBe(false);
   });
+
 });

@@ -68,7 +68,7 @@ describe("deployment code validation", () => {
       },
     ]);
     expect(report.ok).toBe(true);
-    expect(validationSummary(report)).toContain("passed");
+    expect(validationSummary(report)).toContain("no problems");
   });
 
   it("catches unbalanced terraform braces", () => {
@@ -118,7 +118,7 @@ describe("blocked Microsoft directory", () => {
   });
 
   it("rejects a directory that does not match the one it signed in to", () => {
-    expect(checkIssuedTenant(OK, OK)).toBeNull();
+    expect(checkIssuedTenant(OK, OK)?.ok).toBe(true);
     expect(checkIssuedTenant(OK, "22222222-2222-2222-2222-222222222222")?.ok).toBe(false);
     expect(checkIssuedTenant(MICROSOFT_HOME_TENANT_ID, MICROSOFT_HOME_TENANT_ID)?.ok).toBe(false);
   });

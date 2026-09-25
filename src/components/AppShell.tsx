@@ -34,6 +34,8 @@ import {
   UserCircle,
 } from "lucide-react";
 import { WorkspaceSwitcher } from "@/components/WorkspaceSwitcher";
+import deltaMark from "@/assets/delta-mark.png.asset.json";
+import deltaWordmark from "@/assets/delta-wordmark.png.asset.json";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -326,8 +328,11 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
           style={collapsed ? undefined : { width: `${sidebarWidth}px` }}
         >
           <div className={cn("p-4 flex items-center gap-2 border-b border-border/60", collapsed && "justify-center px-2")}>
-            <Database className="size-5 text-primary shrink-0" />
-            {!collapsed && <span className="font-mono text-base tracking-tight">Delta</span>}
+            {collapsed ? (
+              <img src={deltaMark.url} alt="Delta" className="size-6 shrink-0" />
+            ) : (
+              <img src={deltaWordmark.url} alt="Delta" className="h-3.5 w-auto shrink-0" />
+            )}
             <button
               onClick={toggleCollapsed}
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -365,14 +370,13 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
               </SheetTrigger>
               <SheetContent side="left" className="w-full sm:max-w-none p-0 flex flex-col bg-sidebar">
                 <div className="p-4 flex items-center gap-2 border-b border-border/60">
-                  <Database className="size-5 text-primary shrink-0" />
-                  <SheetTitle className="font-mono text-base tracking-tight font-normal">Delta</SheetTitle>
+                  <img src={deltaWordmark.url} alt="Delta" className="h-3.5 w-auto shrink-0" />
+                  <SheetTitle className="sr-only">Delta</SheetTitle>
                 </div>
                 <Menu_ collapsed={false} onNavigate={() => setMobileOpen(false)} />
               </SheetContent>
             </Sheet>
-            <Database className="size-4 text-primary" />
-            <span className="font-mono text-sm tracking-tight">Delta</span>
+            <img src={deltaWordmark.url} alt="Delta" className="h-3.5 w-auto" />
           </div>
           {children}
         </main>

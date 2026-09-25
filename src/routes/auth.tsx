@@ -1,13 +1,13 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import deltaWordmark from "@/assets/delta-wordmark.png.asset.json";
 import { lovable } from "@/integrations/lovable";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
 import { toast } from "sonner";
-import { Database } from "lucide-react";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -70,9 +70,8 @@ function AuthPage() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-background px-4">
       <Card className="w-full max-w-md p-8 border-border/60 bg-card/80 backdrop-blur">
-        <Link to="/" className="flex items-center gap-2 mb-6 text-primary">
-          <Database className="size-6" />
-          <span className="font-mono text-lg tracking-tight">Delta</span>
+        <Link to="/" aria-label="Delta home" className="inline-block mb-6">
+          <img src={deltaWordmark.url} alt="Delta" className="h-4 w-auto" />
         </Link>
         <h1 className="text-2xl font-semibold mb-1">
           {mode === "signin" ? "Sign in" : "Create your account"}

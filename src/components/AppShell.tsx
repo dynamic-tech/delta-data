@@ -34,8 +34,8 @@ import {
   UserCircle,
 } from "lucide-react";
 import { WorkspaceSwitcher } from "@/components/WorkspaceSwitcher";
-import deltaMark from "@/assets/delta-mark.png.asset.json";
-import deltaWordmark from "@/assets/delta-wordmark.png.asset.json";
+import deltaMark from "@/assets/delta-mark.png";
+import deltaWordmark from "@/assets/delta-wordmark.png";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 

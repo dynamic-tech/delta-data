@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import deltaWordmark from "@/assets/delta-wordmark.png.asset.json";
 import { Button } from "@/components/ui/button";
 import { Database, Layers, DollarSign, Cloud, Sparkles } from "lucide-react";
 
@@ -53,10 +54,9 @@ function Landing() {
     <div className="min-h-screen bg-background text-foreground">
       <header className="border-b border-border/60">
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-2 text-primary">
-            <Database className="size-5" />
-            <span className="font-mono text-lg tracking-tight">Delta</span>
-          </div>
+          <Link to="/" aria-label="Delta home">
+            <img src={deltaWordmark.url} alt="Delta" className="h-4 w-auto" />
+          </Link>
           {signedIn ? (
             <Link to="/chat">
               <Button size="sm">Open Delta</Button>

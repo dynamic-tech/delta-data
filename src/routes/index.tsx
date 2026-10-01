@@ -55,7 +55,7 @@ function Landing() {
       <header className="border-b border-border/60">
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
           <Link to="/" aria-label="Delta home">
-            <img src={deltaWordmark} alt="Delta" className="h-4 w-auto" />
+            <img src={deltaWordmark} alt="Delta" className="h-8 w-auto" />
           </Link>
           {signedIn ? (
             <Link to="/chat">

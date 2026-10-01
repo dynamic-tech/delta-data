@@ -329,9 +329,9 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
         >
           <div className={cn("p-4 flex items-center gap-2 border-b border-border/60", collapsed && "justify-center px-2")}>
             {collapsed ? (
-              <img src={deltaMark} alt="Delta" className="size-6 shrink-0" />
+              <img src={deltaMark} alt="Delta" className="size-9 shrink-0" />
             ) : (
-              <img src={deltaWordmark} alt="Delta" className="h-3.5 w-auto shrink-0" />
+              <img src={deltaWordmark} alt="Delta" className="h-7 w-auto shrink-0" />
             )}
             <button
               onClick={toggleCollapsed}
@@ -370,13 +370,13 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
               </SheetTrigger>
               <SheetContent side="left" className="w-full sm:max-w-none p-0 flex flex-col bg-sidebar">
                 <div className="p-4 flex items-center gap-2 border-b border-border/60">
-                  <img src={deltaWordmark} alt="Delta" className="h-3.5 w-auto shrink-0" />
+                  <img src={deltaWordmark} alt="Delta" className="h-6 w-auto shrink-0" />
                   <SheetTitle className="sr-only">Delta</SheetTitle>
                 </div>
                 <Menu_ collapsed={false} onNavigate={() => setMobileOpen(false)} />
               </SheetContent>
             </Sheet>
-            <img src={deltaWordmark} alt="Delta" className="h-3.5 w-auto" />
+            <img src={deltaWordmark} alt="Delta" className="h-6 w-auto" />
           </div>
           {children}
         </main>

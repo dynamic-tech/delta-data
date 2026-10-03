@@ -848,17 +848,82 @@ export const Route = createFileRoute("/api/chat")({
                 };
               },
             }),
-          }, toolGuard, (m: string) => console.warn(m)),
-        });
+          }, toolGuard, (m: string) => console.warn(m));
 
-        return result.toUIMessageStreamResponse({
+        const runModel = (msgs: ModelMessage[], extraSystem = "") =>
+          streamText({
+            model,
+            system: systemPrompt + extraSystem,
+            messages: msgs,
+            stopWhen: stepCountIs(50),
+            abortSignal: request.signal,
+            experimental_transform: createLoopGuardTransform({
+              userText: lastUser ? textOfParts(lastUser.parts) : "",
+              onEcho: () => console.warn("[chat] reply echoed the prompt; stopped"),
+              onDetect: (found: Repetition) =>
+                console.warn(`[chat] repetition loop stopped after ${found.repeats} repeats of: ${found.phrase?.slice(0, 80)}`),
+            }) as never,
+            onError: ({ error }) => {
+              const info = classifyError(error);
+              console.error(`[chat] stream error${info.status ? ` (${info.status})` : ""}: ${info.message}`);
+            },
+            tools,
+          });
+
+        const stepsHaveText = (steps: RawStep[]) => steps.some((s) => (s.text ?? "").trim().length > 0);
+        const stepsHaveTools = (steps: RawStep[]) => steps.some((s) => (s.toolCalls ?? []).length > 0);
+
+        const stream = createUIMessageStream({
           originalMessages: messages,
+          execute: async ({ writer }) => {
+            const first = runModel(modelMessages);
+            writer.merge(first.toUIMessageStream({ sendFinish: false }));
+            let steps = (await first.steps) as unknown as RawStep[];
+            let parts = buildAssistantParts(steps);
+
+            // A blank reply (no text at all, or tool calls with no answer after
+            // them) is recovered once instead of leaving the chat silent.
+            if (!stepsHaveText(steps) && !request.signal.aborted) {
+              console.warn(`[chat] blank reply from model (tools used: ${stepsHaveTools(steps)}); recovering once`);
+              const used = stepsHaveTools(steps);
+              const followUp: ModelMessage[] = used
+                ? [
+                    ...modelMessages,
+                    ...((await first.response).messages as ModelMessage[]),
+                    { role: "user", content: "Using the tool results above, answer my previous message now in plain language." },
+                  ]
+                : modelMessages;
+              const second = runModel(
+                followUp,
+                "\n\nYour previous attempt at this turn returned an empty reply. Answer the user's latest message directly now, in full sentences.",
+              );
+              writer.merge(second.toUIMessageStream({ sendStart: false, sendFinish: false }));
+              const steps2 = (await second.steps) as unknown as RawStep[];
+              parts = [...parts, ...buildAssistantParts(steps2)];
+              steps = [...steps, ...steps2];
+            }
+
+            if (!stepsHaveText(steps) && !request.signal.aborted) {
+              const notice =
+                "I couldn't put together a reply to that just now. Nothing was changed. Please send the message again, or ask it a little differently.";
+              const id = `notice-${Date.now()}`;
+              writer.write({ type: "text-start", id });
+              writer.write({ type: "text-delta", id, delta: notice });
+              writer.write({ type: "text-end", id });
+              parts = [...parts, { type: "text", text: notice }];
+            }
+            writer.write({ type: "finish" });
+            await persistAssistant(parts, assistantMessageId);
+          },
+          onError: (error) => classifyError(error).message,
           onFinish: async ({ responseMessage }) => {
-            // Fallback: if the model-side finish handler didn't run, store the
-            // full assembled reply (text + tool parts) from the UI message.
+            // Fallback: if the in-stream save didn't run (e.g. the stream was
+            // cut short), store what the user actually saw.
             await persistAssistant(responseMessage.parts as unknown[], responseMessage.id);
           },
         });
+
+        return createUIMessageStreamResponse({ stream });
       },
     },
   },

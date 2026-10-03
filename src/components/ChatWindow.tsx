@@ -32,6 +32,10 @@ export function ChatWindow({
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const skipScrollRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Whether the view is pinned to the bottom (user hasn't scrolled up to read history).
+  const stickToBottomRef = useRef(true);
+  // Force an instant jump to the bottom on the next render (transcript replacement, send).
+  const forceBottomRef = useRef(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
 
@@ -113,6 +117,8 @@ export function ChatWindow({
     setMessages(initialMessages);
     setHasEarlier(initialHasMore);
     setOldestSeq(initialOldestSeq);
+    // Replacing the transcript must land at the newest message, never mid-history.
+    forceBottomRef.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialMessages, initialHasMore, initialOldestSeq, isLoading]);
 
@@ -121,7 +127,18 @@ export function ChatWindow({
       skipScrollRef.current = false;
       return;
     }
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+    const el = scrollRef.current;
+    if (!el) return;
+    if (forceBottomRef.current) {
+      forceBottomRef.current = false;
+      stickToBottomRef.current = true;
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+    // Only follow the stream while the user is already at the bottom; if they
+    // scrolled up to read history, leave the view where it is.
+    if (!stickToBottomRef.current) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: status === "streaming" ? "auto" : "smooth" });
   }, [messages, status]);
 
   async function loadEarlier() {
@@ -154,6 +171,9 @@ export function ChatWindow({
     const text = input.trim();
     if (!text || isLoading || !token) return;
     setInput("");
+    // Sending always pins the view to the bottom for the streaming reply.
+    stickToBottomRef.current = true;
+    forceBottomRef.current = true;
     await sendMessage({ text });
   }
 
@@ -209,7 +229,15 @@ export function ChatWindow({
 
   return (
     <div className="flex flex-col h-full">
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 md:px-8 py-6">
+      <div
+        ref={scrollRef}
+        className="flex-1 overflow-y-auto px-4 md:px-8 py-6"
+        onScroll={() => {
+          const el = scrollRef.current;
+          if (!el) return;
+          stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        }}
+      >
         <div className="max-w-3xl mx-auto space-y-6">
           {hasEarlier && (
             <div className="flex justify-center">

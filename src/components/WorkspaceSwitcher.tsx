@@ -29,10 +29,15 @@ export function WorkspaceSwitcher() {
 
   const { data } = useQuery({ queryKey: ["workspaces"], queryFn: () => listFn() });
 
+  // Conversations are saved on the server as each message is sent, so switching
+  // only has to drop the old workspace's cached data and open the new one's.
   async function switchTo(id: string) {
     setActiveWorkspaceCookie(id);
-    qc.clear();
-    await router.invalidate();
+    await qc.cancelQueries();
+    // Reset (not just clear) so mounted lists like the conversation sidebar refetch.
+    await qc.resetQueries();
+    // Leave the old workspace's conversation and open the newest one in the new workspace.
+    await router.navigate({ to: "/chat" });
     toast.success("Switched workspace");
   }
 
@@ -42,8 +47,9 @@ export function WorkspaceSwitcher() {
     try {
       const ws = await createFn({ data: { name: name.trim() } });
       setActiveWorkspaceCookie(ws.id);
-      qc.clear();
-      await router.invalidate();
+      await qc.cancelQueries();
+      await qc.resetQueries();
+      await router.navigate({ to: "/chat" });
       toast.success(`Created "${ws.name}"`);
       setOpen(false);
       setName("");

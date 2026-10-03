@@ -100,54 +100,134 @@ export const connectGithubRepo = createServerFn({ method: "POST" })
     return { id: row.id as string, repo: meta.fullName, branch: data.branch || meta.defaultBranch, private: meta.private };
   });
 
-/** Start the one-click GitHub sign-in flow (needs the app's OAuth client configured). */
+/** Scopes requested when signing in: repo contents, workflow files, profile. */
+const OAUTH_SCOPES = "repo workflow read:user";
+
+/**
+ * Start GitHub sign-in. Returns the GitHub authorize URL; the callback stores
+ * the account's token encrypted for this user so it can be reused in any
+ * workspace they belong to.
+ */
 export const startGithubOAuth = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
-    z
-      .object({
-        repo: z.string().min(3).max(200),
-        label: z.string().max(80).optional(),
-        branch: z.string().max(120).optional(),
-        basePath: z.string().max(120).optional(),
-        scope: z.enum(["workspace", "user"]).default("workspace"),
-        origin: z.string().url(),
-      })
-      .parse(d),
-  )
+  .inputValidator((d: unknown) => z.object({ origin: z.string().url() }).parse(d))
   .handler(async ({ data, context }) => {
     const clientId = process.env["GITHUB_OAUTH_CLIENT_ID"];
     if (!clientId || !process.env["GITHUB_OAUTH_CLIENT_SECRET"]) {
-      throw new Error("One-click GitHub sign-in isn't set up for this app yet — use a personal access token, or add the GitHub OAuth app details first.");
+      throw new Error("GitHub sign-in isn't set up for this app yet — an admin needs to add the GitHub OAuth app details.");
     }
-    const { requireWorkspaceAdmin, requireWorkspaceWrite } = await import("@/lib/workspace.server");
-    const ws =
-      data.scope === "workspace"
-        ? await requireWorkspaceAdmin(context.supabase, context.userId)
-        : await requireWorkspaceWrite(context.supabase, context.userId);
-    const { parseRepo } = await import("@/lib/github/client.server");
-    const { owner, repo } = parseRepo(data.repo);
-
     const { sealCredentials } = await import("@/lib/crypto/credentials.server");
-    const sealed = sealCredentials({
-      userId: context.userId,
-      workspaceId: ws.id,
-      scope: data.scope,
-      owner,
-      repo,
-      label: data.label ?? "",
-      branch: data.branch ?? "",
-      basePath: data.basePath ?? "delta",
-      exp: Date.now() + 15 * 60 * 1000,
-    });
+    const sealed = sealCredentials({ userId: context.userId, exp: Date.now() + 15 * 60 * 1000 });
     const state = Buffer.from(JSON.stringify(sealed), "utf8").toString("base64url");
     const redirectUri = `${data.origin.replace(/\/+$/, "")}/api/public/github/callback`;
     const url = new URL("https://github.com/login/oauth/authorize");
     url.searchParams.set("client_id", clientId);
     url.searchParams.set("redirect_uri", redirectUri);
-    url.searchParams.set("scope", "repo read:user");
+    url.searchParams.set("scope", OAUTH_SCOPES);
     url.searchParams.set("state", state);
+    url.searchParams.set("allow_signup", "false");
     return { url: url.toString(), redirectUri };
+  });
+
+/** GitHub accounts the caller has signed in with (usable in every workspace). */
+export const listMyGithubAccounts = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { listGithubAccounts } = await import("@/lib/github/token.server");
+    return {
+      oauthAvailable: Boolean(process.env["GITHUB_OAUTH_CLIENT_ID"] && process.env["GITHUB_OAUTH_CLIENT_SECRET"]),
+      accounts: await listGithubAccounts(context.userId),
+    };
+  });
+
+/** Repositories visible to one of the caller's GitHub accounts. */
+export const listAccountRepos = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ accountId: z.string().uuid(), page: z.number().min(1).max(20).optional() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { loadAccountToken } = await import("@/lib/github/token.server");
+    const token = await loadAccountToken(data.accountId, context.userId);
+    if (!token) throw new Error("That GitHub account isn't available — sign in with GitHub again.");
+    const { listRepos } = await import("@/lib/github/client.server");
+    const repos = await listRepos(token, 100, data.page ?? 1);
+    return { repos, hasMore: repos.length === 100 };
+  });
+
+/** Link a repository from a signed-in GitHub account to the active workspace. */
+export const connectRepoFromAccount = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        accountId: z.string().uuid(),
+        repo: z.string().min(3).max(200),
+        label: z.string().max(80).optional(),
+        branch: z.string().max(120).optional(),
+        basePath: z.string().max(120).optional(),
+        scope: z.enum(["workspace", "user"]).default("workspace"),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { requireWorkspaceAdmin, requireWorkspaceWrite } = await import("@/lib/workspace.server");
+    const ws =
+      data.scope === "workspace"
+        ? await requireWorkspaceAdmin(context.supabase, context.userId)
+        : await requireWorkspaceWrite(context.supabase, context.userId);
+    const { loadAccountToken, listGithubAccounts } = await import("@/lib/github/token.server");
+    const token = await loadAccountToken(data.accountId, context.userId);
+    if (!token) throw new Error("That GitHub account isn't available — sign in with GitHub again.");
+    const account = (await listGithubAccounts(context.userId)).find((a) => a.id === data.accountId);
+    const { parseRepo, getRepo } = await import("@/lib/github/client.server");
+    const { owner, repo } = parseRepo(data.repo);
+    const meta = await getRepo(token, owner, repo);
+    if (!meta.canPush) throw new Error(`Your GitHub account can read ${meta.fullName} but cannot write to it.`);
+
+    const { data: existing } = await context.supabase
+      .from("github_connections")
+      .select("id")
+      .eq("workspace_id", ws.id)
+      .eq("repo_owner", owner)
+      .eq("repo_name", repo)
+      .eq("scope", data.scope)
+      .maybeSingle();
+    if (existing) throw new Error(`${meta.fullName} is already connected in this workspace.`);
+
+    const { data: row, error } = await context.supabase
+      .from("github_connections")
+      .insert({
+        workspace_id: ws.id,
+        user_id: context.userId,
+        scope: data.scope,
+        label: data.label?.trim() || meta.fullName,
+        repo_owner: owner,
+        repo_name: repo,
+        default_branch: data.branch?.trim() || meta.defaultBranch,
+        base_path: (data.basePath ?? "delta").replace(/^\/+|\/+$/g, ""),
+        auth_type: "oauth",
+        account_login: account?.login ?? null,
+        account_id: data.accountId,
+        status: "connected",
+      })
+      .select("id")
+      .single();
+    if (error) throw new Error(error.message);
+    return { id: row.id as string, repo: meta.fullName };
+  });
+
+/** Forget a signed-in GitHub account; repositories linked to it lose access. */
+export const disconnectGithubAccount = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ accountId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin
+      .from("github_accounts")
+      .delete()
+      .eq("id", data.accountId)
+      .eq("user_id", context.userId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
   });
 
 export const deleteGithubRepo = createServerFn({ method: "POST" })

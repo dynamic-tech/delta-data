@@ -44,8 +44,8 @@ export function parseRepo(input: string): { owner: string; repo: string } {
 }
 
 export async function getViewer(token: string) {
-  const me = (await gh(token, "/user")) as { login?: string; name?: string };
-  return { login: me.login ?? "", name: me.name ?? "" };
+  const me = (await gh(token, "/user")) as { id?: number; login?: string; name?: string; avatar_url?: string };
+  return { id: me.id ?? 0, login: me.login ?? "", name: me.name ?? "", avatarUrl: me.avatar_url ?? null };
 }
 
 export async function getRepo(token: string, owner: string, repo: string) {
@@ -64,13 +64,19 @@ export async function getRepo(token: string, owner: string, repo: string) {
   };
 }
 
-export async function listRepos(token: string, limit = 50) {
-  const rows = (await gh(token, `/user/repos?per_page=${limit}&sort=updated&affiliation=owner,collaborator,organization_member`)) as Array<{
+export async function listRepos(token: string, limit = 50, page = 1) {
+  const rows = (await gh(token, `/user/repos?per_page=${limit}&page=${page}&sort=updated&affiliation=owner,collaborator,organization_member`)) as Array<{
     full_name: string;
     default_branch: string;
     private: boolean;
+    permissions?: { push?: boolean; admin?: boolean };
   }>;
-  return rows.map((r) => ({ fullName: r.full_name, defaultBranch: r.default_branch, private: r.private }));
+  return rows.map((r) => ({
+    fullName: r.full_name,
+    defaultBranch: r.default_branch,
+    private: r.private,
+    canPush: Boolean(r.permissions?.push || r.permissions?.admin),
+  }));
 }
 
 export type TreeEntry = { path: string; type: "blob" | "tree"; size: number | null };
@@ -162,7 +168,7 @@ export async function exchangeOAuthCode(code: string, redirectUri: string) {
     headers: { Accept: "application/json", "Content-Type": "application/json" },
     body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, code, redirect_uri: redirectUri }),
   });
-  const body = (await res.json()) as { access_token?: string; error_description?: string; error?: string };
+  const body = (await res.json()) as { access_token?: string; scope?: string; error_description?: string; error?: string };
   if (!body.access_token) throw new Error(body.error_description ?? body.error ?? "GitHub did not return an access token.");
-  return body.access_token;
+  return { token: body.access_token, scopes: body.scope ?? "" };
 }

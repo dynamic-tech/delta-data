@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -7,6 +7,10 @@ import {
   deleteGithubRepo,
   verifyGithubRepo,
   startGithubOAuth,
+  listMyGithubAccounts,
+  listAccountRepos,
+  connectRepoFromAccount,
+  disconnectGithubAccount,
 } from "@/lib/github.functions";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -14,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Github, Trash2, RefreshCw } from "lucide-react";
+import { Github, Trash2, RefreshCw, LogOut } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 
 /**
@@ -78,29 +82,38 @@ export function GithubRepoPanel({
   }
 
   async function onOauth() {
-    if (!repo.trim()) {
-      toast.error("Enter the repository first, e.g. acme-data/warehouse");
-      return;
-    }
+    // Open the window during the click so pop-up blockers allow it; GitHub
+    // can't be shown inside the preview frame.
+    const popup = window.open("about:blank", "delta-github", "width=620,height=760");
     setBusy(true);
     try {
-      const res = await oauthFn({
-        data: {
-          repo,
-          scope,
-          origin: window.location.origin,
-          ...(label ? { label } : {}),
-          ...(branch ? { branch } : {}),
-          ...(basePath ? { basePath } : {}),
-        },
-      });
-      window.location.href = res.url;
+      const res = await oauthFn({ data: { origin: window.location.origin } });
+      if (popup) popup.location.href = res.url;
+      else window.location.href = res.url;
     } catch (err) {
+      popup?.close();
       toast.error(err instanceof Error ? err.message : "GitHub sign-in is unavailable");
     } finally {
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    function onMessage(e: MessageEvent) {
+      if (e.origin !== window.location.origin) return;
+      const d = e.data as { type?: string; ok?: boolean; message?: string; accountId?: string | null };
+      if (d?.type !== "delta-github-oauth") return;
+      if (d.ok) {
+        toast.success(d.message ?? "Signed in to GitHub");
+        void qc.invalidateQueries({ queryKey: ["github-accounts"] });
+        if (d.accountId) setPickAccount(d.accountId);
+      } else toast.error(d.message ?? "GitHub sign-in failed");
+    }
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [qc]);
+
+  const [pickAccount, setPickAccount] = useState<string | null>(null);
 
   async function onDelete(id: string) {
     try {
@@ -126,10 +139,19 @@ export function GithubRepoPanel({
               : ""}
           </p>
         </div>
-        <Button size="sm" variant={open ? "ghost" : "default"} onClick={() => setOpen(!open)}>
-          <Github className="size-3.5 mr-1.5" /> {open ? "Cancel" : "Connect a repository"}
+        <Button size="sm" variant="ghost" onClick={() => setOpen(!open)}>
+          <Github className="size-3.5 mr-1.5" /> {open ? "Cancel" : "Use a token instead"}
         </Button>
       </div>
+
+      <GithubAccountsSection
+        fixedScope={fixedScope}
+        busy={busy}
+        onSignIn={onOauth}
+        pickAccount={pickAccount}
+        setPickAccount={setPickAccount}
+        canShare={data?.role === "owner" || data?.role === "admin"}
+      />
 
       {open && (
         <form onSubmit={onConnect} className="grid gap-3 rounded-md border border-border/60 p-3">
@@ -187,11 +209,6 @@ export function GithubRepoPanel({
             <Button type="submit" size="sm" disabled={busy || !repo || token.length < 20}>
               {busy ? "Connecting…" : "Connect with a token"}
             </Button>
-            {data?.oauthAvailable && (
-              <Button type="button" size="sm" variant="outline" onClick={onOauth} disabled={busy}>
-                <Github className="size-3.5 mr-1.5" /> Sign in with GitHub instead
-              </Button>
-            )}
           </div>
         </form>
       )}
@@ -263,6 +280,168 @@ function VerifyRepoButton({ id }: { id: string }) {
             </li>
           ))}
         </ul>
+      )}
+    </div>
+  );
+}
+
+/** Signed-in GitHub accounts (reusable across workspaces) and the repo picker. */
+function GithubAccountsSection({
+  fixedScope,
+  busy,
+  onSignIn,
+  pickAccount,
+  setPickAccount,
+  canShare,
+}: {
+  fixedScope?: "workspace" | "user";
+  busy: boolean;
+  onSignIn: () => void;
+  pickAccount: string | null;
+  setPickAccount: (id: string | null) => void;
+  canShare: boolean;
+}) {
+  const qc = useQueryClient();
+  const accountsFn = useServerFn(listMyGithubAccounts);
+  const reposFn = useServerFn(listAccountRepos);
+  const linkFn = useServerFn(connectRepoFromAccount);
+  const forgetFn = useServerFn(disconnectGithubAccount);
+  const { data } = useQuery({ queryKey: ["github-accounts"], queryFn: () => accountsFn() });
+  const accounts = data?.accounts ?? [];
+
+  const [filter, setFilter] = useState("");
+  const [repo, setRepo] = useState("");
+  const [scope, setScope] = useState<"workspace" | "user">(fixedScope ?? (canShare ? "workspace" : "user"));
+  const [basePath, setBasePath] = useState("delta");
+  const [linking, setLinking] = useState(false);
+
+  const repoQuery = useQuery({
+    queryKey: ["github-account-repos", pickAccount],
+    queryFn: () => reposFn({ data: { accountId: pickAccount! } }),
+    enabled: Boolean(pickAccount),
+  });
+  const repos = useMemo(
+    () =>
+      (repoQuery.data?.repos ?? []).filter((r) => r.fullName.toLowerCase().includes(filter.trim().toLowerCase())),
+    [repoQuery.data, filter],
+  );
+
+  async function link() {
+    if (!pickAccount || !repo) return;
+    setLinking(true);
+    try {
+      const res = await linkFn({ data: { accountId: pickAccount, repo, scope, basePath } });
+      await qc.invalidateQueries({ queryKey: ["github-repos"] });
+      toast.success(`Connected ${res.repo}`);
+      setRepo("");
+      setPickAccount(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not connect that repository");
+    } finally {
+      setLinking(false);
+    }
+  }
+
+  async function forget(id: string, login: string) {
+    if (!confirm(`Forget the GitHub account ${login}? Repositories connected through it will stop syncing.`)) return;
+    try {
+      await forgetFn({ data: { accountId: id } });
+      await qc.invalidateQueries({ queryKey: ["github-accounts"] });
+      await qc.invalidateQueries({ queryKey: ["github-repos"] });
+      if (pickAccount === id) setPickAccount(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not remove the account");
+    }
+  }
+
+  return (
+    <div className="rounded-md border border-border/60 p-3 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-sm font-medium">Your GitHub accounts</div>
+          <p className="text-xs text-muted-foreground">
+            Sign in once and reuse the account in any of your workspaces. Delta asks GitHub for access to repository
+            contents and workflow files, and keeps the access key encrypted for you only.
+          </p>
+        </div>
+        <Button size="sm" onClick={onSignIn} disabled={busy || data?.oauthAvailable === false}>
+          <Github className="size-3.5 mr-1.5" /> {accounts.length ? "Add another account" : "Sign in with GitHub"}
+        </Button>
+      </div>
+      {data?.oauthAvailable === false && (
+        <p className="text-xs text-amber-500">
+          GitHub sign-in hasn't been switched on for this app yet. You can still connect with a token below.
+        </p>
+      )}
+
+      {accounts.map((a) => (
+        <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/40 px-3 py-2">
+          <div className="flex items-center gap-2 text-sm">
+            {a.avatarUrl ? <img src={a.avatarUrl} alt="" className="size-6 rounded-full" /> : <Github className="size-4" />}
+            <span className="font-medium">{a.login}</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <Button size="sm" variant={pickAccount === a.id ? "secondary" : "outline"} onClick={() => setPickAccount(pickAccount === a.id ? null : a.id)}>
+              {pickAccount === a.id ? "Close" : "Choose a repository"}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => forget(a.id, a.login)} aria-label={`Forget ${a.login}`}>
+              <LogOut className="size-4" />
+            </Button>
+          </div>
+        </div>
+      ))}
+
+      {pickAccount && (
+        <div className="grid gap-3 rounded border border-border/40 p-3">
+          <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search your repositories" />
+          <div className="max-h-64 overflow-y-auto rounded border border-border/40">
+            {repoQuery.isLoading && <p className="p-3 text-xs text-muted-foreground">Loading repositories…</p>}
+            {repoQuery.error && <p className="p-3 text-xs text-destructive">{(repoQuery.error as Error).message}</p>}
+            {repos.map((r) => (
+              <button
+                key={r.fullName}
+                type="button"
+                disabled={!r.canPush}
+                onClick={() => setRepo(r.fullName)}
+                className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-muted/50 disabled:opacity-50 ${repo === r.fullName ? "bg-muted" : ""}`}
+              >
+                <span className="font-mono text-xs">{r.fullName}</span>
+                <span className="text-[11px] text-muted-foreground">
+                  {r.private ? "private" : "public"}
+                  {r.canPush ? "" : " · read-only"}
+                </span>
+              </button>
+            ))}
+            {!repoQuery.isLoading && repos.length === 0 && !repoQuery.error && (
+              <p className="p-3 text-xs text-muted-foreground">No repositories match.</p>
+            )}
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            <div>
+              <Label>Folder for deployment files</Label>
+              <Input value={basePath} onChange={(e) => setBasePath(e.target.value)} placeholder="delta" />
+            </div>
+            {!fixedScope && (
+              <div>
+                <Label>Who can use it</Label>
+                <Select value={scope} onValueChange={(v) => setScope(v as typeof scope)}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="workspace" disabled={!canShare}>Shared with the workspace</SelectItem>
+                    <SelectItem value="user">Only me (personal)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </div>
+          <div>
+            <Button size="sm" onClick={link} disabled={!repo || linking}>
+              {linking ? "Connecting…" : repo ? `Connect ${repo}` : "Pick a repository"}
+            </Button>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -1574,6 +1574,7 @@ export type Database = {
       accept_workspace_invite: { Args: { _token: string }; Returns: string }
       can_admin_workspace: { Args: { _workspace_id: string }; Returns: boolean }
       can_write_workspace: { Args: { _workspace_id: string }; Returns: boolean }
+      create_workspace: { Args: { _name: string }; Returns: string }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]

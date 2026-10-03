@@ -48,12 +48,15 @@ export function ChatWindow({
           const access = data.session?.access_token;
           return access ? { Authorization: `Bearer ${access}` } : {};
         },
-        body: { threadId },
+        // Send only the new message; the server rebuilds the stored history.
+        prepareSendMessagesRequest: ({ messages, id, trigger, messageId }) => ({
+          body: { threadId, id, trigger, messageId, message: messages.at(-1) },
+        }),
       }),
     [threadId],
   );
 
-  const { messages, sendMessage, status, error, setMessages } = useChat({
+  const { messages, sendMessage: rawSend, status, error, setMessages, regenerate, stop } = useChat({
     id: threadId,
     messages: initialMessages,
     transport,
@@ -61,6 +64,39 @@ export function ChatWindow({
   });
 
   const isLoading = status === "submitted" || status === "streaming";
+
+  // One send at a time, and an identical message within a few seconds is a
+  // double-submit, not a new question.
+  const inFlightRef = useRef(false);
+  const lastSentRef = useRef<{ text: string; at: number }>({ text: "", at: 0 });
+  async function sendMessage(msg: { text: string }) {
+    const norm = msg.text.trim().replace(/\s+/g, " ");
+    if (!norm || inFlightRef.current) return;
+    if (lastSentRef.current.text === norm && Date.now() - lastSentRef.current.at < 5_000) return;
+    inFlightRef.current = true;
+    lastSentRef.current = { text: norm, at: Date.now() };
+    try {
+      await rawSend({ text: msg.text });
+    } finally {
+      inFlightRef.current = false;
+    }
+  }
+
+  // Watchdog: if nothing arrives for a long while, unlock the box and offer a retry.
+  const [stalled, setStalled] = useState(false);
+  const progressSig = `${status}:${messages.length}:${JSON.stringify(messages.at(-1)?.parts ?? []).length}`;
+  useEffect(() => {
+    setStalled(false);
+    if (!isLoading) return;
+    const t = setTimeout(() => setStalled(true), 120_000);
+    return () => clearTimeout(t);
+  }, [progressSig, isLoading]);
+  async function retryStalled() {
+    setStalled(false);
+    await stop();
+    inFlightRef.current = false;
+    await regenerate();
+  }
 
   // When the route re-reads the thread (e.g. switching back to this tab), adopt the
   // fresh transcript instead of keeping whatever was rendered from the stale cache.

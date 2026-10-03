@@ -243,3 +243,59 @@ export function prepareContext(
 
   return { messages, summarised: older.length, chars: Math.max(used, total) };
 }
+
+function asText(value: unknown): string {
+  if (value === undefined) return "";
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return "[unserialisable]";
+  }
+}
+
+/** True when an assistant message carries no visible text and no tool activity. */
+export function isBlankMessage(message: ContextMessage): boolean {
+  return !(message.parts ?? []).some((p) => {
+    if (typeof p?.type !== "string") return false;
+    if (p.type === "text") return typeof p.text === "string" && p.text.trim().length > 0;
+    return p.type.startsWith("tool-") || p.type === "dynamic-tool" || p.type === "file";
+  });
+}
+
+/**
+ * Turns stored history into a plain, model-safe transcript for the next turn.
+ *
+ * Replaying past tool calls as structured function calls makes some models
+ * (Gemini 3 in particular, which expects provider signatures on replayed
+ * calls) return an empty reply once a thread has many of them. Earlier tool
+ * activity is therefore rewritten as clearly labelled text records, stored
+ * reasoning is dropped, and blank replies are skipped so they never teach the
+ * model to answer with nothing. Tools still work normally inside the new turn.
+ */
+export function flattenForModel(messages: ContextMessage[]): ContextMessage[] {
+  const out: ContextMessage[] = [];
+  for (const m of messages ?? []) {
+    const parts: ContextPart[] = [];
+    for (const p of m.parts ?? []) {
+      if (typeof p?.type !== "string") continue;
+      if (p.type === "text") {
+        if (typeof p.text === "string" && p.text.trim()) parts.push({ type: "text", text: p.text });
+      } else if (p.type.startsWith("tool-") || p.type === "dynamic-tool") {
+        const name = p.type === "dynamic-tool" ? String(p["toolName"] ?? "tool") : p.type.slice(5);
+        const input = asText(p["input"]);
+        const output = p["output"] !== undefined ? asText(p["output"]) : asText(p["errorText"]) || "no result recorded";
+        parts.push({
+          type: "text",
+          text: `[Earlier tool record — ${name} was called with ${input || "{}"}; result: ${output}. This is history only; call the tool again to act now.]`,
+        });
+      } else if (p.type === "file") {
+        parts.push(p);
+      }
+    }
+    if (parts.length === 0) continue;
+    if (m.role === "assistant" && !parts.some((p) => p.type === "text" && String(p.text ?? "").trim())) continue;
+    out.push({ ...m, parts });
+  }
+  return out;
+}

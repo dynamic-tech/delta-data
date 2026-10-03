@@ -32,17 +32,12 @@ export const createWorkspace = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ name: z.string().min(1).max(80) }).parse(d))
   .handler(async ({ data, context }) => {
-    const { data: ws, error } = await context.supabase
-      .from("workspaces")
-      .insert({ name: data.name, created_by: context.userId })
-      .select("id, name")
-      .single();
-    if (error) throw new Error(error.message);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error: mErr } = await supabaseAdmin
-      .from("workspace_members")
-      .insert({ workspace_id: ws.id, user_id: context.userId, role: "owner" });
-    if (mErr) throw new Error(mErr.message);
+    // A security-definer function creates the workspace and the owner
+    // membership together; inserting directly fails because the new row is
+    // not visible to its creator until the membership exists.
+    const { data: id, error } = await context.supabase.rpc("create_workspace", { _name: data.name });
+    if (error || !id) throw new Error(error?.message ?? "Could not create the workspace");
+    const ws = { id: id as string, name: data.name.trim() };
     return ws;
   });
 

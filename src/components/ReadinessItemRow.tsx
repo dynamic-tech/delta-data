@@ -8,6 +8,7 @@ export const readinessStatusStyle: Record<ReadinessStatus, string> = {
   present: "text-emerald-400 border-emerald-400/40",
   missing: "text-destructive border-destructive/40",
   "no-permission": "text-amber-400 border-amber-400/40",
+  "sign-in-rejected": "text-destructive border-destructive/40",
   unknown: "text-muted-foreground border-border",
 };
 
@@ -15,12 +16,13 @@ const statusLabel: Record<ReadinessStatus, string> = {
   present: "Present",
   missing: "Missing",
   "no-permission": "No permission",
+  "sign-in-rejected": "Sign-in rejected",
   unknown: "Unclear",
 };
 
 function StatusIcon({ status }: { status: ReadinessStatus }) {
   if (status === "present") return <CheckCircle2 className="size-4 text-emerald-400" />;
-  if (status === "missing") return <XCircle className="size-4 text-destructive" />;
+  if (status === "missing" || status === "sign-in-rejected") return <XCircle className="size-4 text-destructive" />;
   if (status === "no-permission") return <ShieldAlert className="size-4 text-amber-400" />;
   return <HelpCircle className="size-4 text-muted-foreground" />;
 }

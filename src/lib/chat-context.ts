@@ -27,6 +27,10 @@ export type ContextMessage = {
 export const MAX_CONTEXT_CHARS = 180_000;
 /** Largest tool input/output kept verbatim, per part. */
 export const MAX_TOOL_PAYLOAD_CHARS = 4_000;
+/** Tool payload cap for turns older than the most recent few. */
+export const MAX_OLD_TOOL_PAYLOAD_CHARS = 1_500;
+/** Messages at the tail whose tool outputs keep the larger cap. */
+export const FULL_TOOL_OUTPUT_MESSAGES = 3;
 /** Recent messages that are never summarised away. */
 export const KEEP_RECENT_MESSAGES = 16;
 /** Character cap for each chunk of older history. */
@@ -54,14 +58,14 @@ function clampJson(value: unknown, max: number): unknown {
 }
 
 /** Shrink oversized tool payloads and long text blocks inside one message. */
-export function compactMessage(message: ContextMessage): ContextMessage {
+export function compactMessage(message: ContextMessage, toolCap = MAX_TOOL_PAYLOAD_CHARS): ContextMessage {
   const parts = (message.parts ?? []).map((part) => {
     if (typeof part?.type !== "string") return part;
     if (part.type.startsWith("tool-")) {
       return {
         ...part,
-        input: clampJson(part["input"], MAX_TOOL_PAYLOAD_CHARS),
-        output: clampJson(part["output"], MAX_TOOL_PAYLOAD_CHARS),
+        input: clampJson(part["input"], toolCap),
+        output: clampJson(part["output"], toolCap),
       };
     }
     if ((part.type === "text" || part.type === "reasoning") && typeof part.text === "string") {
@@ -169,13 +173,23 @@ export type PreparedContext = {
  * Prepare a conversation for one model turn: compacted, budget-bounded, with a
  * recap standing in for anything older that had to be dropped.
  */
+export type StoredSummary = {
+  /** Compressed recap of every message up to and including `throughIndex`. */
+  text: string;
+  /** Count of leading messages the stored summary already covers. */
+  coveredCount: number;
+};
+
 export function prepareContext(
   input: ContextMessage[],
-  opts: { maxChars?: number; keepRecent?: number } = {},
+  opts: { maxChars?: number; keepRecent?: number; summary?: StoredSummary | null } = {},
 ): PreparedContext {
   const maxChars = opts.maxChars ?? MAX_CONTEXT_CHARS;
   const keepRecent = Math.max(1, opts.keepRecent ?? KEEP_RECENT_MESSAGES);
-  const all = (input ?? []).map(compactMessage);
+  const source = input ?? [];
+  const all = source.map((m, i) =>
+    compactMessage(m, source.length - i <= FULL_TOOL_OUTPUT_MESSAGES ? MAX_TOOL_PAYLOAD_CHARS : MAX_OLD_TOOL_PAYLOAD_CHARS),
+  );
 
   const kept: ContextMessage[] = [];
   let used = 0;
@@ -191,7 +205,18 @@ export function prepareContext(
   const older = all.slice(0, all.length - kept.length);
   const messages: ContextMessage[] = [...kept];
   if (older.length > 0) {
-    const recap = summariseOlder(older);
+    const summary = opts.summary;
+    let recap: string;
+    if (summary?.text && summary.coveredCount > 0 && summary.coveredCount <= older.length) {
+      // Reuse the saved compressed summary; only recap what it doesn't cover yet.
+      const rest = older.slice(summary.coveredCount);
+      recap =
+        `COMPRESSED SUMMARY OF EARLIER CONVERSATION (messages 1–${summary.coveredCount}; full transcript is stored)\n` +
+        summary.text.slice(0, MAX_TOTAL_RECAP_CHARS) +
+        (rest.length ? `\n${summariseOlder(rest)}` : "");
+    } else {
+      recap = summariseOlder(older);
+    }
     if (recap) {
       messages.unshift({
         id: "context-recap",
@@ -202,5 +227,19 @@ export function prepareContext(
     }
   }
 
-  return { messages, summarised: older.length, chars: used };
+  // Final size check: if still over budget, squeeze tool payloads hard and
+  // drop the oldest kept messages (never the newest one).
+  let total = messages.reduce((n, m) => n + messageChars(m), 0);
+  const budget = maxChars + MAX_TOTAL_RECAP_CHARS * 2;
+  if (total > budget) {
+    for (let i = 0; i < messages.length - 1; i++) messages[i] = compactMessage(messages[i]!, 300);
+    total = messages.reduce((n, m) => n + messageChars(m), 0);
+    const recapFirst = messages[0]?.id === "context-recap" ? 1 : 0;
+    while (total > budget && messages.length > recapFirst + 1) {
+      const [removed] = messages.splice(recapFirst, 1);
+      total -= messageChars(removed!);
+    }
+  }
+
+  return { messages, summarised: older.length, chars: Math.max(used, total) };
 }

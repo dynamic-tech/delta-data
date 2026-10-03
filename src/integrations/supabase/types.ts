@@ -683,8 +683,45 @@ export type Database = {
           },
         ]
       }
+      github_accounts: {
+        Row: {
+          avatar_url: string | null
+          created_at: string
+          github_user_id: number
+          id: string
+          login: string
+          payload: Json
+          scopes: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          avatar_url?: string | null
+          created_at?: string
+          github_user_id: number
+          id?: string
+          login: string
+          payload: Json
+          scopes?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          avatar_url?: string | null
+          created_at?: string
+          github_user_id?: number
+          id?: string
+          login?: string
+          payload?: Json
+          scopes?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       github_connections: {
         Row: {
+          account_id: string | null
           account_login: string | null
           auth_type: string
           base_path: string
@@ -702,6 +739,7 @@ export type Database = {
           workspace_id: string
         }
         Insert: {
+          account_id?: string | null
           account_login?: string | null
           auth_type?: string
           base_path?: string
@@ -719,6 +757,7 @@ export type Database = {
           workspace_id: string
         }
         Update: {
+          account_id?: string | null
           account_login?: string | null
           auth_type?: string
           base_path?: string
@@ -736,6 +775,13 @@ export type Database = {
           workspace_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "github_connections_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "github_accounts"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "github_connections_workspace_id_fkey"
             columns: ["workspace_id"]

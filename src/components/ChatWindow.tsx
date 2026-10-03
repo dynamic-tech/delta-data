@@ -127,7 +127,18 @@ export function ChatWindow({
       skipScrollRef.current = false;
       return;
     }
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+    const el = scrollRef.current;
+    if (!el) return;
+    if (forceBottomRef.current) {
+      forceBottomRef.current = false;
+      stickToBottomRef.current = true;
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+    // Only follow the stream while the user is already at the bottom; if they
+    // scrolled up to read history, leave the view where it is.
+    if (!stickToBottomRef.current) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: status === "streaming" ? "auto" : "smooth" });
   }, [messages, status]);
 
   async function loadEarlier() {

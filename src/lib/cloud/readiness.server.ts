@@ -175,11 +175,18 @@ export async function checkAzureReadiness(params: {
   const assignments = (Array.isArray(roles.body?.["value"]) ? roles.body!["value"] : []) as Array<{
     properties?: { roleDefinitionId?: string; principalId?: string; scope?: string };
   }>;
-  const objectId = cred["servicePrincipalObjectId"] ?? "";
+  // The sign-in token carries the service principal's object id (oid claim).
+  let objectId = "";
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/"))) as { oid?: string };
+    objectId = payload.oid ?? "";
+  } catch {
+    objectId = "";
+  }
   const held = new Set<string>();
   for (const a of assignments) {
     const p = a.properties ?? {};
-    if (objectId && p.principalId && p.principalId !== objectId) continue;
+    if (!objectId || p.principalId !== objectId) continue;
     const id = String(p.roleDefinitionId ?? "").split("/").pop() ?? "";
     if (ROLE_IDS[id]) held.add(`${ROLE_IDS[id]} (${(p.scope ?? "").includes("/resourceGroups/") ? "resource group" : "subscription"})`);
   }
@@ -233,7 +240,7 @@ export async function checkAzureReadiness(params: {
       status: sa.ok ? "present" : statusFor(sa.status),
       detail: sa.ok
         ? `Hierarchical namespace ${props["isHnsEnabled"] ? "on" : "off (Delta needs it on)"}.`
-        : `Azure said ${sa.status} — Delta can create it during a deployment.`,
+        : `${azureFailure(sa)} Delta can create it during a deployment.`,
       canAutoCreate: true,
     });
   } else {
@@ -260,7 +267,7 @@ export async function checkAzureReadiness(params: {
       title: `Key Vault ${keyVault}`,
       why: "Holds the connection details the pipeline needs, instead of putting them in the pipeline itself.",
       status: kv.ok ? "present" : statusFor(kv.status),
-      detail: kv.ok ? "Vault found." : `Azure said ${kv.status} — Delta can create it during a deployment.`,
+      detail: kv.ok ? "Vault found." : `${azureFailure(kv)} Delta can create it during a deployment.`,
       canAutoCreate: true,
     });
   } else {

@@ -9,7 +9,8 @@ import type { ReadinessItem, ReadinessReport, ReadinessStatus } from "./readines
 type Cred = Record<string, string>;
 
 function statusFor(status: number): ReadinessStatus {
-  if (status === 403 || status === 401) return "no-permission";
+  if (status === 401) return "sign-in-rejected";
+  if (status === 403) return "no-permission";
   if (status === 404) return "missing";
   return "unknown";
 }

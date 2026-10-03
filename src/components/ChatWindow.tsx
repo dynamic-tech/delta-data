@@ -117,6 +117,8 @@ export function ChatWindow({
     setMessages(initialMessages);
     setHasEarlier(initialHasMore);
     setOldestSeq(initialOldestSeq);
+    // Replacing the transcript must land at the newest message, never mid-history.
+    forceBottomRef.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialMessages, initialHasMore, initialOldestSeq, isLoading]);
 

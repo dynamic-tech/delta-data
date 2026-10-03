@@ -247,6 +247,8 @@ export const Route = createFileRoute("/api/chat")({
         async function persistAssistant(parts: unknown[], aiMessageId: string) {
           if (assistantPersisted) return;
           if (!Array.isArray(parts) || parts.length === 0) return;
+          // Never store a blank reply — it would teach the model to answer with nothing.
+          if (isBlankMessage({ role: "assistant", parts: parts as ContextMessage["parts"] })) return;
           assistantPersisted = true;
           parts = scrubStoppedReply(parts);
           try {

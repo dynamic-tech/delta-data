@@ -1,0 +1,1 @@
+ALTER TABLE public.threads ADD COLUMN IF NOT EXISTS context_summary text, ADD COLUMN IF NOT EXISTS summary_covered_count integer NOT NULL DEFAULT 0;

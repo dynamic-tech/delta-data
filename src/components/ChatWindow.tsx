@@ -32,6 +32,10 @@ export function ChatWindow({
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const skipScrollRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Whether the view is pinned to the bottom (user hasn't scrolled up to read history).
+  const stickToBottomRef = useRef(true);
+  // Force an instant jump to the bottom on the next render (transcript replacement, send).
+  const forceBottomRef = useRef(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
 

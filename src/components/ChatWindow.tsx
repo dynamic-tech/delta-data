@@ -233,6 +233,14 @@ export function ChatWindow({
               <Loader2 className="size-3.5 animate-spin" /> Delta is thinking…
             </div>
           )}
+          {isLoading && stalled && (
+            <div className="flex items-center gap-3 text-sm text-amber-400">
+              Delta didn't respond.
+              <Button size="sm" variant="outline" onClick={retryStalled}>
+                Retry
+              </Button>
+            </div>
+          )}
           {error && <div className="text-sm text-destructive">{error.message}</div>}
         </div>
       </div>

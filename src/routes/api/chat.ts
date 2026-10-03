@@ -10,17 +10,21 @@ import { z } from "zod";
 import { createLovableAiGatewayProvider } from "@/lib/ai-gateway.server";
 import { DATA_ENGINEER_SYSTEM_PROMPT, PLATFORM_DOCTRINE, ARTIFACT_FIDELITY, VERIFIED_OBJECTS } from "@/lib/system-prompt";
 import { compareAllClouds, estimateCost, type CloudProvider, type Pattern, type Tier } from "@/lib/cost-tables";
-import { prepareContext, type ContextMessage } from "@/lib/chat-context";
+import { prepareContext, summariseOlder, KEEP_RECENT_MESSAGES, type ContextMessage } from "@/lib/chat-context";
 import {
   ToolCallGuard,
   classifyError,
   createLoopGuardTransform,
+  dedupeConsecutive,
   guardTools,
+  scrubStoppedReply,
   type Repetition,
 } from "@/lib/chat-guards";
 
 type ChatRequestBody = {
   messages?: UIMessage[];
+  /** Newer clients send only the new message; history is rebuilt server-side. */
+  message?: UIMessage;
   threadId?: string;
   bearer?: string;
 };
@@ -104,9 +108,9 @@ export const Route = createFileRoute("/api/chat")({
     handlers: {
       POST: async ({ request }) => {
         const body = (await request.json()) as ChatRequestBody;
-        const messages = body.messages;
+        const incoming: UIMessage[] | undefined = body.message ? [body.message] : body.messages;
         const threadId = body.threadId;
-        if (!Array.isArray(messages) || !threadId) {
+        if (!Array.isArray(incoming) || !threadId) {
           return new Response("messages and threadId required", { status: 400 });
         }
         const authHeader = request.headers.get("authorization") ?? "";
@@ -124,15 +128,48 @@ export const Route = createFileRoute("/api/chat")({
         // Thread must be visible to this user (RLS scopes it to their workspaces)
         const { data: thread } = await supabase
           .from("threads")
-          .select("id, user_id, title, workspace_id, github_connection_id")
+          .select("id, user_id, title, workspace_id, github_connection_id, context_summary, summary_covered_count")
           .eq("id", threadId)
           .maybeSingle();
         if (!thread) return new Response("Forbidden", { status: 403 });
         const workspaceId = thread.workspace_id as string | null;
         const threadRepoId = (thread as { github_connection_id?: string | null }).github_connection_id ?? null;
 
-        // Persist last user message (idempotent by ai_message_id)
-        const lastUser = [...messages].reverse().find((m) => m.role === "user");
+        const textOfParts = (parts: unknown) =>
+          ((parts ?? []) as Array<{ type?: string; text?: string }>)
+            .filter((p) => p?.type === "text")
+            .map((p) => p.text ?? "")
+            .join(" ")
+            .replace(/\s+/g, " ")
+            .trim()
+            .toLowerCase();
+
+        // Persist last user message (idempotent by ai_message_id). A resend of
+        // the same text within 30s is treated as a duplicate and not stored.
+        const lastUser = [...incoming].reverse().find((m) => m.role === "user");
+        let duplicateOf: string | null = null;
+        if (lastUser) {
+          const { data: recent } = await supabase
+            .from("messages")
+            .select("ai_message_id, role, parts, created_at")
+            .eq("thread_id", threadId)
+            .order("seq", { ascending: false })
+            .limit(2);
+          const prevUser = (recent ?? []).find((r) => r.role === "user");
+          if (
+            prevUser &&
+            prevUser.ai_message_id !== lastUser.id &&
+            textOfParts(prevUser.parts) &&
+            textOfParts(prevUser.parts) === textOfParts(lastUser.parts) &&
+            Date.now() - new Date(prevUser.created_at as string).getTime() < 30_000
+          ) {
+            duplicateOf = prevUser.ai_message_id as string;
+          }
+        }
+        if (lastUser && duplicateOf) {
+          console.warn("[chat] duplicate prompt within 30s ignored");
+          return new Response("Duplicate message ignored", { status: 409 });
+        }
         if (lastUser) {
           const { error: userMsgErr } = await supabase.from("messages").upsert(
             {
@@ -172,10 +209,36 @@ export const Route = createFileRoute("/api/chat")({
         const assistantMessageId = `asst-${threadId}-${Date.now()}`;
         let assistantPersisted = false;
 
+        // Incrementally compress older history into a saved summary, so later
+        // turns send a short recap instead of an ever-growing transcript.
+        async function refreshSummary() {
+          try {
+            const covered = threadSummary.summary_covered_count ?? 0;
+            const olderCount = messages.length - KEEP_RECENT_MESSAGES;
+            if (olderCount - covered < 24) return;
+            const fresh = summariseOlder(messages.slice(covered, olderCount) as unknown as ContextMessage[]);
+            const summarizer = streamText({
+              model,
+              system:
+                "You compress conversation history for a data-engineering assistant. Output plain text only, at most 4000 characters. Keep decisions, chosen options, resource names, ids, errors and their causes, and open questions. Do not invent anything.",
+              prompt: `Existing summary:\n${threadSummary.context_summary ?? "(none)"}\n\nNew earlier turns to fold in:\n${fresh}\n\nWrite the updated summary.`,
+            });
+            const text = (await summarizer.text).trim().slice(0, 6000);
+            if (!text) return;
+            await supabase
+              .from("threads")
+              .update({ context_summary: text, summary_covered_count: olderCount })
+              .eq("id", tid);
+          } catch (err) {
+            console.error("[chat] summary refresh failed; recap fallback stays in use", err);
+          }
+        }
+
         async function persistAssistant(parts: unknown[], aiMessageId: string) {
           if (assistantPersisted) return;
           if (!Array.isArray(parts) || parts.length === 0) return;
           assistantPersisted = true;
+          parts = scrubStoppedReply(parts);
           try {
             const { error: asstErr } = await supabase.from("messages").upsert(
               {
@@ -191,6 +254,7 @@ export const Route = createFileRoute("/api/chat")({
             if (asstErr) console.error("[chat] failed to persist assistant message", asstErr.message);
             const { archiveThread } = await import("@/lib/conversation-archive.server");
             await archiveThread(tid);
+            await refreshSummary();
           } catch (err) {
             console.error("[chat] failed to persist assistant message", err);
           }
@@ -232,7 +296,29 @@ export const Route = createFileRoute("/api/chat")({
 
         // Long conversations stay fully stored; only what we send to the model
         // this turn is bounded, so the request never grows large enough to stall.
-        const prepared = prepareContext(messages as unknown as ContextMessage[]);
+        // Rebuild the history from what is stored (never trust a client copy,
+        // which can contain duplicates and grows without bound).
+        const { data: rows, error: histErr } = await supabase
+          .from("messages")
+          .select("id, ai_message_id, role, parts")
+          .eq("thread_id", threadId)
+          .order("seq", { ascending: true });
+        if (histErr) console.error("[chat] could not load stored history", histErr.message);
+        let history: UIMessage[] = (rows ?? []).map((r) => ({
+          id: (r.ai_message_id as string | null) ?? (r.id as string),
+          role: r.role as UIMessage["role"],
+          parts: (r.parts ?? []) as UIMessage["parts"],
+        }));
+        if (histErr || history.length === 0) history = incoming;
+        else if (lastUser && !history.some((m) => m.id === lastUser.id)) history.push(lastUser);
+        const messages = dedupeConsecutive(history);
+
+        const threadSummary = thread as { context_summary?: string | null; summary_covered_count?: number | null };
+        const prepared = prepareContext(messages as unknown as ContextMessage[], {
+          summary: threadSummary.context_summary
+            ? { text: threadSummary.context_summary, coveredCount: threadSummary.summary_covered_count ?? 0 }
+            : null,
+        });
         if (prepared.summarised > 0) {
           console.log(
             `[chat] context compacted: ${messages.length} messages -> ${prepared.messages.length} (${prepared.summarised} recapped, ~${prepared.chars} chars)`,
@@ -248,6 +334,8 @@ export const Route = createFileRoute("/api/chat")({
           stopWhen: stepCountIs(50),
           abortSignal: request.signal,
           experimental_transform: createLoopGuardTransform({
+            userText: lastUser ? textOfParts(lastUser.parts) : "",
+            onEcho: () => console.warn("[chat] reply echoed the prompt; stopped"),
             onDetect: (found: Repetition) =>
               console.warn(`[chat] repetition loop stopped after ${found.repeats} repeats of: ${found.phrase?.slice(0, 80)}`),
           }) as never,

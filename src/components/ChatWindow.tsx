@@ -171,6 +171,9 @@ export function ChatWindow({
     const text = input.trim();
     if (!text || isLoading || !token) return;
     setInput("");
+    // Sending always pins the view to the bottom for the streaming reply.
+    stickToBottomRef.current = true;
+    forceBottomRef.current = true;
     await sendMessage({ text });
   }
 

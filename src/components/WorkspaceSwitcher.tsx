@@ -37,8 +37,10 @@ export function WorkspaceSwitcher() {
     // Reset (not just clear) so mounted lists like the conversation sidebar refetch.
     await qc.resetQueries();
     // Leave the old workspace's conversation and open the newest one in the new workspace.
+    await router.invalidate();
     await router.navigate({ to: "/chat" });
-    toast.success("Switched workspace");
+    const name = workspaces.find((w) => w.id === id)?.name ?? "workspace";
+    toast.success(`Switched to "${name}"`);
   }
 
   async function onCreate() {

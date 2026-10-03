@@ -19,7 +19,10 @@ const ADMIN_ROLES: WorkspaceRole[] = ["owner", "admin"];
 
 function cookieWorkspaceId(): string | null {
   try {
-    const raw = getRequest()?.headers.get("cookie");
+    const headers = getRequest()?.headers;
+    const fromHeader = headers?.get("x-delta-workspace");
+    if (fromHeader) return fromHeader;
+    const raw = headers?.get("cookie");
     if (!raw) return null;
     for (const part of raw.split(";")) {
       const [k, ...v] = part.trim().split("=");

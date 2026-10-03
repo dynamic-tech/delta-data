@@ -2,6 +2,7 @@ import { createStart, createMiddleware } from "@tanstack/react-start";
 
 import { renderErrorPage } from "./lib/error-page";
 import { attachSupabaseAuth } from "@/integrations/supabase/auth-attacher";
+import { readActiveWorkspaceCookie, WORKSPACE_HEADER } from "@/lib/workspace-cookie";
 
 const errorMiddleware = createMiddleware().server(async ({ next }) => {
   try {
@@ -18,7 +19,13 @@ const errorMiddleware = createMiddleware().server(async ({ next }) => {
   }
 });
 
+// Send the active workspace with every server call; cookies can be blocked in framed previews.
+const attachWorkspace = createMiddleware({ type: "function" }).client(async ({ next }) => {
+  const id = readActiveWorkspaceCookie();
+  return next({ headers: id ? { [WORKSPACE_HEADER]: id } : {} });
+});
+
 export const startInstance = createStart(() => ({
-  functionMiddleware: [attachSupabaseAuth],
+  functionMiddleware: [attachSupabaseAuth, attachWorkspace],
   requestMiddleware: [errorMiddleware],
 }));

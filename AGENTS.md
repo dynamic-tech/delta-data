@@ -8,3 +8,4 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+- Chat history sent to the model is rebuilt server-side from stored messages (client sends only the new message) — client copies can contain duplicates and grow unbounded; older turns are compressed into threads.context_summary.

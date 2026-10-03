@@ -9,3 +9,4 @@
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
 - Chat history sent to the model is rebuilt server-side from stored messages (client sends only the new message) — client copies can contain duplicates and grow unbounded; older turns are compressed into threads.context_summary.
+- GitHub sign-in tokens live per Delta user in github_accounts (sealed, service-role only); github_connections.account_id links a repo to that account so one sign-in is reusable across workspaces.

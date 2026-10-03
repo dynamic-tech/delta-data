@@ -99,3 +99,25 @@ describe("chat context preparation", () => {
     expect(recap).toContain("turn 120");
   });
 });
+
+describe("very long conversations", () => {
+  it("keeps a 500-message thread with heavy tool output under budget", () => {
+    const all: ContextMessage[] = Array.from({ length: 500 }, (_, i) => ({
+      id: `x${i}`,
+      role: i % 2 ? "assistant" : "user",
+      parts: [{ type: "text", text: `turn ${i} ${"q".repeat(800)}` }, { type: "tool-readRepoFile", output: "z".repeat(30_000) }],
+    }));
+    const out = prepareContext(all);
+    expect(JSON.stringify(out.messages).length).toBeLessThan(180_000 + 40_000);
+    expect(out.messages.at(-1)!.id).toBe("x499");
+  });
+
+  it("reuses a stored compressed summary", () => {
+    const all = Array.from({ length: 60 }, (_, i) => msg(i));
+    const out = prepareContext(all, { keepRecent: 10, summary: { text: "SAVED SUMMARY", coveredCount: 40 } });
+    const recap = String(out.messages[0]!.parts[0]!.text);
+    expect(recap).toContain("SAVED SUMMARY");
+    expect(recap).toContain("message 45");
+    expect(recap).not.toContain("message 5 ");
+  });
+});

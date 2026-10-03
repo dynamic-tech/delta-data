@@ -141,3 +141,58 @@ describe("guardTools", () => {
     expect(third.blocked).toBe(true);
   });
 });
+
+import { createLoopGuardTransform, dedupeConsecutive, detectPromptEcho, scrubStoppedReply, ECHO_NOTICE, LOOP_NOTICE } from "@/lib/chat-guards";
+
+const PROMPT = "The service principal already has user access administrator at the subscription level. Are you saying it needs it at the resource level as well?";
+
+describe("prompt echo", () => {
+  it("detects a reply that copies the prompt", () => {
+    expect(detectPromptEcho(PROMPT + PROMPT, PROMPT)).toBe(true);
+    expect(detectPromptEcho("No — subscription-level UAA is inherited by the resource group.", PROMPT)).toBe(false);
+  });
+
+  it("stops the stream before the echo is shown", async () => {
+    let stopped = false;
+    const t = createLoopGuardTransform({ userText: PROMPT })({ stopStream: () => { stopped = true; } });
+    const writer = t.writable.getWriter();
+    const out: string[] = [];
+    const reading = (async () => {
+      const r = t.readable.getReader();
+      for (;;) { const { value, done } = await r.read(); if (done) break; out.push(String(value.text ?? "")); }
+    })();
+    for (const w of PROMPT.match(/.{1,10}/g)!) await writer.write({ type: "text-delta", text: w });
+    await writer.close();
+    await reading;
+    expect(stopped).toBe(true);
+    expect(out.join("")).toBe(ECHO_NOTICE);
+  });
+
+  it("passes normal replies through unchanged", async () => {
+    const t = createLoopGuardTransform({ userText: PROMPT })({ stopStream: () => {} });
+    const writer = t.writable.getWriter();
+    const out: string[] = [];
+    const reading = (async () => {
+      const r = t.readable.getReader();
+      for (;;) { const { value, done } = await r.read(); if (done) break; out.push(String(value.text ?? "")); }
+    })();
+    const reply = "No. A role granted at the subscription is inherited by every resource group under it.";
+    for (const w of reply.match(/.{1,7}/g)!) await writer.write({ type: "text-delta", text: w });
+    await writer.close();
+    await reading;
+    expect(out.join("")).toBe(reply);
+  });
+});
+
+describe("duplicates and scrubbing", () => {
+  it("collapses back-to-back identical user prompts", () => {
+    const m = (id: string, role: string, text: string) => ({ id, role, parts: [{ type: "text", text }] });
+    const out = dedupeConsecutive([m("1", "user", PROMPT), m("2", "user", PROMPT + " "), m("3", "assistant", "ok")]);
+    expect(out.map((x) => x.id)).toEqual(["2", "3"]);
+  });
+
+  it("saves only the notice for a stopped reply", () => {
+    const parts = scrubStoppedReply([{ type: "text", text: "loop loop loop" + LOOP_NOTICE }]);
+    expect(JSON.stringify(parts)).not.toContain("loop loop");
+  });
+});

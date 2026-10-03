@@ -1337,27 +1337,33 @@ export type Database = {
       }
       threads: {
         Row: {
+          context_summary: string | null
           created_at: string
           github_connection_id: string | null
           id: string
+          summary_covered_count: number
           title: string
           updated_at: string
           user_id: string
           workspace_id: string | null
         }
         Insert: {
+          context_summary?: string | null
           created_at?: string
           github_connection_id?: string | null
           id?: string
+          summary_covered_count?: number
           title?: string
           updated_at?: string
           user_id: string
           workspace_id?: string | null
         }
         Update: {
+          context_summary?: string | null
           created_at?: string
           github_connection_id?: string | null
           id?: string
+          summary_covered_count?: number
           title?: string
           updated_at?: string
           user_id?: string

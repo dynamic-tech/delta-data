@@ -5,7 +5,7 @@
  */
 import { azureAccessToken, describeWorkspace, synapseAuthFrom } from "./synapse.server";
 
-export type ReadinessStatus = "present" | "missing" | "no-permission" | "unknown";
+export type ReadinessStatus = "present" | "missing" | "no-permission" | "sign-in-rejected" | "unknown";
 
 export type ReadinessItem = {
   key: string;
@@ -34,7 +34,7 @@ type Cred = Record<string, string>;
 
 async function mgmtGet(token: string, path: string, apiVersion: string) {
   const res = await fetch(`${MGMT}${path}${path.includes("?") ? "&" : "?"}api-version=${apiVersion}`, {
-    headers: { authorization: token },
+    headers: { authorization: token.startsWith("Bearer ") ? token : `Bearer ${token}` },
   });
   const text = await res.text();
   let body: unknown = null;
@@ -46,8 +46,29 @@ async function mgmtGet(token: string, path: string, apiVersion: string) {
   return { ok: res.ok, status: res.status, body: body as Record<string, unknown> | null, text };
 }
 
-function statusFor(status: number): ReadinessStatus {
-  if (status === 403 || status === 401) return "no-permission";
+/** Human-readable Azure failure: status plus Azure's own error code and message. */
+export function azureFailure(r: { status: number; body: Record<string, unknown> | null }, what = ""): string {
+  const err = (r.body?.["error"] ?? {}) as { code?: string; message?: string };
+  const lead =
+    r.status === 401
+      ? "Azure rejected the sign-in (401) — check the client secret and tenant"
+      : r.status === 403
+        ? "Azure denied access (403) — the app registration is missing a role"
+        : `Azure said ${r.status}`;
+  const extra = [err.code, err.message?.slice(0, 240)].filter(Boolean).join(": ");
+  return `${lead}${what ? ` ${what}` : ""}.${extra ? ` ${extra}` : ""}`;
+}
+
+// Built-in role definition ids that can create resources / assign roles.
+const ROLE_IDS: Record<string, string> = {
+  "8e3af657-a8ff-443c-a75c-2fe8c4bcb635": "Owner",
+  "b24988ac-6180-42a0-ab88-20f7382dd24c": "Contributor",
+  "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9": "User Access Administrator",
+};
+
+export function statusFor(status: number): ReadinessStatus {
+  if (status === 401) return "sign-in-rejected";
+  if (status === 403) return "no-permission";
   if (status === 404) return "missing";
   return "unknown";
 }
@@ -142,29 +163,47 @@ export async function checkAzureReadiness(params: {
       ? "No resource group saved on this Azure account."
       : rg.ok
         ? `Found in ${String((rg.body?.["location"] as string) ?? "unknown region")}.`
-        : `Azure said ${rg.status}.`,
+        : azureFailure(rg),
     fix: `az group create --name ${resourceGroup || "<resource-group>"} --location eastus`,
     canAutoCreate: false,
   });
 
-  // Role assignment: can the app registration write into the resource group?
+  // Role assignment: what can the app registration do on the resource group,
+  // including roles inherited from the subscription (atScope covers parents).
   const scope = `/subscriptions/${subscriptionId}${resourceGroup ? `/resourceGroups/${resourceGroup}` : ""}`;
-  const roles = await mgmtGet(
-    token,
-    `${scope}/providers/Microsoft.Authorization/roleAssignments?$filter=principalId+eq+'${cred["clientId"]}'`,
-    "2022-04-01",
-  );
-  const roleCount = Array.isArray(roles.body?.["value"]) ? (roles.body!["value"] as unknown[]).length : 0;
+  const roles = await mgmtGet(token, `${scope}/providers/Microsoft.Authorization/roleAssignments?$filter=atScope()`, "2022-04-01");
+  const assignments = (Array.isArray(roles.body?.["value"]) ? roles.body!["value"] : []) as Array<{
+    properties?: { roleDefinitionId?: string; principalId?: string; scope?: string };
+  }>;
+  // The sign-in token carries the service principal's object id (oid claim).
+  let objectId = "";
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/"))) as { oid?: string };
+    objectId = payload.oid ?? "";
+  } catch {
+    objectId = "";
+  }
+  const held = new Set<string>();
+  for (const a of assignments) {
+    const p = a.properties ?? {};
+    if (!objectId || p.principalId !== objectId) continue;
+    const id = String(p.roleDefinitionId ?? "").split("/").pop() ?? "";
+    if (ROLE_IDS[id]) held.add(`${ROLE_IDS[id]} (${(p.scope ?? "").includes("/resourceGroups/") ? "resource group" : "subscription"})`);
+  }
+  const canWrite = [...held].some((r) => r.startsWith("Owner") || r.startsWith("Contributor"));
+  const canAssign = [...held].some((r) => r.startsWith("Owner") || r.startsWith("User Access Administrator"));
   push({
     key: "role-assignment",
     title: "Contributor (or owner) on the resource group",
     why: "Creating storage, a vault, a Synapse workspace and role assignments all need write access here.",
-    status: roles.ok ? (roleCount > 0 ? "present" : "unknown") : statusFor(roles.status),
+    status: roles.ok ? (canWrite ? "present" : held.size > 0 ? "no-permission" : "unknown") : statusFor(roles.status),
     detail: roles.ok
-      ? roleCount > 0
-        ? `${roleCount} role assignment(s) found for this application.`
-        : "No role assignment found for this application id — it may still be granted at the subscription level or through a group."
-      : `Azure said ${roles.status} when listing role assignments.`,
+      ? held.size > 0
+        ? `Roles in effect here (including inherited from the subscription): ${[...held].join(", ")}.${
+            canAssign ? " Role assignments for the Synapse identity are allowed." : " Assigning roles to the Synapse identity also needs Owner or User Access Administrator."
+          }`
+        : "Azure returned no Owner/Contributor/User Access Administrator assignment visible at this scope — it may be granted through a group."
+      : azureFailure(roles, "when listing role assignments"),
     fix: `az role assignment create --assignee ${cred["clientId"] ?? "<client-id>"} --role Contributor --scope ${scope}`,
     canAutoCreate: false,
   });
@@ -179,7 +218,7 @@ export async function checkAzureReadiness(params: {
       title: `Resource provider ${ns} registered`,
       why: "Azure refuses to create a resource type whose provider is not registered on the subscription.",
       status: p.ok ? (state === "Registered" ? "present" : "missing") : statusFor(p.status),
-      detail: p.ok ? `Registration state: ${state || "unknown"}.` : `Azure said ${p.status}.`,
+      detail: p.ok ? `Registration state: ${state || "unknown"}.` : azureFailure(p),
       fix: `az provider register --namespace ${ns}`,
       canAutoCreate: false,
     });
@@ -201,7 +240,7 @@ export async function checkAzureReadiness(params: {
       status: sa.ok ? "present" : statusFor(sa.status),
       detail: sa.ok
         ? `Hierarchical namespace ${props["isHnsEnabled"] ? "on" : "off (Delta needs it on)"}.`
-        : `Azure said ${sa.status} — Delta can create it during a deployment.`,
+        : `${azureFailure(sa)} Delta can create it during a deployment.`,
       canAutoCreate: true,
     });
   } else {
@@ -228,7 +267,7 @@ export async function checkAzureReadiness(params: {
       title: `Key Vault ${keyVault}`,
       why: "Holds the connection details the pipeline needs, instead of putting them in the pipeline itself.",
       status: kv.ok ? "present" : statusFor(kv.status),
-      detail: kv.ok ? "Vault found." : `Azure said ${kv.status} — Delta can create it during a deployment.`,
+      detail: kv.ok ? "Vault found." : `${azureFailure(kv)} Delta can create it during a deployment.`,
       canAutoCreate: true,
     });
   } else {

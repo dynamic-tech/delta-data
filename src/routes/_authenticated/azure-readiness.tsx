@@ -37,6 +37,7 @@ const statusStyle: Record<ReadinessStatus, string> = {
   present: "text-emerald-400 border-emerald-400/40",
   missing: "text-destructive border-destructive/40",
   "no-permission": "text-amber-400 border-amber-400/40",
+  "sign-in-rejected": "text-destructive border-destructive/40",
   unknown: "text-muted-foreground border-border",
 };
 
@@ -44,6 +45,7 @@ const statusLabel: Record<ReadinessStatus, string> = {
   present: "Present",
   missing: "Missing",
   "no-permission": "No permission",
+  "sign-in-rejected": "Sign-in rejected",
   unknown: "Unclear",
 };
 

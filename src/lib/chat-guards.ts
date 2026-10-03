@@ -187,25 +187,127 @@ export type StreamPart = { type: string; text?: string; delta?: string; [key: st
  * streamText transform that ends the reply as soon as it starts looping, leaving
  * the user with a readable note instead of an endless wall of repeated text.
  */
+export const ECHO_NOTICE =
+  "I started repeating your message back instead of answering, so I stopped. Please send it again, or rephrase it, and I'll answer directly.";
+
+function normaliseForEcho(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/**
+ * True when a reply opens by copying the user's own message (an echo loop).
+ * Short prompts are ignored so legitimate quoting of a word or two is fine.
+ */
+export function detectPromptEcho(reply: string, userText: string): boolean {
+  const u = normaliseForEcho(userText);
+  if (u.length < 24) return false;
+  const r = normaliseForEcho(reply);
+  const probe = u.slice(0, Math.min(u.length, 80));
+  return r.startsWith(probe);
+}
+
+/** Drops consecutive messages from the same role with identical text. */
+export function dedupeConsecutive<T extends { role: string; parts?: unknown[] }>(messages: T[]): T[] {
+  const textOf = (m: T) =>
+    normaliseForEcho(
+      ((m.parts ?? []) as Array<{ type?: string; text?: string }>)
+        .filter((p) => p?.type === "text")
+        .map((p) => p.text ?? "")
+        .join(" "),
+    );
+  const out: T[] = [];
+  for (const m of messages) {
+    const prev = out.at(-1);
+    if (prev && prev.role === m.role && m.role === "user" && textOf(prev) && textOf(prev) === textOf(m)) {
+      out[out.length - 1] = m; // keep the newest copy (its id is the live one)
+      continue;
+    }
+    out.push(m);
+  }
+  return out;
+}
+
+/**
+ * streamText transform that ends the reply as soon as it starts looping —
+ * either repeating itself or echoing the user's prompt back — leaving a
+ * readable note instead of an endless wall of repeated text. The opening of
+ * each text block is held briefly so an echo is caught before it is shown.
+ */
 export function createLoopGuardTransform(options: {
   onDetect?: (found: Repetition) => void;
+  onEcho?: () => void;
+  userText?: string;
 } = {}) {
   return ({ stopStream }: { stopStream: () => void }) => {
     const watcher = new RepetitionWatcher();
+    const userText = options.userText ?? "";
+    const holdChars = Math.min(normaliseForEcho(userText).length, 80);
+    const checkEcho = holdChars >= 24;
+    let held: StreamPart[] = [];
+    let heldText = "";
+    let echoChecked = !checkEcho;
+    let stopped = false;
+    const textOf = (c: StreamPart) =>
+      typeof c.text === "string" ? c.text : typeof c.delta === "string" ? c.delta : "";
+    const flush = (controller: TransformStreamDefaultController<StreamPart>) => {
+      for (const c of held) controller.enqueue(c);
+      held = [];
+    };
     return new TransformStream<StreamPart, StreamPart>({
       transform(chunk, controller) {
+        if (stopped) return;
+        if (chunk.type === "text-delta" && !echoChecked) {
+          held.push(chunk);
+          heldText += textOf(chunk);
+          if (normaliseForEcho(heldText).length < holdChars) return;
+          echoChecked = true;
+          if (detectPromptEcho(heldText, userText)) {
+            stopped = true;
+            options.onEcho?.();
+            controller.enqueue({ ...chunk, text: ECHO_NOTICE, delta: ECHO_NOTICE });
+            held = [];
+            stopStream();
+            return;
+          }
+          flush(controller);
+          watcher.push(heldText);
+          return;
+        }
+        if (held.length && chunk.type !== "text-delta") {
+          echoChecked = true;
+          flush(controller);
+        }
         controller.enqueue(chunk);
         if (chunk.type !== "text-delta") return;
-        const delta = typeof chunk.text === "string" ? chunk.text : typeof chunk.delta === "string" ? chunk.delta : "";
+        const delta = textOf(chunk);
         if (!delta) return;
         const found = watcher.push(delta);
         if (!found.looping) return;
+        stopped = true;
         options.onDetect?.(found);
         controller.enqueue({ ...chunk, text: LOOP_NOTICE, delta: LOOP_NOTICE });
         stopStream();
       },
+      flush(controller) {
+        flush(controller);
+      },
     });
   };
+}
+
+/**
+ * Removes looping text from a stopped reply before it is saved, so a loop can
+ * never be fed back to the model on later turns.
+ */
+export function scrubStoppedReply(parts: unknown[]): unknown[] {
+  const list = (parts ?? []) as Array<{ type?: string; text?: string }>;
+  const stoppedWith = list.find(
+    (p) => p?.type === "text" && typeof p.text === "string" && (p.text.includes(LOOP_NOTICE.trim()) || p.text.includes(ECHO_NOTICE)),
+  );
+  if (!stoppedWith) return parts;
+  const notice = stoppedWith.text!.includes(ECHO_NOTICE) ? ECHO_NOTICE : LOOP_NOTICE.replace(/^\s*---\s*/m, "").trim();
+  const kept = list.filter((p) => p?.type !== "text");
+  return [...kept, { type: "text", text: notice }];
 }
 
 type AnyTool = { execute?: (input: unknown, extra: unknown) => Promise<unknown> };

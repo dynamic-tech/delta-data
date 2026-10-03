@@ -1,16 +1,26 @@
 import { createFileRoute } from "@tanstack/react-router";
 import {
   convertToModelMessages,
+  createUIMessageStream,
+  createUIMessageStreamResponse,
   streamText,
   stepCountIs,
   tool,
+  type ModelMessage,
   type UIMessage,
 } from "ai";
 import { z } from "zod";
 import { createLovableAiGatewayProvider } from "@/lib/ai-gateway.server";
 import { DATA_ENGINEER_SYSTEM_PROMPT, PLATFORM_DOCTRINE, ARTIFACT_FIDELITY, VERIFIED_OBJECTS } from "@/lib/system-prompt";
 import { compareAllClouds, estimateCost, type CloudProvider, type Pattern, type Tier } from "@/lib/cost-tables";
-import { prepareContext, summariseOlder, KEEP_RECENT_MESSAGES, type ContextMessage } from "@/lib/chat-context";
+import {
+  prepareContext,
+  summariseOlder,
+  flattenForModel,
+  isBlankMessage,
+  KEEP_RECENT_MESSAGES,
+  type ContextMessage,
+} from "@/lib/chat-context";
 import {
   ToolCallGuard,
   classifyError,
@@ -326,27 +336,13 @@ export const Route = createFileRoute("/api/chat")({
         }
 
         const toolGuard = new ToolCallGuard();
+        const systemPrompt = `${DATA_ENGINEER_SYSTEM_PROMPT}\n${PLATFORM_DOCTRINE}\n${ARTIFACT_FIDELITY}\n${VERIFIED_OBJECTS}${repoContext}\n\nHISTORY RECORDS\nLines in earlier messages that start with "[Earlier tool record" describe tool calls from previous turns. They are history only. To do anything now you must actually call the tool in this reply. Never write those records yourself.`;
+        // Past tool calls go to the model as plain text records (see flattenForModel).
+        const modelMessages = await convertToModelMessages(
+          flattenForModel(prepared.messages) as unknown as UIMessage[],
+        );
 
-        const result = streamText({
-          model,
-          system: `${DATA_ENGINEER_SYSTEM_PROMPT}\n${PLATFORM_DOCTRINE}\n${ARTIFACT_FIDELITY}\n${VERIFIED_OBJECTS}${repoContext}`,
-          messages: await convertToModelMessages(prepared.messages as unknown as UIMessage[]),
-          stopWhen: stepCountIs(50),
-          abortSignal: request.signal,
-          experimental_transform: createLoopGuardTransform({
-            userText: lastUser ? textOfParts(lastUser.parts) : "",
-            onEcho: () => console.warn("[chat] reply echoed the prompt; stopped"),
-            onDetect: (found: Repetition) =>
-              console.warn(`[chat] repetition loop stopped after ${found.repeats} repeats of: ${found.phrase?.slice(0, 80)}`),
-          }) as never,
-          onError: ({ error }) => {
-            const info = classifyError(error);
-            console.error(`[chat] stream error${info.status ? ` (${info.status})` : ""}: ${info.message}`);
-          },
-          onFinish: async ({ steps }) => {
-            await persistAssistant(buildAssistantParts(steps as unknown as RawStep[]), assistantMessageId);
-          },
-          tools: guardTools({
+        const tools = guardTools({
             profileDataset: tool({
               description:
                 "Fetch the stored profile (column stats + quality issues + cleaning proposals) for a dataset the user has uploaded or described.",

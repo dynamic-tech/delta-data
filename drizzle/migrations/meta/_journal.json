@@ -15,6 +15,13 @@
       "when": 1790985967055,
       "tag": "0001_thread_context_summary",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1790986178234,
+      "tag": "0002_create_workspace_rpc",
+      "breakpoints": true
     }
   ]
 }

@@ -604,16 +604,18 @@ function SuggestedPrompts({
 
   return (
     <div className="border-t border-border/40 px-4 md:px-8 py-2">
-      <div className="max-w-3xl mx-auto">
-        <div className="flex items-center gap-1.5 mb-1.5 text-[10px] uppercase tracking-widest text-muted-foreground">
-          <Sparkles className="size-3" /> Suggested next
+      {/* One line: fixed label on the left, suggestions scroll left-to-right
+          across the full conversation width. */}
+      <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 text-[10px] uppercase tracking-widest text-muted-foreground">
+          <Sparkles className="size-3" /> Suggested
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {items.map((s) => (
             <button
               key={s}
               onClick={() => onPick(s)}
-              className="text-left text-xs rounded-full border border-border/70 bg-card/60 px-3 py-1.5 hover:bg-accent hover:text-accent-foreground transition-colors"
+              className="shrink-0 whitespace-nowrap text-left text-xs rounded-full border border-border/70 bg-card/60 px-3 py-1.5 hover:bg-accent hover:text-accent-foreground transition-colors"
             >
               {s}
             </button>

@@ -289,17 +289,21 @@ export function ChatWindow({
               variant="ghost"
               size="sm"
               className="h-7 text-xs text-muted-foreground"
+              aria-label="Copy conversation"
+              title="Copy conversation"
               onClick={() => copyConversation(messages)}
             >
-              <Copy className="size-3.5 mr-1.5" /> Copy conversation
+              <Copy className="size-3.5" />
             </Button>
             <Button
               variant="ghost"
               size="sm"
               className="h-7 text-xs text-muted-foreground"
+              aria-label="Print"
+              title="Print"
               onClick={() => printConversation(messages)}
             >
-              <Printer className="size-3.5 mr-1.5" /> Print
+              <Printer className="size-3.5" />
             </Button>
           </div>
         </div>
@@ -604,13 +608,10 @@ function SuggestedPrompts({
 
   return (
     <div className="border-t border-border/40 px-4 md:px-8 py-2">
-      {/* One line: fixed label on the left, suggestions scroll left-to-right
-          across the full conversation width. */}
-      <div className="flex items-center gap-2">
-        <div className="flex shrink-0 items-center gap-1.5 text-[10px] uppercase tracking-widest text-muted-foreground">
-          <Sparkles className="size-3" /> Suggested
-        </div>
-        <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {/* One centered line: suggestions scroll left-to-right across the full
+          conversation width. */}
+      <div className="flex items-center justify-center gap-1.5">
+        <div className="flex min-w-0 flex-nowrap items-center justify-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {items.map((s) => (
             <button
               key={s}

@@ -231,7 +231,7 @@ export function ChatWindow({
     <div className="flex flex-col h-full">
       <div
         ref={scrollRef}
-        className="flex-1 overflow-y-auto px-4 md:px-8 py-6"
+        className="flex-1 overflow-y-auto overflow-x-hidden px-4 md:px-8 py-6"
         onScroll={() => {
           const el = scrollRef.current;
           if (!el) return;
@@ -377,9 +377,9 @@ function MessageBubble({ message }: { message: UIMessage }) {
     <div className={isUser ? "flex justify-end" : "flex justify-start"}>
       <div
         className={
-          isUser
-            ? "max-w-[85%] rounded-2xl rounded-br-sm bg-primary text-primary-foreground px-4 py-2.5 text-sm"
-            : "max-w-[92%] rounded-2xl rounded-bl-sm bg-card border border-border/60 px-4 py-3 text-sm"
+            isUser
+              ? "max-w-[85%] min-w-0 rounded-2xl rounded-br-sm bg-primary text-primary-foreground px-4 py-2.5 text-sm break-words"
+              : "max-w-[92%] min-w-0 rounded-2xl rounded-bl-sm bg-card border border-border/60 px-4 py-3 text-sm"
         }
       >
         <div className={isUser ? undefined : "space-y-3"}>
@@ -388,9 +388,9 @@ function MessageBubble({ message }: { message: UIMessage }) {
               const text = (part as { text?: string }).text ?? "";
               if (!text.trim()) return null;
               return isUser ? (
-                <div key={i} className="whitespace-pre-wrap">{text}</div>
+                <div key={i} className="whitespace-pre-wrap break-words">{text}</div>
               ) : (
-                <div key={i}>
+                <div key={i} className="min-w-0 break-words">
                   <Markdown>{text}</Markdown>
                 </div>
               );

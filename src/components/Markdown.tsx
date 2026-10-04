@@ -20,7 +20,7 @@ export function Markdown({ children }: { children: string }) {
             );
           }
           return (
-            <code className="rounded bg-muted px-1 py-0.5 text-[0.85em] font-mono" {...props}>
+            <code className="rounded bg-muted px-1 py-0.5 text-[0.85em] font-mono break-words" {...props}>
               {children}
             </code>
           );
@@ -46,7 +46,7 @@ export function Markdown({ children }: { children: string }) {
           );
         },
         p({ children }) {
-          return <p className="my-2 leading-relaxed">{children}</p>;
+          return <p className="my-2 leading-relaxed break-words">{children}</p>;
         },
         ul({ children }) {
           return <ul className="my-2 ml-5 list-disc space-y-1">{children}</ul>;

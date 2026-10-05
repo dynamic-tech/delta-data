@@ -4,6 +4,7 @@
  * says it is not there, No permission means the app registration cannot look.
  */
 import { azureAccessToken, describeWorkspace, synapseAuthFrom } from "./synapse.server";
+import { effectiveRoles, roleAssignCommand, tokenClaims, type Assignment } from "./azure-model";
 
 export type ReadinessStatus = "present" | "missing" | "no-permission" | "sign-in-rejected" | "unknown";
 
@@ -168,43 +169,38 @@ export async function checkAzureReadiness(params: {
     canAutoCreate: false,
   });
 
-  // Role assignment: what can the app registration do on the resource group,
-  // including roles inherited from the subscription (atScope covers parents).
+  // Role assignment: roles held by the SERVICE PRINCIPAL (object id from the
+  // token's oid claim — not the client/app id), including roles inherited from
+  // parent scopes and from groups it belongs to (assignedTo covers groups).
   const scope = `/subscriptions/${subscriptionId}${resourceGroup ? `/resourceGroups/${resourceGroup}` : ""}`;
-  const roles = await mgmtGet(token, `${scope}/providers/Microsoft.Authorization/roleAssignments?$filter=atScope()`, "2022-04-01");
-  const assignments = (Array.isArray(roles.body?.["value"]) ? roles.body!["value"] : []) as Array<{
-    properties?: { roleDefinitionId?: string; principalId?: string; scope?: string };
-  }>;
-  // The sign-in token carries the service principal's object id (oid claim).
-  let objectId = "";
-  try {
-    const payload = JSON.parse(atob(token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/"))) as { oid?: string };
-    objectId = payload.oid ?? "";
-  } catch {
-    objectId = "";
-  }
-  const held = new Set<string>();
-  for (const a of assignments) {
-    const p = a.properties ?? {};
-    if (!objectId || p.principalId !== objectId) continue;
-    const id = String(p.roleDefinitionId ?? "").split("/").pop() ?? "";
-    if (ROLE_IDS[id]) held.add(`${ROLE_IDS[id]} (${(p.scope ?? "").includes("/resourceGroups/") ? "resource group" : "subscription"})`);
-  }
-  const canWrite = [...held].some((r) => r.startsWith("Owner") || r.startsWith("Contributor"));
-  const canAssign = [...held].some((r) => r.startsWith("Owner") || r.startsWith("User Access Administrator"));
+  const objectId = tokenClaims(token).oid ?? "";
+  const filter = objectId ? `assignedTo('${objectId}')` : "atScope()";
+  const roles = await mgmtGet(token, `${scope}/providers/Microsoft.Authorization/roleAssignments?$filter=${encodeURIComponent(filter)}`, "2022-04-01");
+  const raw = (Array.isArray(roles.body?.["value"]) ? roles.body!["value"] : []) as Array<{ properties?: Assignment }>;
+  const assignments = raw.map((a) => a.properties ?? {});
+  // assignedTo returns the identity's own and its groups' assignments, so every principalId returned applies.
+  const principalIds = objectId ? [objectId, ...assignments.map((a) => a.principalId ?? "")] : [];
+  const eff = effectiveRoles(assignments, principalIds.filter(Boolean), scope);
+  const held = new Set(
+    eff.held.map((h) => `${h.role} (${h.scope.toLowerCase().includes("/resourcegroups/") ? "resource group" : "subscription"}${h.viaGroup ? ", via group" : ""})`),
+  );
+  const canWrite = eff.canWrite;
+  const canAssign = eff.canAssignRoles;
   push({
     key: "role-assignment",
     title: "Contributor (or owner) on the resource group",
-    why: "Creating storage, a vault, a Synapse workspace and role assignments all need write access here.",
-    status: roles.ok ? (canWrite ? "present" : held.size > 0 ? "no-permission" : "unknown") : statusFor(roles.status),
+    why: "Creating storage, a vault, a Synapse workspace and role assignments all need write access here. Roles are granted to the service principal's object ID, not the client ID.",
+    status: roles.ok ? (canWrite ? "present" : held.size > 0 ? "no-permission" : objectId ? "missing" : "unknown") : statusFor(roles.status),
     detail: roles.ok
-      ? held.size > 0
-        ? `Roles in effect here (including inherited from the subscription): ${[...held].join(", ")}.${
-            canAssign ? " Role assignments for the Synapse identity are allowed." : " Assigning roles to the Synapse identity also needs Owner or User Access Administrator."
-          }`
-        : "Azure returned no Owner/Contributor/User Access Administrator assignment visible at this scope — it may be granted through a group."
+      ? `${objectId ? `Service principal object ID ${objectId} (client ID ${cred["clientId"] ?? "unknown"}). ` : ""}${
+          held.size > 0
+            ? `Roles in effect here (including inherited and group roles): ${[...held].join(", ")}.${
+                canAssign ? " Role assignments for the Synapse identity are allowed." : " Assigning roles to the Synapse identity also needs Owner, User Access Administrator or Role Based Access Control Administrator."
+              }`
+            : "No Owner, Contributor or User Access Administrator role reaches this scope for this service principal, directly or through a group."
+        }`
       : azureFailure(roles, "when listing role assignments"),
-    fix: `az role assignment create --assignee ${cred["clientId"] ?? "<client-id>"} --role Contributor --scope ${scope}`,
+    fix: roleAssignCommand(objectId || null, (cred["clientId"] as string) ?? null, "Contributor", scope),
     canAutoCreate: false,
   });
 

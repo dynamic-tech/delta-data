@@ -21,6 +21,8 @@ export type CredentialField = {
   /** Loose shape check; a mismatch warns, never blocks. */
   pattern?: RegExp;
   patternHint?: string;
+  /** Filled in by Delta itself (never typed by the member); shown read-only. */
+  computed?: boolean;
 };
 
 export type CredentialGroup = {
@@ -254,6 +256,14 @@ export const CREDENTIAL_SPECS: Record<Provider, ProviderSpec> = {
             required: true,
             placeholder: "rg-delta-analytics",
             help: "The resource group the service principal has Contributor on. Delta deploys into it.",
+          },
+          {
+            key: "servicePrincipalObjectId",
+            label: "Service principal object ID",
+            computed: true,
+            pattern: GUID,
+            patternHint: "A GUID Delta reads from the sign-in token.",
+            help: "Filled in automatically when the credentials are saved and the sign-in succeeds. Roles in Azure must be granted to this object ID — not to the application (client) ID.",
           },
         ],
       },

@@ -11,3 +11,4 @@
 - Chat history sent to the model is rebuilt server-side from stored messages (client sends only the new message) — client copies can contain duplicates and grow unbounded; older turns are compressed into threads.context_summary.
 - GitHub sign-in tokens live per Delta user in github_accounts (sealed, service-role only); github_connections.account_id links a repo to that account so one sign-in is reusable across workspaces.
 - Past turns reach the model through flattenForModel (earlier tool calls become text records, blank replies are skipped) — replaying them as structured calls made the model return empty replies on long threads; the chat route also recovers a blank reply once and never saves one.
+- Azure identity/ID semantics, built-in role GUIDs and ARM error parsing live in src/lib/cloud/azure-model.ts; ARM calls with retry/LRO/paging use azure-http.server.ts — one source of truth avoids mixing client IDs with object IDs.

@@ -187,7 +187,7 @@ export async function checkAzureReadiness(params: {
       const { data: row } = await supabaseAdmin
         .from("cloud_credentials")
         .select("payload")
-        .eq("connection_id", connectionId)
+        .eq("connection_id", params.connectionId)
         .maybeSingle();
       if (row) {
         const payload = openCredentials(row.payload);
@@ -196,7 +196,7 @@ export async function checkAzureReadiness(params: {
           await supabaseAdmin
             .from("cloud_credentials")
             .update({ payload: sealCredentials(payload) as never })
-            .eq("connection_id", connectionId);
+            .eq("connection_id", params.connectionId);
         }
       }
     } catch {

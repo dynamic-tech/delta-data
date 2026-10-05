@@ -85,6 +85,12 @@ export async function resolveAzureTarget(args: {
 
   const issued = checkIssuedTenant(tenantId, tokenTenant(token));
   if (issued && !issued.ok) throw new Error(issued.message);
+  const { tokenClaims } = await import("@/lib/cloud/azure-model");
+  const claims = tokenClaims(token);
+  await args.log?.(
+    "azure:identity",
+    `Signed in as app (client ID) ${clientId}; its service principal object ID is ${claims.oid ?? "unknown"} — roles must be granted to that object ID.`,
+  );
 
   // Confirm the subscription itself: it must exist, be enabled, and belong to this directory.
   const subRes = await fetch(`https://management.azure.com/subscriptions/${subscriptionId}?api-version=2022-12-01`, {
@@ -158,9 +164,9 @@ export async function validateArmTemplate(
   if (res.ok) return { ok: true, message: null };
   let message = text.slice(0, 700);
   try {
-    const parsed = JSON.parse(text) as { error?: { message?: string; details?: Array<{ message?: string }> } };
-    const details = (parsed.error?.details ?? []).map((d) => d.message).filter(Boolean).join("; ");
-    message = [parsed.error?.message, details].filter(Boolean).join(" ").slice(0, 700) || message;
+    const { parseAzureError } = await import("@/lib/cloud/azure-model");
+    const e = parseAzureError(JSON.parse(text), res.status);
+    message = `${e.code}: ${e.message}${e.fix ? ` — ${e.fix}` : ""}`.slice(0, 900);
   } catch {
     /* keep the raw body */
   }

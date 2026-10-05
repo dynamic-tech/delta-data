@@ -508,52 +508,84 @@ async function applyAzure(spec: DeploySpec, cred: Cred, log: Log, pin: TenantPin
       "arm:submit",
       `Submitting ARM deployment ${name} to resource group ${resourceGroup} in subscription ${target.subscriptionName ?? subscription} (directory ${target.tenantId})`,
     );
-    const url = `https://management.azure.com/subscriptions/${subscription}/resourcegroups/${resourceGroup}/providers/Microsoft.Resources/deployments/${name}?api-version=2021-04-01`;
-    const put = await fetch(url, {
-      method: "PUT",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ properties: { mode: "Incremental", template } }),
-    });
-    const pt = await bodyText(put);
-    if (!put.ok) throw new Error(`Azure rejected the deployment (${put.status}): ${pt.slice(0, 600)}`);
+    const { armRequest, armList } = await import("@/lib/cloud/azure-http.server");
+    const { parseAzureError } = await import("@/lib/cloud/azure-model");
+    const depPath = `/subscriptions/${subscription}/resourcegroups/${resourceGroup}/providers/Microsoft.Resources/deployments/${name}`;
+    const API = "2021-04-01";
 
+    const succeeded = async () => {
+      const resources: Array<{ kind: string; id: string; status?: string }> = [
+        { kind: "arm-deployment", id: name, status: "succeeded" },
+        { kind: "storage-account", id: account, status: "created" },
+        { kind: "blob-container", id: container, status: "created" },
+        { kind: "blob-container", id: "silver", status: "created" },
+        { kind: "blob-container", id: "gold", status: "created" },
+      ];
+      if (names.keyVault) resources.push({ kind: "key-vault", id: names.keyVault, status: "created" });
+      if (names.synapseWorkspace) {
+        resources.push({ kind: "synapse-workspace", id: names.synapseWorkspace, status: "created" });
+        resources.push(...(await applySynapseObjects(spec, cred, names.synapseWorkspace, log)));
+      } else {
+        await log(
+          "synapse:skipped",
+          "No Synapse workspace was created, so the silver and gold tables have NOT been built in Azure yet.",
+          { level: "warn" },
+        );
+      }
+      return { status: "succeeded" as const, externalRef: name, resources, mode: "arm", names };
+    };
 
-    for (let i = 0; i < 18; i++) {
-      await sleep(4000);
-      const st = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
-      const sj = (await st.json()) as { properties?: { provisioningState?: string; error?: { message?: string } } };
-      const state = sj.properties?.provisioningState ?? "Unknown";
-      await log("arm:poll", `Deployment state: ${state}`);
-      if (state === "Succeeded") {
-        const resources: Array<{ kind: string; id: string; status?: string }> = [
-          { kind: "arm-deployment", id: name, status: "succeeded" },
-          { kind: "storage-account", id: account, status: "created" },
-          { kind: "blob-container", id: container, status: "created" },
-          { kind: "blob-container", id: "silver", status: "created" },
-          { kind: "blob-container", id: "gold", status: "created" },
-        ];
-        if (names.keyVault) resources.push({ kind: "key-vault", id: names.keyVault, status: "created" });
-        if (names.synapseWorkspace) {
-          resources.push({ kind: "synapse-workspace", id: names.synapseWorkspace, status: "created" });
-          resources.push(...(await applySynapseObjects(spec, cred, names.synapseWorkspace, log)));
-        } else {
-          await log(
-            "synapse:skipped",
-            "No Synapse workspace was created, so the silver and gold tables have NOT been built in Azure yet.",
-            { level: "warn" },
-          );
+    // At most two submissions: the second only when the sole failures are
+    // PrincipalNotFound (a freshly created managed identity still replicating).
+    for (let submit = 1; submit <= 2; submit++) {
+      const put = await armRequest(token, "PUT", depPath, {
+        apiVersion: API,
+        body: { properties: { mode: "Incremental", template } },
+      });
+      if (!put.ok) {
+        throw new Error(
+          `Azure rejected the deployment (${put.status} ${put.error?.code}): ${put.error?.message}${put.error?.fix ? ` — ${put.error.fix}` : ""}${put.correlationId ? ` [correlation ${put.correlationId}]` : ""}`,
+        );
+      }
+      if (put.correlationId) await log("arm:submit", `Azure correlation id ${put.correlationId}`);
+
+      let finalState = "";
+      for (let i = 0; i < 18; i++) {
+        await sleep(4000);
+        const st = await armRequest<{ properties?: { provisioningState?: string; error?: unknown } }>(token, "GET", depPath, { apiVersion: API });
+        const state = st.body?.properties?.provisioningState ?? "Unknown";
+        await log("arm:poll", `Deployment state: ${state}`);
+        if (state === "Succeeded") return succeeded();
+        if (state === "Failed" || state === "Canceled") {
+          finalState = state;
+          break;
         }
-        return {
-          status: "succeeded" as const,
-          externalRef: name,
-          resources,
-          mode: "arm",
-          names,
-        };
       }
-      if (state === "Failed" || state === "Canceled") {
-        throw new Error(`Azure deployment ${state}: ${sj.properties?.error?.message ?? "see the Azure activity log"}`);
+      if (!finalState) break;
+
+      // Read each failed operation for the specific provider error code.
+      const ops = await armList<{ properties?: { provisioningState?: string; statusMessage?: unknown; targetResource?: { resourceType?: string; resourceName?: string } } }>(
+        token,
+        `${depPath}/operations`,
+        API,
+      );
+      const failures = (ops.body?.value ?? [])
+        .filter((o) => o.properties?.provisioningState === "Failed")
+        .map((o) => ({ ...parseAzureError(o.properties?.statusMessage), target: `${o.properties?.targetResource?.resourceType ?? ""}/${o.properties?.targetResource?.resourceName ?? ""}` }));
+      for (const f of failures) await log("arm:operation", `${f.target}: ${f.code} — ${f.message}${f.fix ? ` (${f.fix})` : ""}`, { level: "error" });
+
+      if (failures.length > 0 && failures.every((f) => f.code === "RoleAssignmentExists")) {
+        await log("arm:roles", "Role assignments already existed — treated as success.");
+        return succeeded();
       }
+      const retryable = failures.length > 0 && failures.every((f) => f.code === "PrincipalNotFound" || f.code === "RoleAssignmentExists");
+      if (retryable && submit === 1) {
+        await log("arm:retry", "A new managed identity was still replicating; waiting 30s and redeploying once.", { level: "warn" });
+        await sleep(30_000);
+        continue;
+      }
+      const summary = failures.map((f) => `${f.target}: ${f.code}${f.fix ? ` — ${f.fix}` : ""}`).join("; ");
+      throw new Error(`Azure deployment ${finalState}: ${summary || "see the Azure activity log"}`);
     }
     await log("arm:poll", "Still provisioning — use Refresh status to check again", { level: "warn" });
     return { status: "running" as const, externalRef: name, resources: [{ kind: "arm-deployment", id: name }], mode: "arm" };

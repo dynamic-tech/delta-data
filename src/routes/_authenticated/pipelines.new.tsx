@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DeployPanel } from "@/components/DeployPanel";
+import { SynapseCatalog } from "@/components/SynapseCatalog";
 import { ColumnTable, SampleRowsTable } from "@/components/DatasetSchema";
 import { summarizeColumns, type Row } from "@/lib/dataset-columns";
 import { catalogDatasets } from "@/lib/datasets.functions";
@@ -158,6 +159,8 @@ function NewPipelinePage() {
               <Link to="/pipelines">All pipelines</Link>
             </Button>
           </div>
+
+          <SynapseCatalog />
 
           {/* 1. Dataset */}
           <Card className="space-y-3 p-5">

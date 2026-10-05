@@ -370,7 +370,15 @@ function CredentialForm({
                     </span>
                   )}
                 </Label>
-                {f.textarea ? (
+                {f.computed ? (
+                  <Input
+                    readOnly
+                    disabled
+                    className="font-mono text-xs"
+                    placeholder="Filled in when the credentials are saved"
+                    value={savedField?.value ?? ""}
+                  />
+                ) : f.textarea ? (
                   <Textarea
                     rows={6}
                     className="font-mono text-xs"

@@ -1,0 +1,1 @@
+ALTER TABLE public.catalog_objects ADD COLUMN IF NOT EXISTS description text, ADD COLUMN IF NOT EXISTS source text, ADD COLUMN IF NOT EXISTS external_workspace text;

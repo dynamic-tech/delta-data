@@ -29,6 +29,13 @@
       "when": 1790986355661,
       "tag": "0003_github_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1791161263887,
+      "tag": "0004_catalog_description_source",
+      "breakpoints": true
     }
   ]
 }

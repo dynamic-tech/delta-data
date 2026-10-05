@@ -47,6 +47,15 @@ function checkTerraform(file: DeployFileInput, push: (level: ValidationIssue["le
   if (/^\s*resource\s+"[^"]+"\s+"[^"]+"\s*\{\s*\}\s*$/m.test(stripped)) {
     push("warning", "A resource block is empty.");
   }
+  for (const m of stripped.matchAll(/resource\s+"azurerm_role_assignment"\s+"([^"]+)"\s*\{([^}]*)\}/g)) {
+    const blk = m[2] ?? "";
+    if (!/principal_id\s*=/.test(blk)) push("error", `Role assignment ${m[1]} has no principal_id (the identity's object ID).`);
+    if (/principal_id\s*=.*\.(client_id|application_id)\b/.test(blk)) push("error", `Role assignment ${m[1]} uses a client ID; principal_id must be an object ID.`);
+    if (!/role_definition_(name|id)\s*=/.test(blk)) push("error", `Role assignment ${m[1]} has no role.`);
+    if (/identity\[0\]\.principal_id/.test(blk) && !/skip_service_principal_aad_check\s*=\s*true/.test(blk)) {
+      push("warning", `Role assignment ${m[1]} targets a new managed identity without skip_service_principal_aad_check — it may fail while the identity replicates.`);
+    }
+  }
 }
 
 function checkJson(file: DeployFileInput, push: (level: ValidationIssue["level"], message: string) => void) {

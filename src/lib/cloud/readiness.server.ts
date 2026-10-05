@@ -221,7 +221,7 @@ export async function checkAzureReadiness(params: {
     why: "Creating storage, a vault, a Synapse workspace and role assignments all need write access here. Roles are granted to the service principal's object ID, not the client ID.",
     status: roles.ok ? (canWrite ? "present" : held.size > 0 ? "no-permission" : objectId ? "missing" : "unknown") : statusFor(roles.status),
     detail: roles.ok
-      ? `${objectId ? `Service principal object ID ${objectId} (client ID ${cred["clientId"] ?? "unknown"}). ` : ""}${
+      ? `${objectIdMismatch ? `Warning: the object ID saved with these credentials (${storedObjectId}) no longer matches the live sign-in (${objectId}) — the app registration or directory changed. Re-save the credentials on the Cloud connections page to store the correct object ID. ` : ""}${objectId ? `Service principal object ID ${objectId} (client ID ${cred["clientId"] ?? "unknown"}). ` : ""}${
           held.size > 0
             ? `Roles in effect here (including inherited and group roles): ${[...held].join(", ")}.${
                 canAssign ? " Role assignments for the Synapse identity are allowed." : " Assigning roles to the Synapse identity also needs Owner, User Access Administrator or Role Based Access Control Administrator."

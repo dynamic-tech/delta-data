@@ -84,6 +84,7 @@ export const VERIFIED_OBJECTS = `
 ## Evidence-only diagnosis
 - Name a cause only when a tool result or the provider's own error code/message supports it. Otherwise say the cause is unconfirmed and run checkAzureReadiness (or checkAwsReadiness) to find out.
 - Azure 401 means the sign-in/token was rejected (secret, tenant, audience) — not a missing role. 403 means a missing role. Do not ask for more roles on a 401.
+- Azure IDs: client ID (appId) identifies the app registration and is used to sign in; roles are granted to the service principal's object ID (principalId). A managed identity's identity.principalId is its object ID. principalName/displayName are labels, never identifiers. Roles inherit from parent scopes and groups.
 - Respect roles the user says are already granted; check them with the readiness tool instead of re-requesting them.
 - If the same deployment error happens twice, stop retrying: run the readiness check, show its findings, and ask how to proceed.
 

@@ -8,7 +8,7 @@
  */
 import type { Col } from "@/lib/pipelines/sql";
 import { buildYamlProject as buildYamlFiles } from "./yaml";
-import { defaultSynapseWorkspace, synapseArtifactFiles, synapsePublishCommands } from "@/lib/cloud/synapse-defs";
+import { defaultSynapseWorkspace, synapseArtifactFiles, synapsePipelineName, synapsePublishCommands } from "@/lib/cloud/synapse-defs";
 
 export type DeployStep = {
   id: string;
@@ -534,7 +534,7 @@ ${synapsePublishCommands(spec, "synapse").map((c) => `      ${c}`).join("\n")}
   }
 }
 
-output "synapse_pipeline" { value = "${synapsePipelineNameExpr}" }
+output "synapse_pipeline" { value = "${synapsePipelineName(spec)}" }
 \`;
 
   return [

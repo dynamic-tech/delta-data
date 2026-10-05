@@ -12,3 +12,4 @@
 - GitHub sign-in tokens live per Delta user in github_accounts (sealed, service-role only); github_connections.account_id links a repo to that account so one sign-in is reusable across workspaces.
 - Past turns reach the model through flattenForModel (earlier tool calls become text records, blank replies are skipped) — replaying them as structured calls made the model return empty replies on long threads; the chat route also recovers a blank reply once and never saves one.
 - Azure identity/ID semantics, built-in role GUIDs and ARM error parsing live in src/lib/cloud/azure-model.ts; ARM calls with retry/LRO/paging use azure-http.server.ts — one source of truth avoids mixing client IDs with object IDs.
+- Synapse linked service/pipeline/trigger JSON comes only from src/lib/cloud/synapse-defs.ts, used by direct REST deploys and generated Terraform/YAML — keeps every deploy path producing the same Synapse Studio objects.

@@ -7,6 +7,7 @@
  * Pure functions so the regression suite can diff them byte-for-byte.
  */
 import type { DeployFile, DeploySpec } from "./package";
+import { defaultSynapseWorkspace, synapsePipelineName, synapsePublishCommands } from "@/lib/cloud/synapse-defs";
 import { buildArmTemplate, buildCloudFormationTemplate, deploymentName } from "./templates";
 
 /* --------------------------------- emitter -------------------------------- */
@@ -187,7 +188,12 @@ export function buildActionsWorkflow(spec: DeploySpec): string {
     jobs: {
       deploy: {
         "runs-on": "ubuntu-latest",
-        env: { AZURE_RESOURCE_GROUP: rg, AZURE_LOCATION: spec.region || "eastus", AZURE_STORAGE_ACCOUNT: account },
+        env: {
+          AZURE_RESOURCE_GROUP: rg,
+          AZURE_LOCATION: spec.region || "eastus",
+          AZURE_STORAGE_ACCOUNT: account,
+          SYNAPSE_WS: defaultSynapseWorkspace(spec),
+        },
         steps: [
           { uses: "actions/checkout@v4" },
           { name: "Azure login", uses: "azure/login@v2", with: { creds: "${{ secrets.AZURE_CREDENTIALS }}" } },
@@ -198,6 +204,14 @@ export function buildActionsWorkflow(spec: DeploySpec): string {
           {
             name: "Deploy the ARM template",
             run: `az deployment group create \\\n  --resource-group "$AZURE_RESOURCE_GROUP" \\\n  --name ${name} \\\n  --template-file yaml/azuredeploy.yaml`,
+          },
+          {
+            name: "Publish the Synapse pipeline",
+            run: synapsePublishCommands(spec, "synapse").join("\n"),
+          },
+          {
+            name: "Run the pipeline once",
+            run: `az synapse pipeline create-run --workspace-name "$SYNAPSE_WS" --name ${synapsePipelineName(spec)}`,
           },
         ],
       },
@@ -213,7 +227,16 @@ export function buildYamlProject(spec: DeploySpec): DeployFile[] {
     files.push({ filename: "yaml/cloudformation.yaml", content: toYaml(buildCloudFormationTemplate(spec)) });
   } else if (spec.provider === "azure") {
     const account = spec.azureAccount ?? slug(spec.projectName).replace(/-/g, "").slice(0, 24);
-    files.push({ filename: "yaml/azuredeploy.yaml", content: toYaml(buildArmTemplate(spec, account)) });
+    files.push({
+      filename: "yaml/azuredeploy.yaml",
+      content: toYaml(
+        buildArmTemplate(spec, {
+          storageAccount: account,
+          keyVault: spec.azureKeyVault ?? null,
+          synapseWorkspace: defaultSynapseWorkspace(spec),
+        }),
+      ),
+    });
   } else {
     files.push({ filename: "yaml/gcp-deployment.yaml", content: toYaml(gcpManifest(spec)) });
   }

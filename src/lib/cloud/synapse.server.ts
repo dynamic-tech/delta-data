@@ -8,6 +8,14 @@
  * Everything reported back comes from Azure's own response.
  */
 
+import {
+  SERVERLESS_LINKED_SERVICE,
+  linkedServiceDef,
+  pipelineDef,
+  triggerDef,
+  type SynapseScript,
+} from "./synapse-defs";
+
 const DEV_SCOPE = "https://dev.azuresynapse.net/.default";
 const MGMT_SCOPE = "https://management.azure.com/.default";
 
@@ -101,25 +109,14 @@ async function devCall(
   return text ? (JSON.parse(text) as Record<string, unknown>) : {};
 }
 
-export const SERVERLESS_LINKED_SERVICE = "DeltaServerlessSql";
+export { SERVERLESS_LINKED_SERVICE };
+export type { SynapseScript };
 
 /** Linked service pointing at the workspace's built-in serverless SQL endpoint, authenticated as the workspace identity. */
 export async function ensureServerlessLinkedService(target: SynapseTarget, token: string, database = "master") {
-  await devCall(target, token, "PUT", `/linkedservices/${SERVERLESS_LINKED_SERVICE}`, {
-    name: SERVERLESS_LINKED_SERVICE,
-    properties: {
-      type: "AzureSqlDatabase",
-      typeProperties: {
-        connectionString: `Server=tcp:${target.workspace}-ondemand.sql.azuresynapse.net,1433;Database=${database};Encrypt=True;TrustServerCertificate=False;Connection Timeout=60;`,
-      },
-      connectVia: { referenceName: "AutoResolveIntegrationRuntime", type: "IntegrationRuntimeReference" },
-      authenticationType: "SystemAssignedManagedIdentity",
-    },
-  });
+  await devCall(target, token, "PUT", `/linkedservices/${SERVERLESS_LINKED_SERVICE}`, linkedServiceDef(target.workspace, database));
   return SERVERLESS_LINKED_SERVICE;
 }
-
-export type SynapseScript = { name: string; sql: string };
 
 /** Creates (or replaces) a pipeline whose Script activities run the given SQL in order. */
 export async function ensureScriptPipeline(
@@ -128,32 +125,7 @@ export async function ensureScriptPipeline(
   pipelineName: string,
   scripts: SynapseScript[],
 ) {
-  const activities = scripts.map((s, i) => ({
-    name: s.name.slice(0, 55) || `step_${i + 1}`,
-    type: "Script",
-    ...(i > 0
-      ? {
-          dependsOn: [
-            { activity: scripts[i - 1]!.name.slice(0, 55) || `step_${i}`, dependencyConditions: ["Succeeded"] },
-          ],
-        }
-      : {}),
-    linkedServiceName: { referenceName: SERVERLESS_LINKED_SERVICE, type: "LinkedServiceReference" },
-    policy: { timeout: "0.02:00:00", retry: 1, retryIntervalInSeconds: 30 },
-    typeProperties: {
-      scripts: [{ type: "Query", text: s.sql }],
-      scriptBlockExecutionTimeout: "02:00:00",
-    },
-  }));
-
-  await devCall(target, token, "PUT", `/pipelines/${pipelineName}`, {
-    name: pipelineName,
-    properties: {
-      description: "Managed by Delta — medallion transformation steps",
-      activities,
-      annotations: ["delta"],
-    },
-  });
+  await devCall(target, token, "PUT", `/pipelines/${pipelineName}`, pipelineDef(pipelineName, scripts));
   return pipelineName;
 }
 
@@ -194,38 +166,9 @@ export async function ensureScheduleTrigger(
   pipelineName: string,
   cron: string,
 ) {
-  const [minute, hour, dom, , dow] = cron.trim().split(/\s+/);
-  const everyDay = dom === "*" && dow === "*";
-  const recurrence: Record<string, unknown> = {
-    frequency: everyDay ? "Day" : "Week",
-    interval: 1,
-    timeZone: "UTC",
-    schedule: {
-      minutes: [Number(minute) || 0],
-      hours: [Number(hour) || 0],
-      ...(everyDay ? {} : { weekDays: weekDaysFrom(dow ?? "*") }),
-    },
-  };
-  await devCall(target, token, "PUT", `/triggers/${triggerName}`, {
-    name: triggerName,
-    properties: {
-      type: "ScheduleTrigger",
-      typeProperties: { recurrence },
-      pipelines: [{ pipelineReference: { referenceName: pipelineName, type: "PipelineReference" }, parameters: {} }],
-    },
-  });
+  await devCall(target, token, "PUT", `/triggers/${triggerName}`, triggerDef(triggerName, pipelineName, cron));
   await devCall(target, token, "POST", `/triggers/${triggerName}/start`, undefined);
   return triggerName;
-}
-
-const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-
-function weekDaysFrom(dow: string): string[] {
-  if (dow === "*" || dow === "?") return DAYS;
-  return dow
-    .split(",")
-    .map((d) => DAYS[Number(d) % 7])
-    .filter((d): d is string => Boolean(d));
 }
 
 /** Reads the workspace back from Azure so Delta only reports objects that exist. */

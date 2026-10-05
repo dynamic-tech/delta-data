@@ -135,6 +135,8 @@ export type Database = {
           created_at: string
           database_name: string
           dataset_id: string | null
+          description: string | null
+          external_workspace: string | null
           id: string
           last_loaded_at: string | null
           layer: string
@@ -144,6 +146,7 @@ export type Database = {
           row_count: number | null
           run_id: string | null
           size_bytes: number | null
+          source: string | null
           table_name: string
           user_id: string
           workspace_id: string | null
@@ -154,6 +157,8 @@ export type Database = {
           created_at?: string
           database_name: string
           dataset_id?: string | null
+          description?: string | null
+          external_workspace?: string | null
           id?: string
           last_loaded_at?: string | null
           layer?: string
@@ -163,6 +168,7 @@ export type Database = {
           row_count?: number | null
           run_id?: string | null
           size_bytes?: number | null
+          source?: string | null
           table_name: string
           user_id: string
           workspace_id?: string | null
@@ -173,6 +179,8 @@ export type Database = {
           created_at?: string
           database_name?: string
           dataset_id?: string | null
+          description?: string | null
+          external_workspace?: string | null
           id?: string
           last_loaded_at?: string | null
           layer?: string
@@ -182,6 +190,7 @@ export type Database = {
           row_count?: number | null
           run_id?: string | null
           size_bytes?: number | null
+          source?: string | null
           table_name?: string
           user_id?: string
           workspace_id?: string | null

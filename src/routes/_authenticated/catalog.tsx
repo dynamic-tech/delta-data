@@ -7,6 +7,7 @@ import { listCatalog } from "@/lib/platform.functions";
 import { catalogDatasets } from "@/lib/datasets.functions";
 import { Card } from "@/components/ui/card";
 import { Diagram } from "@/components/Diagram";
+import { SynapseCatalog } from "@/components/SynapseCatalog";
 import { formatBytes } from "@/lib/governance";
 import { ColumnTable, SampleRowsTable } from "@/components/DatasetSchema";
 import { columnNamesFrom, summarizeColumns, type Row } from "@/lib/dataset-columns";
@@ -80,6 +81,8 @@ function CatalogPage() {
               Every object Delta created in your clouds, from raw landing to gold aggregates.
             </p>
           </div>
+
+          <SynapseCatalog />
 
           {objects.length === 0 && (
             <Card className="p-6 text-sm text-muted-foreground">

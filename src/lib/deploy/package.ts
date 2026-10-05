@@ -505,7 +505,7 @@ resource "azurerm_synapse_firewall_rule" "allow_all" {
   end_ip_address       = "255.255.255.255"
 }
 
-# Bronze external table DDL runs as the first script step of the Synapse pipeline:
+# Bronze external table DDL (applied by your CI job or in Synapse Studio):
 #
 # CREATE EXTERNAL TABLE [${spec.bronze.database}].[${spec.bronze.table}] (
 ${cols
@@ -535,7 +535,7 @@ ${synapsePublishCommands(spec, "synapse").map((c) => `      ${c}`).join("\n")}
 }
 
 output "synapse_pipeline" { value = "${synapsePipelineName(spec)}" }
-\`;
+`;
 
   return [
     {
@@ -605,6 +605,11 @@ export function buildTerraformProject(spec: DeploySpec): DeployFile[] {
   const base =
     spec.provider === "aws" ? awsTerraform(spec) : spec.provider === "gcp" ? gcpTerraform(spec) : azureTerraform(spec);
   return [...base, ...stepSqlFiles(spec)];
+}
+
+/** Synapse Studio artifacts (Azure only), published by Terraform, deploy.sh and the YAML workflow. */
+function azureSynapseFiles(spec: DeploySpec): DeployFile[] {
+  return spec.provider === "azure" ? synapseArtifactFiles(spec, "synapse") : [];
 }
 
 /* ------------------------------- CLI commands ------------------------------- */
@@ -735,8 +740,7 @@ BRONZE_DB="${spec.bronze.database}"
 SILVER_DB="${spec.silver?.database ?? spec.bronze.database.replace(/bronze/i, "silver")}"
 TABLE="${spec.bronze.table}"
 LOCAL_FILE="${file}"
-SYNAPSE_WS="${slug(spec.projectName)}-syn"
-SQL_POOL="${slug(spec.projectName).replace(/-/g, "")}pool"
+SYNAPSE_WS="${defaultSynapseWorkspace(spec)}"
 
 # 1. Resource group and storage
 az group create --name "$RG" --location "$REGION"
@@ -748,29 +752,18 @@ az storage container create --name "$CONTAINER" --account-name "$ACCOUNT" --auth
 az storage blob upload --account-name "$ACCOUNT" --container-name "$CONTAINER" \\
   --name "$PREFIX/$TABLE/$LOCAL_FILE" --file "$LOCAL_FILE" --auth-mode login --overwrite
 
-# 3. Synapse workspace and dedicated SQL pool
+# 3. Synapse workspace (serverless SQL is built in) and a firewall rule for the publish step
 az synapse workspace create --name "$SYNAPSE_WS" --resource-group "$RG" --location "$REGION" \\
   --storage-account "$ACCOUNT" --file-system "$PREFIX" \\
   --sql-admin-login-user deltaadmin --sql-admin-login-password "$SQL_ADMIN_PASSWORD"
-az synapse sql pool create --name "$SQL_POOL" --workspace-name "$SYNAPSE_WS" \\
-  --resource-group "$RG" --performance-level DW100c
+az synapse workspace firewall-rule create --name allowAll --workspace-name "$SYNAPSE_WS" \\
+  --resource-group "$RG" --start-ip-address 0.0.0.0 --end-ip-address 255.255.255.255
 
-# 4. Run the medallion transformations
-${spec.steps
-  .map(
-    (s) => `sqlcmd -S "$SYNAPSE_WS.sql.azuresynapse.net" -d "${s.target.database}" \\
-  -U deltaadmin -P "$SQL_ADMIN_PASSWORD" -i sql/${s.id}_${s.target.table}.sql`,
-  )
-  .join("\n\n")}
-${
-  spec.scheduleCron
-    ? `
-# 5. Schedule the pipeline (${spec.scheduleCron})
-az datafactory create --resource-group "$RG" --factory-name "${slug(spec.projectName)}-adf" --location "$REGION"
-az datafactory trigger create --resource-group "$RG" --factory-name "${slug(spec.projectName)}-adf" \\
-  --name "${slug(spec.projectName)}-schedule" --properties @trigger.json`
-    : ""
-}
+# 4. Publish the medallion pipeline into Synapse Studio
+${synapsePublishCommands(spec, "synapse").join("\n")}
+
+# 5. Run it once so the silver/gold tables are built
+az synapse pipeline create-run --workspace-name "$SYNAPSE_WS" --name ${synapsePipelineName(spec)}
 `;
 }
 
@@ -863,6 +856,9 @@ export function buildDeploymentPackage(spec: DeploySpec, format: DeployFormat = 
       ...buildTerraformProject(spec).map((f) => ({ filename: `terraform/${f.filename}`, content: f.content })),
       { filename: "deploy.sh", content: buildCliScript(spec) },
     );
+  }
+  if (spec.provider === "azure") {
+    files.push(...azureSynapseFiles(spec));
   }
   if (format !== "terraform") {
     // Imported lazily-by-reference: yaml.ts only depends on package.ts types.

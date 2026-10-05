@@ -278,10 +278,14 @@ resource "azurerm_storage_data_lake_gen2_filesystem" "fs" {
   storage_account_id = azurerm_storage_account.lake.id
 }
 
+# principal_id is the managed identity's OBJECT id (not a client/app id).
+# skip_service_principal_aad_check avoids failures while the new identity replicates.
 resource "azurerm_role_assignment" "synapse_storage" {
-  scope                = azurerm_storage_account.lake.id
-  role_definition_name = "Storage Blob Data Contributor"
-  principal_id         = azurerm_synapse_workspace.ws.identity[0].principal_id
+  scope                            = azurerm_storage_account.lake.id
+  role_definition_name             = "Storage Blob Data Contributor"
+  principal_id                     = azurerm_synapse_workspace.ws.identity[0].principal_id
+  principal_type                   = "ServicePrincipal"
+  skip_service_principal_aad_check = true
 }
 
 resource "azurerm_synapse_sql_pool" "pool" {

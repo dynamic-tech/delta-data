@@ -174,6 +174,35 @@ export async function checkAzureReadiness(params: {
   // parent scopes and from groups it belongs to (assignedTo covers groups).
   const scope = `/subscriptions/${subscriptionId}${resourceGroup ? `/resourceGroups/${resourceGroup}` : ""}`;
   const objectId = tokenClaims(token).oid ?? "";
+  // The object ID saved with the credentials must match the live sign-in; a
+  // mismatch means the app registration changed since the ID was stored.
+  const storedObjectId = typeof cred["servicePrincipalObjectId"] === "string" ? cred["servicePrincipalObjectId"] : "";
+  const objectIdMismatch =
+    !!storedObjectId && !!objectId && storedObjectId.trim().toLowerCase() !== objectId.toLowerCase();
+  if (!storedObjectId && objectId) {
+    // Backfill older accounts saved before the object ID was persisted.
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { openCredentials, sealCredentials } = await import("@/lib/crypto/credentials.server");
+      const { data: row } = await supabaseAdmin
+        .from("cloud_credentials")
+        .select("payload")
+        .eq("connection_id", connectionId)
+        .maybeSingle();
+      if (row) {
+        const payload = openCredentials(row.payload);
+        if (!payload["servicePrincipalObjectId"]) {
+          payload["servicePrincipalObjectId"] = objectId;
+          await supabaseAdmin
+            .from("cloud_credentials")
+            .update({ payload: sealCredentials(payload) as never })
+            .eq("connection_id", connectionId);
+        }
+      }
+    } catch {
+      // Best-effort backfill; never fail the readiness check over it.
+    }
+  }
   const filter = objectId ? `assignedTo('${objectId}')` : "atScope()";
   const roles = await mgmtGet(token, `${scope}/providers/Microsoft.Authorization/roleAssignments?$filter=${encodeURIComponent(filter)}`, "2022-04-01");
   const raw = (Array.isArray(roles.body?.["value"]) ? roles.body!["value"] : []) as Array<{ properties?: Assignment }>;

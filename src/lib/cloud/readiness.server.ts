@@ -174,6 +174,35 @@ export async function checkAzureReadiness(params: {
   // parent scopes and from groups it belongs to (assignedTo covers groups).
   const scope = `/subscriptions/${subscriptionId}${resourceGroup ? `/resourceGroups/${resourceGroup}` : ""}`;
   const objectId = tokenClaims(token).oid ?? "";
+  // The object ID saved with the credentials must match the live sign-in; a
+  // mismatch means the app registration changed since the ID was stored.
+  const storedObjectId = typeof cred["servicePrincipalObjectId"] === "string" ? cred["servicePrincipalObjectId"] : "";
+  const objectIdMismatch =
+    !!storedObjectId && !!objectId && storedObjectId.trim().toLowerCase() !== objectId.toLowerCase();
+  if (!storedObjectId && objectId) {
+    // Backfill older accounts saved before the object ID was persisted.
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { openCredentials, sealCredentials } = await import("@/lib/crypto/credentials.server");
+      const { data: row } = await supabaseAdmin
+        .from("cloud_credentials")
+        .select("payload")
+        .eq("connection_id", params.connectionId)
+        .maybeSingle();
+      if (row) {
+        const payload = openCredentials(row.payload);
+        if (!payload["servicePrincipalObjectId"]) {
+          payload["servicePrincipalObjectId"] = objectId;
+          await supabaseAdmin
+            .from("cloud_credentials")
+            .update({ payload: sealCredentials(payload) as never })
+            .eq("connection_id", params.connectionId);
+        }
+      }
+    } catch {
+      // Best-effort backfill; never fail the readiness check over it.
+    }
+  }
   const filter = objectId ? `assignedTo('${objectId}')` : "atScope()";
   const roles = await mgmtGet(token, `${scope}/providers/Microsoft.Authorization/roleAssignments?$filter=${encodeURIComponent(filter)}`, "2022-04-01");
   const raw = (Array.isArray(roles.body?.["value"]) ? roles.body!["value"] : []) as Array<{ properties?: Assignment }>;
@@ -192,7 +221,7 @@ export async function checkAzureReadiness(params: {
     why: "Creating storage, a vault, a Synapse workspace and role assignments all need write access here. Roles are granted to the service principal's object ID, not the client ID.",
     status: roles.ok ? (canWrite ? "present" : held.size > 0 ? "no-permission" : objectId ? "missing" : "unknown") : statusFor(roles.status),
     detail: roles.ok
-      ? `${objectId ? `Service principal object ID ${objectId} (client ID ${cred["clientId"] ?? "unknown"}). ` : ""}${
+      ? `${objectIdMismatch ? `Warning: the object ID saved with these credentials (${storedObjectId}) no longer matches the live sign-in (${objectId}) — the app registration or directory changed. Re-save the credentials on the Cloud connections page to store the correct object ID. ` : ""}${objectId ? `Service principal object ID ${objectId} (client ID ${cred["clientId"] ?? "unknown"}). ` : ""}${
           held.size > 0
             ? `Roles in effect here (including inherited and group roles): ${[...held].join(", ")}.${
                 canAssign ? " Role assignments for the Synapse identity are allowed." : " Assigning roles to the Synapse identity also needs Owner, User Access Administrator or Role Based Access Control Administrator."

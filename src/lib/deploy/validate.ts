@@ -75,6 +75,15 @@ function checkJson(file: DeployFileInput, push: (level: ValidationIssue["level"]
     const key = `${String(res["type"] ?? "")}/${String(res["name"] ?? "")}`;
     if (res["name"] && seen.has(key)) push("error", `Two ARM resources share the name ${key}.`);
     seen.add(key);
+    if (/roleAssignments$/i.test(String(res["type"] ?? ""))) {
+      const props = (res["properties"] ?? {}) as Record<string, unknown>;
+      const nm = String(res["name"] ?? "");
+      if (!/guid\(|[0-9a-f]{8}-[0-9a-f]{4}-/i.test(nm)) push("error", `Role assignment ${i + 1} needs a GUID name (use guid(scope, principal, role)).`);
+      if (!props["principalId"]) push("error", `Role assignment ${i + 1} has no principalId (the identity's object ID).`);
+      if (!props["principalType"]) push("warning", `Role assignment ${i + 1} has no principalType — new identities may fail with PrincipalNotFound.`);
+      if (!/roleDefinitions/i.test(String(props["roleDefinitionId"] ?? ""))) push("error", `Role assignment ${i + 1} has no roleDefinitionId.`);
+      if (/appId|clientId/i.test(String(props["principalId"] ?? ""))) push("error", `Role assignment ${i + 1} uses a client/app ID; principalId must be an object ID.`);
+    }
   });
 }
 

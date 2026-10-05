@@ -16,6 +16,9 @@ export type CatalogUpsert = {
   connectionId?: string | null;
   runId?: string | null;
   datasetId?: string | null;
+  description?: string | null;
+  source?: string | null;
+  externalWorkspace?: string | null;
 };
 
 export async function upsertCatalogObject(o: CatalogUpsert) {
@@ -37,6 +40,9 @@ export async function upsertCatalogObject(o: CatalogUpsert) {
         connection_id: o.connectionId ?? null,
         run_id: o.runId ?? null,
         dataset_id: o.datasetId ?? null,
+        ...(o.description !== undefined ? { description: o.description } : {}),
+        ...(o.source !== undefined ? { source: o.source } : {}),
+        ...(o.externalWorkspace !== undefined ? { external_workspace: o.externalWorkspace } : {}),
         last_loaded_at: new Date().toISOString(),
       },
       { onConflict: "workspace_id,provider,database_name,table_name" },

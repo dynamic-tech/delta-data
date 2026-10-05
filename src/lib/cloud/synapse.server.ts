@@ -195,3 +195,40 @@ export async function listSynapsePipelines(target: SynapseTarget, token: string)
   const res = (await devCall(target, token, "GET", "/pipelines")) as { value?: Array<{ name?: string }> };
   return (res.value ?? []).map((p) => String(p.name ?? "")).filter(Boolean);
 }
+
+/** Every Synapse workspace the signed-in app can see in the subscription. */
+export async function listWorkspaces(auth: SynapseAuth, mgmtToken: string): Promise<string[]> {
+  if (!auth.subscriptionId) throw new Error("This Azure account has no subscription ID saved.");
+  const names: string[] = [];
+  let url: string | null = `https://management.azure.com/subscriptions/${auth.subscriptionId}/providers/Microsoft.Synapse/workspaces?api-version=2021-06-01`;
+  while (url) {
+    const res: Response = await fetch(url, { headers: { authorization: `Bearer ${mgmtToken}` } });
+    if (!res.ok) throw new Error(`Listing Synapse workspaces failed (${res.status}): ${(await bodyText(res)).slice(0, 300)}`);
+    const json = (await res.json()) as { value?: Array<{ name?: string }>; nextLink?: string };
+    for (const w of json.value ?? []) if (w.name) names.push(w.name);
+    url = json.nextLink ?? null;
+  }
+  return names;
+}
+
+const SCAN_PIPELINE = "delta_catalog_scan";
+
+/**
+ * Runs one read-only query on the serverless SQL endpoint through a Script activity
+ * and returns its rows (the edge runtime cannot open a SQL connection directly).
+ */
+export async function runScriptQuery(target: SynapseTarget, token: string, sql: string): Promise<Record<string, unknown>[]> {
+  await ensureServerlessLinkedService(target, token);
+  await ensureScriptPipeline(target, token, SCAN_PIPELINE, [{ name: "scan", sql }]);
+  const before = new Date(Date.now() - 60_000).toISOString();
+  const run = await runPipelineAndWait(target, token, SCAN_PIPELINE, 5 * 60 * 1000);
+  const acts = (await devCall(target, token, "POST", `/pipelineruns/${run.runId}/queryActivityruns`, {
+    lastUpdatedAfter: before,
+    lastUpdatedBefore: new Date(Date.now() + 60_000).toISOString(),
+  })) as { value?: Array<{ status?: string; output?: { resultSets?: Array<{ rows?: Record<string, unknown>[] }> }; error?: { message?: string } }> };
+  const act = acts.value?.[0];
+  if (run.status !== "Succeeded") {
+    throw new Error(`Synapse catalog scan ${run.status}: ${act?.error?.message || run.message || "no details from Azure"}`);
+  }
+  return (act?.output?.resultSets ?? []).flatMap((r) => r.rows ?? []);
+}

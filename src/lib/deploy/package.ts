@@ -8,6 +8,7 @@
  */
 import type { Col } from "@/lib/pipelines/sql";
 import { buildYamlProject as buildYamlFiles } from "./yaml";
+import { defaultSynapseWorkspace, synapseArtifactFiles, synapsePublishCommands } from "@/lib/cloud/synapse-defs";
 
 export type DeployStep = {
   id: string;
@@ -471,7 +472,7 @@ resource "azurerm_storage_container" "lake" {
 }
 
 resource "azurerm_synapse_workspace" "ws" {
-  name                                 = "${name}-syn"
+  name                                 = var.synapse_workspace
   resource_group_name                  = azurerm_resource_group.rg.name
   location                             = azurerm_resource_group.rg.location
   storage_data_lake_gen2_filesystem_id = azurerm_storage_data_lake_gen2_filesystem.fs.id
@@ -496,15 +497,15 @@ resource "azurerm_role_assignment" "synapse_storage" {
   skip_service_principal_aad_check = true
 }
 
-resource "azurerm_synapse_sql_pool" "pool" {
-  name                 = "${name.replace(/-/g, "")}pool"
+# Serverless SQL is built in — no dedicated pool (and no idle cost) is needed.
+resource "azurerm_synapse_firewall_rule" "allow_all" {
+  name                 = "allowAll"
   synapse_workspace_id = azurerm_synapse_workspace.ws.id
-  sku_name             = "DW100c"
-  create_mode          = "Default"
-  storage_account_type = "GRS"
+  start_ip_address     = "0.0.0.0"
+  end_ip_address       = "255.255.255.255"
 }
 
-# Bronze external table DDL (applied by the CLI script or your CI job):
+# Bronze external table DDL runs as the first script step of the Synapse pipeline:
 #
 # CREATE EXTERNAL TABLE [${spec.bronze.database}].[${spec.bronze.table}] (
 ${cols
@@ -512,37 +513,29 @@ ${cols
   .map((l) => `# ${l}`)
   .join("\n")}
 # ) WITH (LOCATION = '${spec.prefix}/${spec.bronze.table}/', DATA_SOURCE = delta_lake, FILE_FORMAT = delta_csv);
-${
-  spec.scheduleCron
-    ? `
-resource "azurerm_data_factory" "adf" {
-  name                = "${name}-adf"
-  resource_group_name = azurerm_resource_group.rg.name
-  location            = azurerm_resource_group.rg.location
-  identity { type = "SystemAssigned" }
+
+# Publish the linked service, medallion pipeline${spec.scheduleCron ? " and schedule trigger" : ""} into Synapse Studio.
+# Synapse pipelines live in the workspace data plane, so they are published with the az CLI
+# (requires \`az login\` as an identity with the Synapse Contributor role on the workspace).
+resource "terraform_data" "synapse_pipeline" {
+  triggers_replace = [
+    filesha256("\${path.module}/../synapse/pipeline.json"),
+    azurerm_synapse_workspace.ws.id,
+  ]
+  depends_on = [azurerm_synapse_firewall_rule.allow_all, azurerm_role_assignment.synapse_storage]
+
+  provisioner "local-exec" {
+    working_dir = "\${path.module}/.."
+    environment = { SYNAPSE_WS = azurerm_synapse_workspace.ws.name }
+    command     = <<-EOT
+      set -e
+${synapsePublishCommands(spec, "synapse").map((c) => `      ${c}`).join("\n")}
+    EOT
+  }
 }
 
-resource "azurerm_data_factory_trigger_schedule" "pipeline" {
-  name            = "${name}-schedule"
-  data_factory_id = azurerm_data_factory.adf.id
-  pipeline_name   = azurerm_data_factory_pipeline.pipeline.name
-  frequency       = "Day"
-  interval        = 1
-}
-
-resource "azurerm_data_factory_pipeline" "pipeline" {
-  name            = "${name}-medallion"
-  data_factory_id = azurerm_data_factory.adf.id
-  activities_json = jsonencode([
-    for f in [${spec.steps.map((s) => `"sql/${s.id}_${s.target.table}.sql"`).join(", ")}] : {
-      name = replace(f, "/[^A-Za-z0-9]/", "_")
-      type = "SqlPoolStoredProcedure"
-    }
-  ])
-}
-`
-    : ""
-}`;
+output "synapse_pipeline" { value = "${synapsePipelineNameExpr}" }
+\`;
 
   return [
     {
@@ -579,6 +572,11 @@ variable "storage_account" {
 variable "bucket_name" {
   type    = string
   default = "${spec.bucket}"
+}
+
+variable "synapse_workspace" {
+  type    = string
+  default = "${defaultSynapseWorkspace(spec)}"
 }
 
 variable "sql_admin_login" {

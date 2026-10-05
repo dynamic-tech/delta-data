@@ -73,6 +73,43 @@ export const saveCredentials = createServerFn({ method: "POST" })
       );
       if (!check.ok) throw new Error(check.message);
       pinUpdate = { tenant_id: check.pin.tenantId, subscription_id: check.pin.subscriptionId };
+
+      // The object ID belongs to one specific app registration in one directory.
+      // If either changed, the stored ID is stale and must never be reused.
+      const norm = (v: unknown) => (typeof v === "string" ? v.trim().toLowerCase() : "");
+      const identityChanged =
+        norm(existing["clientId"]) !== norm(merged["clientId"]) ||
+        norm(existing["tenantId"]) !== norm(merged["tenantId"]);
+      if (identityChanged) delete merged["servicePrincipalObjectId"];
+
+      // Resolve and persist the service principal's object ID (the token's oid
+      // claim) so role assignments and the readiness check can rely on it. A
+      // failed sign-in never blocks saving — the readiness page reports it.
+      const tenantId = norm(merged["tenantId"]);
+      const clientId = norm(merged["clientId"]);
+      const clientSecret = typeof merged["clientSecret"] === "string" ? merged["clientSecret"] : "";
+      if (tenantId && clientId && clientSecret) {
+        try {
+          const res = await fetch(`https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`, {
+            method: "POST",
+            headers: { "content-type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+              grant_type: "client_credentials",
+              client_id: clientId,
+              client_secret: clientSecret,
+              scope: "https://management.azure.com/.default",
+            }),
+          });
+          if (res.ok) {
+            const { access_token } = (await res.json()) as { access_token: string };
+            const { tokenClaims } = await import("@/lib/cloud/azure-model");
+            const oid = tokenClaims(access_token).oid;
+            if (oid) merged["servicePrincipalObjectId"] = oid;
+          }
+        } catch {
+          // Sign-in lookup is best-effort; readiness will surface the problem.
+        }
+      }
     }
 
     const { error } = await supabaseAdmin

@@ -440,16 +440,14 @@ async function applySynapseObjects(
   await ensureServerlessLinkedService(target, token);
   out.push({ kind: "synapse-linked-service", id: "DeltaServerlessSql", status: "created" });
 
-  const scripts = spec.steps.map((s) => ({
-    name: `${s.layer}_${s.target.table}`.replace(/[^A-Za-z0-9_ ]+/g, "_").slice(0, 55),
-    sql: s.sql,
-  }));
+  const { synapseScriptsFor, synapsePipelineName, synapseTriggerName } = await import("@/lib/cloud/synapse-defs");
+  const scripts = synapseScriptsFor(spec);
   if (scripts.length === 0) {
     await log("synapse:pipeline", "No transformation steps to deploy — only storage was provisioned", { level: "warn" });
     return out;
   }
 
-  const pipelineName = `delta_${deploymentName(spec).replace(/-/g, "_")}`.slice(0, 60);
+  const pipelineName = synapsePipelineName(spec);
   await log("synapse:pipeline", `Creating Synapse pipeline ${pipelineName} with ${scripts.length} script step(s)`);
   await ensureScriptPipeline(target, token, pipelineName, scripts);
   out.push({ kind: "synapse-pipeline", id: pipelineName, status: "created" });
@@ -468,7 +466,7 @@ async function applySynapseObjects(
   }
 
   if (spec.scheduleCron) {
-    const triggerName = `${pipelineName}_trigger`.slice(0, 60);
+    const triggerName = synapseTriggerName(spec);
     await log("synapse:trigger", `Creating schedule trigger ${triggerName} (${spec.scheduleCron})`);
     await ensureScheduleTrigger(target, token, triggerName, pipelineName, spec.scheduleCron);
     out.push({ kind: "synapse-trigger", id: triggerName, status: "started" });

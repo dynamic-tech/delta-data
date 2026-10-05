@@ -230,6 +230,11 @@ variable "bucket_name" {
   default = "delta-orders"
 }
 
+variable "synapse_workspace" {
+  type    = string
+  default = "orders-medallion-syn"
+}
+
 variable "sql_admin_login" {
   type    = string
   default = "deltaadmin"
@@ -263,7 +268,7 @@ resource "azurerm_storage_container" "lake" {
 }
 
 resource "azurerm_synapse_workspace" "ws" {
-  name                                 = "orders-medallion-syn"
+  name                                 = var.synapse_workspace
   resource_group_name                  = azurerm_resource_group.rg.name
   location                             = azurerm_resource_group.rg.location
   storage_data_lake_gen2_filesystem_id = azurerm_storage_data_lake_gen2_filesystem.fs.id
@@ -288,15 +293,15 @@ resource "azurerm_role_assignment" "synapse_storage" {
   skip_service_principal_aad_check = true
 }
 
-resource "azurerm_synapse_sql_pool" "pool" {
-  name                 = "ordersmedallionpool"
+# Serverless SQL is built in — no dedicated pool (and no idle cost) is needed.
+resource "azurerm_synapse_firewall_rule" "allow_all" {
+  name                 = "allowAll"
   synapse_workspace_id = azurerm_synapse_workspace.ws.id
-  sku_name             = "DW100c"
-  create_mode          = "Default"
-  storage_account_type = "GRS"
+  start_ip_address     = "0.0.0.0"
+  end_ip_address       = "255.255.255.255"
 }
 
-# Bronze external table DDL (applied by the CLI script or your CI job):
+# Bronze external table DDL (applied by your CI job or in Synapse Studio):
 #
 # CREATE EXTERNAL TABLE [delta_bronze].[orders] (
 #   [order_id] nvarchar(4000),
@@ -306,31 +311,30 @@ resource "azurerm_synapse_sql_pool" "pool" {
 #   [ordered_at] datetime2
 # ) WITH (LOCATION = 'bronze/orders/', DATA_SOURCE = delta_lake, FILE_FORMAT = delta_csv);
 
-resource "azurerm_data_factory" "adf" {
-  name                = "orders-medallion-adf"
-  resource_group_name = azurerm_resource_group.rg.name
-  location            = azurerm_resource_group.rg.location
-  identity { type = "SystemAssigned" }
+# Publish the linked service, medallion pipeline and schedule trigger into Synapse Studio.
+# Synapse pipelines live in the workspace data plane, so they are published with the az CLI
+# (requires \`az login\` as an identity with the Synapse Contributor role on the workspace).
+resource "terraform_data" "synapse_pipeline" {
+  triggers_replace = [
+    filesha256("\${path.module}/../synapse/pipeline.json"),
+    azurerm_synapse_workspace.ws.id,
+  ]
+  depends_on = [azurerm_synapse_firewall_rule.allow_all, azurerm_role_assignment.synapse_storage]
+
+  provisioner "local-exec" {
+    working_dir = "\${path.module}/.."
+    environment = { SYNAPSE_WS = azurerm_synapse_workspace.ws.name }
+    command     = <<-EOT
+      set -e
+      az synapse linked-service create --workspace-name "$SYNAPSE_WS" --name DeltaServerlessSql --file @synapse/linkedservice.json
+      az synapse pipeline create --workspace-name "$SYNAPSE_WS" --name delta_orders_medallion --file @synapse/pipeline.json
+      az synapse trigger create --workspace-name "$SYNAPSE_WS" --name delta_orders_medallion_trigger --file @synapse/trigger.json
+      az synapse trigger start --workspace-name "$SYNAPSE_WS" --name delta_orders_medallion_trigger
+    EOT
+  }
 }
 
-resource "azurerm_data_factory_trigger_schedule" "pipeline" {
-  name            = "orders-medallion-schedule"
-  data_factory_id = azurerm_data_factory.adf.id
-  pipeline_name   = azurerm_data_factory_pipeline.pipeline.name
-  frequency       = "Day"
-  interval        = 1
-}
-
-resource "azurerm_data_factory_pipeline" "pipeline" {
-  name            = "orders-medallion-medallion"
-  data_factory_id = azurerm_data_factory.adf.id
-  activities_json = jsonencode([
-    for f in ["sql/silver_orders.sql", "sql/gold_orders_agg.sql"] : {
-      name = replace(f, "/[^A-Za-z0-9]/", "_")
-      type = "SqlPoolStoredProcedure"
-    }
-  ])
-}
+output "synapse_pipeline" { value = "delta_orders_medallion" }
 
 --- outputs.tf
 output "storage_account" { value = azurerm_storage_account.lake.name }
@@ -608,7 +612,6 @@ SILVER_DB="delta_silver"
 TABLE="orders"
 LOCAL_FILE="orders.csv"
 SYNAPSE_WS="orders-medallion-syn"
-SQL_POOL="ordersmedallionpool"
 
 # 1. Resource group and storage
 az group create --name "$RG" --location "$REGION"
@@ -620,24 +623,21 @@ az storage container create --name "$CONTAINER" --account-name "$ACCOUNT" --auth
 az storage blob upload --account-name "$ACCOUNT" --container-name "$CONTAINER" \\
   --name "$PREFIX/$TABLE/$LOCAL_FILE" --file "$LOCAL_FILE" --auth-mode login --overwrite
 
-# 3. Synapse workspace and dedicated SQL pool
+# 3. Synapse workspace (serverless SQL is built in) and a firewall rule for the publish step
 az synapse workspace create --name "$SYNAPSE_WS" --resource-group "$RG" --location "$REGION" \\
   --storage-account "$ACCOUNT" --file-system "$PREFIX" \\
   --sql-admin-login-user deltaadmin --sql-admin-login-password "$SQL_ADMIN_PASSWORD"
-az synapse sql pool create --name "$SQL_POOL" --workspace-name "$SYNAPSE_WS" \\
-  --resource-group "$RG" --performance-level DW100c
+az synapse workspace firewall-rule create --name allowAll --workspace-name "$SYNAPSE_WS" \\
+  --resource-group "$RG" --start-ip-address 0.0.0.0 --end-ip-address 255.255.255.255
 
-# 4. Run the medallion transformations
-sqlcmd -S "$SYNAPSE_WS.sql.azuresynapse.net" -d "delta_silver" \\
-  -U deltaadmin -P "$SQL_ADMIN_PASSWORD" -i sql/silver_orders.sql
+# 4. Publish the medallion pipeline into Synapse Studio
+az synapse linked-service create --workspace-name "$SYNAPSE_WS" --name DeltaServerlessSql --file @synapse/linkedservice.json
+az synapse pipeline create --workspace-name "$SYNAPSE_WS" --name delta_orders_medallion --file @synapse/pipeline.json
+az synapse trigger create --workspace-name "$SYNAPSE_WS" --name delta_orders_medallion_trigger --file @synapse/trigger.json
+az synapse trigger start --workspace-name "$SYNAPSE_WS" --name delta_orders_medallion_trigger
 
-sqlcmd -S "$SYNAPSE_WS.sql.azuresynapse.net" -d "delta_gold" \\
-  -U deltaadmin -P "$SQL_ADMIN_PASSWORD" -i sql/gold_orders_agg.sql
-
-# 5. Schedule the pipeline (0 6 * * *)
-az datafactory create --resource-group "$RG" --factory-name "orders-medallion-adf" --location "$REGION"
-az datafactory trigger create --resource-group "$RG" --factory-name "orders-medallion-adf" \\
-  --name "orders-medallion-schedule" --properties @trigger.json
+# 5. Run it once so the silver/gold tables are built
+az synapse pipeline create-run --workspace-name "$SYNAPSE_WS" --name delta_orders_medallion
 "
 `;
 

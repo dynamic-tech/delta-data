@@ -127,7 +127,7 @@ export function DeployPanel(props: { loadRunId?: string; pipelineId?: string; ti
       </div>
 
       {pkg && (
-        <Tabs defaultValue={tabs[0]!.key}>
+        <Tabs key={tabs.map((t) => t.key).join("+")} defaultValue={tabs[0]!.key}>
           <TabsList>
             {tabs.map((t) => (
               <TabsTrigger key={t.key} value={t.key}>

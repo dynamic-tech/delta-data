@@ -4,7 +4,7 @@ I want to build an agent that is capable of being an expert data engineer and an
 
 This project was built with [Lovable](https://lovable.dev).
 
-**Live app**: https://schema-soothsayer.lovable.app
+**Live app**: https://delta-data.lovable.app
 
 ## Build with Lovable
 

@@ -1,5 +1,5 @@
 import { signedFetch, type AwsCreds } from "./sigv4.server";
-import { gcpAccessToken } from "./gcp.server";
+import { bigQueryRequest, gcpAccessToken, submitBigQueryJob } from "./gcp.server";
 import {
   azureAccessToken,
   ensureScriptPipeline,
@@ -8,6 +8,7 @@ import {
   synapseAuthFrom,
 } from "./synapse.server";
 import type { Provider } from "./types";
+import { athenaSqlForStep } from "@/lib/pipelines/sql";
 
 export type QueryResult = {
   executed: boolean;
@@ -25,6 +26,7 @@ export type QueryContext = {
   region?: string | null;
   /** S3 bucket used for Athena query results (AWS only) */
   workBucket?: string | null;
+  athenaWorkgroup?: string | null;
   /** Synapse workspace provisioned for this pipeline (Azure only) */
   synapseWorkspace?: string | null;
 };
@@ -43,31 +45,20 @@ async function runBigQuery(ctx: QueryContext, sql: string): Promise<QueryResult>
   if (!projectId) throw new Error("GCP connection is missing a project id");
 
   const token = await gcpAccessToken(sa, "https://www.googleapis.com/auth/cloud-platform");
-  const res = await fetch(`https://bigquery.googleapis.com/bigquery/v2/projects/${projectId}/queries`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({
-      query: sql,
-      useLegacySql: false,
-      timeoutMs: 120000,
-      location: (ctx.region || "US").toUpperCase(),
-    }),
-  });
-  const json = (await res.json()) as {
-    error?: { message?: string };
-    errors?: Array<{ message?: string }>;
+  const location = ctx.region || String(c["region"] ?? "US");
+  const job = await submitBigQueryJob(token, projectId, location, { query: { query: sql, useLegacySql: false } });
+  const jobId = job.jobReference?.jobId;
+  if (!jobId) throw new Error("BigQuery completed without returning its job ID.");
+  const json = await bigQueryRequest<{
     schema?: { fields?: Array<{ name: string }> };
     rows?: Array<{ f: Array<{ v: string | null }> }>;
     totalBytesProcessed?: string;
-  };
-  if (!res.ok || json.error) {
-    throw new Error(`BigQuery error: ${json.error?.message ?? JSON.stringify(json).slice(0, 400)}`);
-  }
+  }>(token, `projects/${encodeURIComponent(projectId)}/queries/${encodeURIComponent(jobId)}?location=${encodeURIComponent(job.jobReference?.location ?? location)}&maxResults=100`);
   const fields = json.schema?.fields ?? [];
   const rows = (json.rows ?? []).map((r) =>
     Object.fromEntries(r.f.map((cell, i) => [fields[i]?.name ?? `c${i}`, cell.v])),
   );
-  return { executed: true, rows, bytesScanned: Number(json.totalBytesProcessed ?? 0), engine: "bigquery" };
+  return { executed: true, rows, bytesScanned: Number(json.totalBytesProcessed ?? job.statistics?.query?.totalBytesProcessed ?? 0), engine: "bigquery", externalRef: jobId };
 }
 
 async function athenaCall(creds: AwsCreds, target: string, payload: unknown) {
@@ -96,7 +87,9 @@ async function runAthena(ctx: QueryContext, sql: string, database?: string): Pro
   if (!bucket) throw new Error("An S3 bucket is required for Athena query results");
 
   const start = (await athenaCall(creds, "StartQueryExecution", {
-    QueryString: sql,
+    QueryString: athenaSqlForStep(sql),
+    ClientRequestToken: crypto.randomUUID(),
+    WorkGroup: ctx.athenaWorkgroup || c["athenaWorkgroup"] || "primary",
     ResultConfiguration: { OutputLocation: `s3://${bucket}/athena-results/` },
     ...(database ? { QueryExecutionContext: { Database: database } } : {}),
   })) as { QueryExecutionId: string };
@@ -104,16 +97,22 @@ async function runAthena(ctx: QueryContext, sql: string, database?: string): Pro
   let state = "QUEUED";
   let bytes = 0;
   let reason = "";
+  let statementType = "";
   for (let i = 0; i < 60 && (state === "QUEUED" || state === "RUNNING"); i++) {
     await sleep(2000);
     const info = (await athenaCall(creds, "GetQueryExecution", {
       QueryExecutionId: start.QueryExecutionId,
-    })) as { QueryExecution: { Status: { State: string; StateChangeReason?: string }; Statistics?: { DataScannedInBytes?: number } } };
+    })) as { QueryExecution: { StatementType?: string; Status: { State: string; StateChangeReason?: string }; Statistics?: { DataScannedInBytes?: number } } };
     state = info.QueryExecution.Status.State;
     reason = info.QueryExecution.Status.StateChangeReason ?? "";
     bytes = info.QueryExecution.Statistics?.DataScannedInBytes ?? bytes;
+    statementType = info.QueryExecution.StatementType ?? statementType;
   }
-  if (state !== "SUCCEEDED") throw new Error(`Athena query ${state}: ${reason || "no reason given"}`);
+  if (state !== "SUCCEEDED") {
+    if (state === "QUEUED" || state === "RUNNING") await athenaCall(creds, "StopQueryExecution", { QueryExecutionId: start.QueryExecutionId });
+    throw new Error(`Athena query ${start.QueryExecutionId} ${state}: ${reason || "completion was not verified"}`);
+  }
+  if (statementType === "DDL") return { executed: true, rows: [], bytesScanned: bytes, engine: "athena", externalRef: start.QueryExecutionId };
 
   const results = (await athenaCall(creds, "GetQueryResults", {
     QueryExecutionId: start.QueryExecutionId,
@@ -124,8 +123,8 @@ async function runAthena(ctx: QueryContext, sql: string, database?: string): Pro
       ResultSetMetadata: { ColumnInfo: Array<{ Name: string }> };
     };
   };
-  const cols = results.ResultSet.ResultSetMetadata.ColumnInfo.map((c2) => c2.Name);
-  const rows = results.ResultSet.Rows.slice(1).map((r) =>
+  const cols = (results.ResultSet?.ResultSetMetadata?.ColumnInfo ?? []).map((c2) => c2.Name);
+  const rows = (results.ResultSet?.Rows ?? []).slice(1).map((r) =>
     Object.fromEntries(cols.map((name, i) => [name, r.Data[i]?.VarCharValue ?? null])),
   );
   return {

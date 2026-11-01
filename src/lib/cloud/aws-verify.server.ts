@@ -3,7 +3,7 @@
  * asks S3, Glue and Athena whether each object really exists, so nothing is
  * reported as created unless AWS confirms it.
  */
-import { signedFetch, type AwsCreds } from "./sigv4.server";
+import { s3BucketUrl, signedFetch, type AwsCreds } from "./sigv4.server";
 
 export type VerifiedResource = { kind: string; id: string; status: "created" | "missing" | "no-permission" };
 
@@ -16,21 +16,36 @@ async function glueCall(creds: AwsCreds, op: string, payload: unknown) {
   });
 }
 
+async function readStatus(response: Response): Promise<VerifiedResource["status"]> {
+  if (response.ok) return "created";
+  if (response.status === 404) return "missing";
+  if (response.status === 403) return "no-permission";
+  const text = await response.text();
+  let code = "";
+  let message = text;
+  try {
+    const body = JSON.parse(text) as { __type?: string; code?: string; message?: string; Message?: string };
+    code = (body.__type ?? body.code ?? "").split("#").pop() ?? "";
+    message = body.message ?? body.Message ?? text;
+  } catch {
+    code = "";
+  }
+  if (/AccessDenied|Unauthorized/.test(code)) return "no-permission";
+  if (code === "EntityNotFoundException" || (code === "InvalidRequestException" && /not found|does not exist/i.test(message))) return "missing";
+  throw new Error(`AWS resource read failed (${response.status} ${code}): ${message.slice(0, 500)}`);
+}
+
 export async function s3BucketExists(creds: AwsCreds, bucket: string): Promise<VerifiedResource["status"]> {
   const res = await signedFetch(creds, "s3", {
-    url: `https://${bucket}.s3.${creds.region}.amazonaws.com/`,
+    url: `${s3BucketUrl(bucket, creds.region)}/`,
     method: "HEAD",
   });
-  if (res.ok) return "created";
-  if (res.status === 403) return "no-permission";
-  return "missing";
+  return readStatus(res);
 }
 
 export async function glueDatabaseExists(creds: AwsCreds, database: string): Promise<VerifiedResource["status"]> {
   const res = await glueCall(creds, "GetDatabase", { Name: database });
-  if (res.ok) return "created";
-  if (res.status === 403) return "no-permission";
-  return "missing";
+  return readStatus(res);
 }
 
 export async function glueTableExists(
@@ -39,9 +54,7 @@ export async function glueTableExists(
   table: string,
 ): Promise<VerifiedResource["status"]> {
   const res = await glueCall(creds, "GetTable", { DatabaseName: database, Name: table });
-  if (res.ok) return "created";
-  if (res.status === 403) return "no-permission";
-  return "missing";
+  return readStatus(res);
 }
 
 export async function athenaWorkgroupExists(creds: AwsCreds, name: string): Promise<VerifiedResource["status"]> {
@@ -51,9 +64,7 @@ export async function athenaWorkgroupExists(creds: AwsCreds, name: string): Prom
     body: JSON.stringify({ WorkGroup: name }),
     headers: { "content-type": "application/x-amz-json-1.1", "x-amz-target": "AmazonAthena.GetWorkGroup" },
   });
-  if (res.ok) return "created";
-  if (res.status === 403) return "no-permission";
-  return "missing";
+  return readStatus(res);
 }
 
 /** Verifies every object the stack was meant to create, one AWS call each. */

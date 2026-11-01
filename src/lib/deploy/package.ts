@@ -9,6 +9,9 @@
 import type { Col } from "@/lib/pipelines/sql";
 import { buildYamlProject as buildYamlFiles } from "./yaml";
 import { defaultSynapseWorkspace, synapseArtifactFiles, synapsePipelineName, synapsePublishCommands } from "@/lib/cloud/synapse-defs";
+import { athenaCliRunner, awsPipelineDefinition, awsSchedule, gcpPipelineSql, gcpSchedule, gcpTransferBody } from "@/lib/cloud/pipeline-defs";
+import { buildCloudFormationTemplate, deploymentName } from "./templates";
+import { athenaSqlForStep } from "@/lib/pipelines/sql";
 
 export type DeployStep = {
   id: string;
@@ -74,33 +77,27 @@ function slug(v: string) {
 }
 
 function cronToGcpSchedule(cron: string) {
-  return cron;
+  return gcpSchedule(cron);
 }
 
 /** Convert a 5-field cron to an EventBridge/Azure-friendly expression. */
 function cronToAwsSchedule(cron: string) {
-  const parts = cron.trim().split(/\s+/);
-  if (parts.length !== 5) return "rate(1 day)";
-  const [min, hour, dom, mon, dow] = parts;
-  // EventBridge requires "?" in one of day-of-month / day-of-week.
-  const day = dom === "*" && dow !== "*" ? "?" : dom;
-  const week = dow === "*" ? "?" : dow;
-  return `cron(${min} ${hour} ${day} ${mon} ${week} *)`;
+  return awsSchedule(cron);
 }
 
 function stepSqlFiles(spec: DeploySpec): DeployFile[] {
   return spec.steps.map((s) => ({
     filename: `sql/${s.id}_${s.target.table}.sql`,
-    content: `-- ${s.name}\n-- target: ${s.target.database}.${s.target.table}\n${s.sql.trim()}\n`,
+    content: `-- ${s.name}\n-- target: ${s.target.database}.${s.target.table}\n${(spec.provider === "aws" ? athenaSqlForStep(s.sql) : s.sql).trim()}\n`,
   }));
 }
 
 /* --------------------------------- Terraform -------------------------------- */
 
 function awsTerraform(spec: DeploySpec): DeployFile[] {
-  const name = slug(spec.projectName);
+  const name = deploymentName(spec);
   const cols = spec.columns
-    .map((c) => `    columns {\n      name = "${c.name}"\n      type = "${GLUE_TYPE[c.type] ?? "string"}"\n    }`)
+    .map((c) => `    columns {\n      name = "${c.name}"\n      type = "string"\n    }`)
     .join("\n");
   const schedule = spec.scheduleCron ? cronToAwsSchedule(spec.scheduleCron) : null;
 
@@ -170,13 +167,37 @@ resource "aws_athena_workgroup" "delta" {
   }
 }
 
+resource "aws_s3_object" "source" {
+  bucket = aws_s3_bucket.lake.id
+  key    = "${spec.prefix}/${spec.bronze.table}/${spec.sourceFile ?? `${spec.bronze.table}.csv`}"
+  source = var.source_file
+  etag   = filemd5(var.source_file)
+}
+
+resource "terraform_data" "initial_pipeline" {
+  triggers_replace = [filemd5(var.source_file), sha256(join("\\n", [${spec.steps.map((step) => `file("\${path.module}/sql/${step.id}_${step.target.table}.sql")`).join(", ")}]))]
+  depends_on = [aws_s3_object.source, aws_glue_catalog_table.bronze, aws_glue_catalog_database.silver, aws_glue_catalog_database.gold, aws_athena_workgroup.delta]
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    command = <<-EOT
+      set -euo pipefail
+      REGION="\${var.region}"
+      BUCKET="\${var.bucket_name}"
+      WORKGROUP="${name}-wg"
+      ${athenaCliRunner()}
+      ${spec.steps.map((step) => `athena_query "$(cat \${path.module}/sql/${step.id}_${step.target.table}.sql)" "${step.target.database}"`).join("\n      ")}
+      athena_query 'SELECT * FROM "${spec.bronze.database}"."${spec.bronze.table}" LIMIT 1' "${spec.bronze.database}"
+    EOT
+  }
+}
+
 resource "aws_iam_role" "pipeline" {
   name = "${name}-pipeline"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect = "Allow"
-      Principal = { Service = ["scheduler.amazonaws.com", "glue.amazonaws.com"] }
+      Principal = { Service = "states.amazonaws.com" }
       Action = "sts:AssumeRole"
     }]
   })
@@ -189,17 +210,17 @@ resource "aws_iam_role_policy" "pipeline" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["s3:GetObject", "s3:PutObject", "s3:ListBucket", "s3:DeleteObject"]
+        Action = ["s3:GetObject", "s3:PutObject", "s3:ListBucket", "s3:GetBucketLocation", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
         Resource = [aws_s3_bucket.lake.arn, "\${aws_s3_bucket.lake.arn}/*"]
       },
       {
         Effect = "Allow"
-        Action = ["athena:StartQueryExecution", "athena:GetQueryExecution", "athena:GetQueryResults"]
+        Action = ["athena:StartQueryExecution", "athena:GetQueryExecution", "athena:BatchGetQueryExecution", "athena:GetQueryResults", "athena:StopQueryExecution", "athena:GetWorkGroup", "athena:GetDataCatalog"]
         Resource = "*"
       },
       {
         Effect = "Allow"
-        Action = ["glue:Get*", "glue:CreateTable", "glue:UpdateTable", "glue:CreateDatabase"]
+        Action = ["glue:Get*", "glue:CreateTable", "glue:UpdateTable", "glue:DeleteTable", "glue:CreateDatabase"]
         Resource = "*"
       }
     ]
@@ -214,21 +235,40 @@ resource "aws_scheduler_schedule" "pipeline" {
   flexible_time_window { mode = "OFF" }
 
   target {
-    arn      = "arn:aws:scheduler:::aws-sdk:athena:startQueryExecution"
-    role_arn = aws_iam_role.pipeline.arn
-    input = jsonencode({
-      QueryString = file("\${path.module}/sql/${spec.steps[0]?.id ?? "silver"}_${spec.steps[0]?.target.table ?? spec.bronze.table}.sql")
-      WorkGroup   = aws_athena_workgroup.delta.name
-      QueryExecutionContext = { Database = local.silver_db }
-      ResultConfiguration = { OutputLocation = "s3://\${local.lake_bucket}/athena-results/" }
-    })
+    arn      = aws_sfn_state_machine.pipeline.arn
+    role_arn = aws_iam_role.scheduler.arn
+    input    = "{}"
   }
+  depends_on = [aws_iam_role_policy.scheduler]
+}
+
+resource "aws_sfn_state_machine" "pipeline" {
+  name       = "${name}-pipeline"
+  role_arn   = aws_iam_role.pipeline.arn
+  definition = file("\${path.module}/state-machine.json")
+  depends_on = [aws_iam_role_policy.pipeline, aws_athena_workgroup.delta, aws_glue_catalog_table.bronze]
+}
+
+resource "aws_iam_role" "scheduler" {
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{ Effect = "Allow", Principal = { Service = "scheduler.amazonaws.com" }, Action = "sts:AssumeRole" }]
+  })
+}
+
+resource "aws_iam_role_policy" "scheduler" {
+  role = aws_iam_role.scheduler.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{ Effect = "Allow", Action = "states:StartExecution", Resource = aws_sfn_state_machine.pipeline.arn }]
+  })
 }
 `
     : ""
 }`;
 
   return [
+    ...(schedule ? [{ filename: "state-machine.json", content: `${JSON.stringify(awsPipelineDefinition(spec, `${name}-wg`), null, 2)}\n` }] : []),
     {
       filename: "versions.tf",
       content: `terraform {
@@ -248,6 +288,11 @@ provider "aws" {
       content: `variable "region" {
   type    = string
   default = "${spec.region}"
+}
+
+variable "source_file" {
+  type    = string
+  default = "../${spec.sourceFile ?? `${spec.bronze.table}.csv`}"
 }
 
 variable "bucket_name" {
@@ -317,20 +362,38 @@ resource "google_bigquery_table" "bronze" {
   table_id            = "${spec.bronze.table}"
   deletion_protection = false
 
-  external_data_configuration {
-    autodetect    = false
+  schema = file("\${path.module}/schema/${spec.bronze.table}.json")
+}
+
+resource "google_storage_bucket_object" "source" {
+  name   = "${spec.prefix}/${spec.bronze.table}/${spec.sourceFile ?? `${spec.bronze.table}.csv`}"
+  bucket = google_storage_bucket.lake.name
+  source = var.source_file
+}
+
+resource "google_bigquery_job" "bronze_load" {
+  job_id   = "${name}-bronze-\${terraform_data.job_revision.id}"
+  location = upper(var.region)
+  load {
+    source_uris = ["gs://\${google_storage_bucket.lake.name}/\${google_storage_bucket_object.source.name}"]
     source_format = "CSV"
-    source_uris   = ["gs://\${var.bucket_name}/${spec.prefix}/${spec.bronze.table}/*"]
-    csv_options {
-      quote             = "\\""
-      skip_leading_rows = 1
+    skip_leading_rows = 1
+    allow_quoted_newlines = true
+    write_disposition = "WRITE_TRUNCATE"
+    destination_table {
+      project_id = var.project_id
+      dataset_id = google_bigquery_dataset.bronze.dataset_id
+      table_id   = google_bigquery_table.bronze.table_id
     }
-    schema = file("\${path.module}/schema/${spec.bronze.table}.json")
   }
 }
 
+resource "terraform_data" "job_revision" {
+  triggers_replace = [var.project_id, var.region, var.bucket_name, filemd5(var.source_file), sha256(file("\${path.module}/schema/${spec.bronze.table}.json")), sha256(join("\\n", [${spec.steps.map((step) => `file("\${path.module}/sql/${step.id}_${step.target.table}.sql")`).join(", ")}]))]
+}
+
 resource "google_service_account" "pipeline" {
-  account_id   = "${name}-pipeline"
+  account_id   = "${name.slice(0, 21)}-pipeline"
   display_name = "Delta pipeline runner"
 }
 
@@ -355,15 +418,15 @@ ${spec.steps
   .map(
     (s, i) => `
 resource "google_bigquery_job" "${s.id}" {
-  job_id   = "${name}-${s.id}-\${formatdate("YYYYMMDDhhmmss", timestamp())}"
+  job_id   = "${name}-${s.id}-\${terraform_data.job_revision.id}"
   location = upper(var.region)
 
   query {
     query              = file("\${path.module}/sql/${s.id}_${s.target.table}.sql")
-    create_disposition = "CREATE_IF_NEEDED"
-    write_disposition  = "${i === 0 ? "WRITE_TRUNCATE" : "WRITE_TRUNCATE"}"
+    use_legacy_sql     = false
     priority           = "INTERACTIVE"
   }
+  depends_on = [google_bigquery_job.${i === 0 ? "bronze_load" : spec.steps[i - 1].id}, google_bigquery_dataset.silver, google_bigquery_dataset.gold]
 }
 `,
   )
@@ -375,12 +438,32 @@ resource "google_bigquery_data_transfer_config" "scheduled" {
   location               = upper(var.region)
   data_source_id         = "scheduled_query"
   schedule               = "${cronToGcpSchedule(spec.scheduleCron)}"
-  destination_dataset_id = google_bigquery_dataset.silver.dataset_id
   service_account_name   = google_service_account.pipeline.email
 
   params = {
-    query = file("\${path.module}/sql/${spec.steps[0]?.id ?? "silver"}_${spec.steps[0]?.target.table ?? spec.bronze.table}.sql")
+    query = file("\${path.module}/sql/pipeline.sql")
   }
+  depends_on = [google_project_iam_member.bq, google_project_iam_member.bq_editor, google_storage_bucket_iam_member.lake, google_service_account_iam_member.transfer, google_bigquery_job.${spec.steps.at(-1)?.id ?? "bronze_load"}]
+}
+
+data "google_project" "current" { project_id = var.project_id }
+
+resource "google_project_service" "transfer" {
+  project = var.project_id
+  service = "bigquerydatatransfer.googleapis.com"
+  disable_on_destroy = false
+}
+
+resource "google_project_service_identity" "transfer" {
+  provider = google-beta
+  project  = var.project_id
+  service  = google_project_service.transfer.service
+}
+
+resource "google_service_account_iam_member" "transfer" {
+  service_account_id = google_service_account.pipeline.name
+  role   = "roles/iam.serviceAccountTokenCreator"
+  member = "serviceAccount:\${google_project_service_identity.transfer.email}"
 }
 `
       : ""
@@ -393,6 +476,7 @@ resource "google_bigquery_data_transfer_config" "scheduled" {
   required_version = ">= 1.5.0"
   required_providers {
     google = { source = "hashicorp/google", version = "~> 5.0" }
+    google-beta = { source = "hashicorp/google-beta", version = "~> 5.0" }
   }
 }
 
@@ -400,6 +484,8 @@ provider "google" {
   project = var.project_id
   region  = var.region
 }
+
+provider "google-beta" { project = var.project_id }
 `,
     },
     {
@@ -407,6 +493,11 @@ provider "google" {
       content: `variable "project_id" {
   type    = string
   default = "${spec.gcpProjectId ?? ""}"
+}
+
+variable "source_file" {
+  type    = string
+  default = "../${spec.sourceFile ?? `${spec.bronze.table}.csv`}"
 }
 
 variable "region" {
@@ -606,7 +697,7 @@ output "synapse_workspace" { value = azurerm_synapse_workspace.ws.name }
 export function buildTerraformProject(spec: DeploySpec): DeployFile[] {
   const base =
     spec.provider === "aws" ? awsTerraform(spec) : spec.provider === "gcp" ? gcpTerraform(spec) : azureTerraform(spec);
-  return [...base, ...stepSqlFiles(spec)];
+  return [...base, ...stepSqlFiles(spec), ...(spec.provider === "gcp" ? [{ filename: "sql/pipeline.sql", content: `${gcpPipelineSql(spec)}\n` }] : [])];
 }
 
 /** Synapse Studio artifacts (Azure only), published by Terraform, deploy.sh and the YAML workflow. */
@@ -625,107 +716,141 @@ set -euo pipefail
 `;
 
   if (spec.provider === "aws") {
-    const cols = spec.columns.map((c) => `${c.name} ${GLUE_TYPE[c.type] ?? "string"}`).join(", ");
+    const databases = [...new Set([spec.bronze.database, spec.silver?.database, spec.gold?.database, ...spec.steps.map((step) => step.target.database)].filter(Boolean) as string[])];
     return `${header}
 REGION="${spec.region}"
 BUCKET="${spec.bucket}"
 PREFIX="${spec.prefix}"
-BRONZE_DB="${spec.bronze.database}"
-SILVER_DB="${spec.silver?.database ?? spec.bronze.database.replace(/bronze/i, "silver")}"
-GOLD_DB="${spec.gold?.database ?? spec.bronze.database.replace(/bronze/i, "gold")}"
 TABLE="${spec.bronze.table}"
-LOCAL_FILE="${file}"
+WORKGROUP="${deploymentName(spec)}-wg"
+LOCAL_FILE="\${SOURCE_FILE:-${file}}"
 
-# 1. Object storage
-aws s3api create-bucket --bucket "$BUCKET" --region "$REGION" \\
-  $([ "$REGION" = "us-east-1" ] || echo "--create-bucket-configuration LocationConstraint=$REGION")
-aws s3api put-bucket-versioning --bucket "$BUCKET" --versioning-configuration Status=Enabled
+if bucket_error=$(aws s3api head-bucket --bucket "$BUCKET" --region "$REGION" 2>&1); then
+  :
+elif [[ "$bucket_error" == *"(404)"* ]]; then
+  if [[ "$REGION" == "us-east-1" ]]; then
+    aws s3api create-bucket --bucket "$BUCKET" --region "$REGION"
+  else
+    aws s3api create-bucket --bucket "$BUCKET" --region "$REGION" --create-bucket-configuration "LocationConstraint=$REGION"
+  fi
+  aws s3api put-public-access-block --bucket "$BUCKET" --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+else
+  echo "$bucket_error" >&2; exit 1
+fi
+aws s3 cp "$LOCAL_FILE" "s3://$BUCKET/$PREFIX/$TABLE/${file}"
 
-# 2. Upload the source file into the bronze prefix
-aws s3 cp "$LOCAL_FILE" "s3://$BUCKET/$PREFIX/$TABLE/$LOCAL_FILE"
-
-# 3. Catalog databases
-for DB in "$BRONZE_DB" "$SILVER_DB" "$GOLD_DB"; do
-  aws glue create-database --database-input "{\\"Name\\":\\"$DB\\"}" --region "$REGION" || true
+for DB in ${databases.map((database) => `"${database}"`).join(" ")}; do
+  if db_error=$(aws glue get-database --name "$DB" --region "$REGION" 2>&1); then
+    :
+  elif [[ "$db_error" == *"EntityNotFoundException"* ]]; then
+    aws glue create-database --database-input "$(jq -cn --arg name "$DB" '{Name:$name}')" --region "$REGION"
+  else
+    echo "$db_error" >&2; exit 1
+  fi
 done
 
-# 4. Register the bronze table with Athena
-aws athena start-query-execution --region "$REGION" \\
-  --query-string "CREATE EXTERNAL TABLE IF NOT EXISTS $BRONZE_DB.$TABLE (${cols}) ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde' LOCATION 's3://$BUCKET/$PREFIX/$TABLE/' TBLPROPERTIES ('skip.header.line.count'='1');" \\
-  --result-configuration "OutputLocation=s3://$BUCKET/athena-results/"
+if workgroup_error=$(aws athena get-work-group --work-group "$WORKGROUP" --region "$REGION" 2>&1); then
+  :
+elif [[ "$workgroup_error" == *"InvalidRequestException"* && "$workgroup_error" == *"not found"* ]]; then
+  aws athena create-work-group --name "$WORKGROUP" --region "$REGION" --configuration "$(jq -cn --arg output "s3://$BUCKET/athena-results/" '{ResultConfiguration:{OutputLocation:$output}}')"
+else
+  echo "$workgroup_error" >&2; exit 1
+fi
+if table_error=$(aws glue get-table --database-name "${spec.bronze.database}" --name "$TABLE" --region "$REGION" 2>&1); then
+  aws glue update-table --database-name "${spec.bronze.database}" --table-input file://bronze-table.json --region "$REGION"
+elif [[ "$table_error" == *"EntityNotFoundException"* ]]; then
+  aws glue create-table --database-name "${spec.bronze.database}" --table-input file://bronze-table.json --region "$REGION"
+else
+  echo "$table_error" >&2; exit 1
+fi
 
-# 5. Run the medallion transformations
-${spec.steps
-  .map(
-    (s) => `aws athena start-query-execution --region "$REGION" \\
-  --query-string "$(cat sql/${s.id}_${s.target.table}.sql)" \\
-  --query-execution-context "Database=${s.target.database}" \\
-  --result-configuration "OutputLocation=s3://$BUCKET/athena-results/"`,
-  )
-  .join("\n\n")}
-${
-  spec.scheduleCron
-    ? `
-# 6. Schedule the pipeline (${spec.scheduleCron})
-aws scheduler create-schedule --name "${slug(spec.projectName)}-schedule" --region "$REGION" \\
-  --schedule-expression "${cronToAwsSchedule(spec.scheduleCron)}" \\
-  --flexible-time-window "Mode=OFF" \\
-  --target "{\\"Arn\\":\\"arn:aws:scheduler:::aws-sdk:athena:startQueryExecution\\",\\"RoleArn\\":\\"$PIPELINE_ROLE_ARN\\"}"`
-    : ""
-}
+${athenaCliRunner()}
+${spec.steps.map((step) => `athena_query "$(cat sql/${step.id}_${step.target.table}.sql)" "${step.target.database}"`).join("\n")}
+athena_query 'SELECT * FROM "${spec.bronze.database}"."${spec.bronze.table}" LIMIT 1' "${spec.bronze.database}"
+${spec.scheduleCron ? `if current_template=$(aws cloudformation get-template --region "$REGION" --stack-name "${deploymentName(spec)}" --query TemplateBody --output json 2>stack-error.log); then
+  jq 'if type == "string" then fromjson else . end' <<< "$current_template" > current-stack.json
+  jq -s '.[0].Resources += .[1].Resources | .[0].Outputs += (.[1].Outputs // {}) | .[0]' current-stack.json aws-schedule.json > merged-stack.json
+  aws cloudformation deploy --region "$REGION" --stack-name "${deploymentName(spec)}" --template-file merged-stack.json --capabilities CAPABILITY_IAM
+elif grep -qi 'does not exist' stack-error.log; then
+  aws cloudformation deploy --region "$REGION" --stack-name "${deploymentName(spec)}-automation" --template-file aws-schedule.json --capabilities CAPABILITY_IAM
+else
+  cat stack-error.log >&2; exit 1
+fi` : ""}
 `;
   }
 
   if (spec.provider === "gcp") {
     const schema = spec.columns.map((c) => `${c.name}:${BQ_TYPE[c.type] ?? "STRING"}`).join(",");
     return `${header}
-PROJECT="${spec.gcpProjectId ?? "your-project-id"}"
-REGION="${spec.region}"
+PROJECT="\${GCP_PROJECT:-${spec.gcpProjectId ?? "your-project-id"}}"
+REGION="\${GCP_LOCATION:-${spec.region}}"
 BUCKET="${spec.bucket}"
 PREFIX="${spec.prefix}"
 BRONZE_DS="${spec.bronze.database}"
 SILVER_DS="${spec.silver?.database ?? spec.bronze.database.replace(/bronze/i, "silver")}"
 GOLD_DS="${spec.gold?.database ?? spec.bronze.database.replace(/bronze/i, "gold")}"
 TABLE="${spec.bronze.table}"
-LOCAL_FILE="${file}"
+LOCAL_FILE="\${SOURCE_FILE:-${file}}"
 
 gcloud config set project "$PROJECT"
 
 # 1. Object storage
-gcloud storage buckets create "gs://$BUCKET" --location="$REGION" --uniform-bucket-level-access || true
+if bucket_info=$(gcloud storage buckets describe "gs://$BUCKET" --format=json 2>bucket-error.log); then
+  [[ "$(jq -r .location <<< "$bucket_info" | tr '[:upper:]' '[:lower:]')" == "\${REGION,,}" ]] || { echo "GCS bucket location differs from $REGION" >&2; exit 1; }
+elif grep -q '404' bucket-error.log; then
+  gcloud storage buckets create "gs://$BUCKET" --location="$REGION" --uniform-bucket-level-access --public-access-prevention
+else
+  cat bucket-error.log >&2; exit 1
+fi
 
 # 2. Upload the source file into the bronze prefix
-gcloud storage cp "$LOCAL_FILE" "gs://$BUCKET/$PREFIX/$TABLE/$LOCAL_FILE"
+gcloud storage cp "$LOCAL_FILE" "gs://$BUCKET/$PREFIX/$TABLE/${file}"
 
 # 3. BigQuery datasets
-for DS in "$BRONZE_DS" "$SILVER_DS" "$GOLD_DS"; do
-  bq --location="$REGION" mk --dataset "$PROJECT:$DS" || true
+for DS in ${[...new Set([spec.bronze.database, spec.silver?.database, spec.gold?.database, ...spec.steps.map((step) => step.target.database)].filter(Boolean) as string[])].map((dataset) => `"${dataset}"`).join(" ")}; do
+  if dataset_info=$(bq --project_id="$PROJECT" --format=json show "$PROJECT:$DS" 2>dataset-error.log); then
+    [[ "$(jq -r .location <<< "$dataset_info" | tr '[:upper:]' '[:lower:]')" == "\${REGION,,}" ]] || { echo "Dataset $DS has a different location" >&2; exit 1; }
+  elif grep -qi 'not found' dataset-error.log; then
+    bq --project_id="$PROJECT" --location="$REGION" mk --dataset "$PROJECT:$DS"
+  else
+    cat dataset-error.log >&2; exit 1
+  fi
 done
 
 # 4. Load the bronze table
-bq load --source_format=CSV --skip_leading_rows=1 --replace \\
-  "$PROJECT:$BRONZE_DS.$TABLE" "gs://$BUCKET/$PREFIX/$TABLE/$LOCAL_FILE" \\
+bq --project_id="$PROJECT" --location="$REGION" load --source_format=CSV --skip_leading_rows=1 --allow_quoted_newlines --replace \\
+  "$PROJECT:$BRONZE_DS.$TABLE" "gs://$BUCKET/$PREFIX/$TABLE/${file}" \\
   "${schema}"
 
 # 5. Run the medallion transformations
 ${spec.steps
-  .map((s) => `bq query --use_legacy_sql=false --location="$REGION" < sql/${s.id}_${s.target.table}.sql`)
+  .map((s) => `bq --project_id="$PROJECT" --location="$REGION" query --use_legacy_sql=false < sql/${s.id}_${s.target.table}.sql`)
   .join("\n")}
 
-# 6. Service identity for scheduled runs
-gcloud iam service-accounts create ${slug(spec.projectName)}-pipeline --display-name="Delta pipeline runner" || true
-gcloud projects add-iam-policy-binding "$PROJECT" \\
-  --member="serviceAccount:${slug(spec.projectName)}-pipeline@$PROJECT.iam.gserviceaccount.com" \\
-  --role="roles/bigquery.jobUser"
 ${
   spec.scheduleCron
     ? `
-# 7. Schedule the pipeline (${spec.scheduleCron})
-bq mk --transfer_config --project_id="$PROJECT" --location="$REGION" \\
-  --target_dataset="$SILVER_DS" --display_name="${slug(spec.projectName)}-scheduled" \\
-  --data_source=scheduled_query \\
-  --params="{\\"query\\":\\"$(tr '\\n' ' ' < sql/${spec.steps[0]?.id ?? "silver"}_${spec.steps[0]?.target.table ?? spec.bronze.table}.sql)\\"}" \\
-  --schedule="${spec.scheduleCron}"`
+: "\${PIPELINE_SERVICE_ACCOUNT:?Set the scheduled-query execution service account}"
+TOKEN=$(gcloud auth print-access-token)
+BASE="https://bigquerydatatransfer.googleapis.com/v1/projects/$PROJECT/locations/\${REGION,,}/transferConfigs"
+MATCHES='[]'
+PAGE_TOKEN=''
+while :; do
+  PAGE=$(curl --fail-with-body --silent --show-error --get "$BASE" -H "Authorization: Bearer $TOKEN" --data-urlencode pageSize=1000 --data-urlencode "pageToken=$PAGE_TOKEN")
+  FOUND=$(jq -c --arg display 'Delta ${spec.bronze.database}.${spec.bronze.table}' '.transferConfigs // [] | map(select(.displayName == $display and .dataSourceId == "scheduled_query"))' <<< "$PAGE")
+  MATCHES=$(jq -cn --argjson current "$MATCHES" --argjson found "$FOUND" '$current + $found')
+  PAGE_TOKEN=$(jq -r '.nextPageToken // ""' <<< "$PAGE")
+  [[ -z "$PAGE_TOKEN" ]] && break
+done
+COUNT=$(jq length <<< "$MATCHES")
+[[ "$COUNT" -le 1 ]] || { echo "Duplicate managed schedules exist" >&2; exit 1; }
+ACCOUNT=$(jq -rn --arg account "$PIPELINE_SERVICE_ACCOUNT" '$account | @uri')
+if [[ "$COUNT" == 1 ]]; then
+  NAME=$(jq -r '.[0].name' <<< "$MATCHES")
+  curl --fail-with-body --silent --show-error -X PATCH "https://bigquerydatatransfer.googleapis.com/v1/$NAME?updateMask=display_name,schedule,params,disabled&serviceAccountName=$ACCOUNT" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data-binary @gcp-schedule.json
+else
+  curl --fail-with-body --silent --show-error -X POST "$BASE?serviceAccountName=$ACCOUNT" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data-binary @gcp-schedule.json
+fi`
     : ""
 }
 `;
@@ -796,6 +921,12 @@ ${spec.mergeKeys?.length ? `- Incremental merge keys: ${spec.mergeKeys.join(", "
   }
 ## Option A — Terraform (recommended)
 
+Import existing resources into Terraform state before applying. Live loads and
+direct deployments may already own the named bucket/catalog/datasets. Choose
+one infrastructure owner; do not recreate or manage the same schedule in two
+stacks. Keep the generated warehouse names consistent with the SQL files.
+${spec.provider !== "azure" ? `Provide the original CSV locally with the Terraform \`source_file\` variable or the CLI \`SOURCE_FILE\` environment variable. Data bytes are not bundled.\n` : ""}${spec.provider === "aws" ? "Initial Terraform queries require Bash and AWS CLI authenticated to the same account as the provider. CSV bronze is raw strings; silver/gold are Athena views.\n" : ""}${spec.provider === "gcp" ? "For schedules, enable BigQuery Data Transfer, allow service-account impersonation, and grant its service agent token creation on the runner. CLI schedules require PIPELINE_SERVICE_ACCOUNT.\n" : ""}
+
 \`\`\`bash
 cd terraform
 ${tfCmd}
@@ -838,7 +969,8 @@ function yamlReadmeSection(spec: DeploySpec): string {
 
 - \`${template}\` — cloud-native template for this pipeline
 - \`yaml/sql/\` — the transformation SQL each step runs
-- \`.github/workflows/deploy.yml\` — GitHub Actions workflow that applies the template on every push to \`main\`
+- \`.github/workflows/deploy.yml\` — GitHub Actions deployment workflow
+${spec.provider !== "azure" ? "- AWS/Google workflows download the previously landed source, then run the bundled deploy.sh and its SQL/JSON dependencies. The Google YAML manifest is descriptive, not a gcloud deployment resource.\n" : ""}
 
 Apply it yourself with:
 
@@ -856,8 +988,19 @@ export function buildDeploymentPackage(spec: DeploySpec, format: DeployFormat = 
   if (format !== "yaml") {
     files.push(
       ...buildTerraformProject(spec).map((f) => ({ filename: `terraform/${f.filename}`, content: f.content })),
-      { filename: "deploy.sh", content: buildCliScript(spec) },
+      ...(spec.provider === "azure" ? [{ filename: "deploy.sh", content: buildCliScript(spec) }] : []),
     );
+  }
+  if (spec.provider !== "azure") {
+    files.push({ filename: "deploy.sh", content: buildCliScript(spec) }, ...stepSqlFiles(spec));
+    if (spec.provider === "gcp") {
+      files.push({ filename: "sql/pipeline.sql", content: `${gcpPipelineSql(spec)}\n` });
+      if (spec.scheduleCron) files.push({ filename: "gcp-schedule.json", content: `${JSON.stringify(gcpTransferBody(spec), null, 2)}\n` });
+    } else {
+      const definition = buildCloudFormationTemplate(spec) as { Resources: { BronzeTable: { Properties: { TableInput: unknown } } } };
+      files.push({ filename: "bronze-table.json", content: `${JSON.stringify(definition.Resources.BronzeTable.Properties.TableInput, null, 2)}\n` });
+      if (spec.scheduleCron) files.push({ filename: "aws-schedule.json", content: `${JSON.stringify(buildCloudFormationTemplate(spec, { bucket: true, workgroup: true, bronzeTable: true, databases: [spec.bronze.database, spec.silver?.database, spec.gold?.database, ...spec.steps.map((step) => step.target.database)].filter(Boolean) as string[] }), null, 2)}\n` });
+    }
   }
   if (spec.provider === "azure") {
     files.push(...azureSynapseFiles(spec));

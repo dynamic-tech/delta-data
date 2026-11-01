@@ -41,6 +41,7 @@ export async function buildDeployPackageFor(
     let planId: string | null = null;
     let connectionId: string | null = null;
     let azureConfig: Dict = {};
+    let cloudConfig: Dict = {};
 
     if (data.loadRunId) {
       const { data: run, error } = await sb.from("load_runs").select("*").eq("id", data.loadRunId).single();
@@ -78,12 +79,13 @@ export async function buildDeployPackageFor(
       const match = (pipes ?? []).find((p) => {
         const cfg = (p.config ?? {}) as Dict;
         const b = cfg["bronze"] as { database?: string; table?: string } | undefined;
-        return b?.database === bronze.database && b?.table === bronze.table;
+        return p.dataset_id === run.dataset_id && p.connection_id === run.connection_id && b?.database === bronze.database && b?.table === bronze.table;
       });
       if (match) {
         steps = (match.steps ?? []) as unknown as DeployStep[];
         const cfg = (match.config ?? {}) as Dict;
         azureConfig = (cfg["azure"] ?? {}) as Dict;
+        cloudConfig = (cfg[provider] ?? {}) as Dict;
         silver = (cfg["silver"] as typeof silver) ?? null;
         gold = (cfg["gold"] as typeof gold) ?? null;
         scheduleCron = match.schedule_cron;
@@ -99,9 +101,11 @@ export async function buildDeployPackageFor(
       connectionId = pipe.connection_id;
       const cfg = (pipe.config ?? {}) as Dict;
       azureConfig = (cfg["azure"] ?? {}) as Dict;
+      cloudConfig = (cfg[provider] ?? {}) as Dict;
       target = {
-        bucket: cfg["bucket"],
+        bucket: cloudConfig["bucket"] ?? cfg["bucket"],
         prefix: cfg["prefix"],
+        projectId: cloudConfig["projectId"] ?? cfg["projectId"],
         account: azureConfig["storageAccount"],
         resourceGroup: azureConfig["resourceGroup"],
       };
@@ -145,12 +149,16 @@ export async function buildDeployPackageFor(
       mergeKeys,
       watermarkColumn,
       sourceFile,
-      gcpProjectId: (target["projectId"] as string | undefined) ?? null,
+      gcpProjectId: (target["projectId"] as string | undefined) ?? (cloudConfig["projectId"] as string | undefined) ?? null,
       azureAccount: (target["account"] as string | undefined) ?? null,
       azureResourceGroup: (target["resourceGroup"] as string | undefined) ?? null,
       azureKeyVault: (azureConfig["keyVault"] as string | undefined) ?? null,
       azureSynapseWorkspace: (azureConfig["synapseWorkspace"] as string | undefined) ?? null,
     };
+
+    if (provider === "gcp" && typeof target["warehouse"] === "string" && target["warehouse"].startsWith("bigquery:")) {
+      spec.gcpProjectId = target["warehouse"].slice("bigquery:".length).split(".")[0];
+    }
 
     if (provider === "azure" && typeof target["location"] === "string") {
       const location = new URL(target["location"]);

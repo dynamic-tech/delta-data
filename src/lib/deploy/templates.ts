@@ -10,6 +10,7 @@
  * Pure functions so the regression suite can diff them byte-for-byte.
  */
 import type { DeploySpec } from "@/lib/deploy/package";
+import { awsPipelineDefinition, awsSchedule } from "@/lib/cloud/pipeline-defs";
 import { BUILTIN_ROLES } from "@/lib/cloud/azure-model";
 
 const GLUE_TYPE: Record<string, string> = {
@@ -35,15 +36,16 @@ export function deploymentName(spec: DeploySpec) {
   return `delta-${stackSlug(spec.projectName)}`;
 }
 
-export function buildCloudFormationTemplate(spec: DeploySpec): Record<string, unknown> {
+export function buildCloudFormationTemplate(spec: DeploySpec, reuse: { bucket?: boolean; databases?: string[]; bronzeTable?: boolean; workgroup?: boolean } = {}): Record<string, unknown> {
   const databases = Array.from(
-    new Set([spec.bronze.database, spec.silver?.database, spec.gold?.database].filter(Boolean) as string[]),
+    new Set([spec.bronze.database, spec.silver?.database, spec.gold?.database, ...spec.steps.map((step) => step.target.database)].filter(Boolean) as string[]),
   );
 
   const resources: Record<string, unknown> = {
     DataLakeBucket: {
       Type: "AWS::S3::Bucket",
       DeletionPolicy: "Retain",
+      UpdateReplacePolicy: "Retain",
       Properties: {
         BucketName: spec.bucket,
         BucketEncryption: {
@@ -75,8 +77,10 @@ export function buildCloudFormationTemplate(spec: DeploySpec): Record<string, un
   };
 
   databases.forEach((db, i) => {
+    if (reuse.databases?.includes(db)) return;
     resources[`GlueDatabase${i}`] = {
       Type: "AWS::Glue::Database",
+      DeletionPolicy: "Retain",
       Properties: {
         CatalogId: { Ref: "AWS::AccountId" },
         DatabaseInput: { Name: db, Description: `Delta managed layer: ${db}` },
@@ -86,7 +90,8 @@ export function buildCloudFormationTemplate(spec: DeploySpec): Record<string, un
 
   resources["BronzeTable"] = {
     Type: "AWS::Glue::Table",
-    DependsOn: databases.map((_, i) => `GlueDatabase${i}`),
+    DependsOn: databases.flatMap((database, index) => reuse.databases?.includes(database) ? [] : [`GlueDatabase${index}`]),
+    DeletionPolicy: "Retain",
     Properties: {
       CatalogId: { Ref: "AWS::AccountId" },
       DatabaseName: spec.bronze.database,
@@ -95,7 +100,7 @@ export function buildCloudFormationTemplate(spec: DeploySpec): Record<string, un
         TableType: "EXTERNAL_TABLE",
         Parameters: { classification: "csv", "skip.header.line.count": "1", EXTERNAL: "TRUE" },
         StorageDescriptor: {
-          Columns: spec.columns.map((c) => ({ Name: c.name, Type: GLUE_TYPE[c.type] ?? "string" })),
+          Columns: spec.columns.map((c) => ({ Name: c.name, Type: "string" })),
           Location: `s3://${spec.bucket}/${spec.prefix}/${spec.bronze.table}/`,
           InputFormat: "org.apache.hadoop.mapred.TextInputFormat",
           OutputFormat: "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat",
@@ -107,15 +112,37 @@ export function buildCloudFormationTemplate(spec: DeploySpec): Record<string, un
       },
     },
   };
+  if (reuse.bucket) delete resources.DataLakeBucket;
+  if (reuse.bronzeTable) delete resources.BronzeTable;
+  if (reuse.workgroup) delete resources.AthenaWorkgroup;
+  if (spec.scheduleCron) {
+    const workgroup = `${deploymentName(spec)}-wg`;
+    resources.PipelineRole = {
+      Type: "AWS::IAM::Role",
+      Properties: {
+        AssumeRolePolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: "Allow", Principal: { Service: "states.amazonaws.com" }, Action: "sts:AssumeRole" }] },
+        Policies: [{ PolicyName: "athena-pipeline", PolicyDocument: { Version: "2012-10-17", Statement: [
+          { Effect: "Allow", Action: ["athena:StartQueryExecution", "athena:GetQueryExecution", "athena:BatchGetQueryExecution", "athena:GetQueryResults", "athena:StopQueryExecution", "athena:GetWorkGroup"], Resource: { "Fn::Sub": `arn:\${AWS::Partition}:athena:\${AWS::Region}:\${AWS::AccountId}:workgroup/${workgroup}` } },
+          { Effect: "Allow", Action: ["athena:GetDataCatalog"], Resource: { "Fn::Sub": "arn:${AWS::Partition}:athena:${AWS::Region}:${AWS::AccountId}:datacatalog/AwsDataCatalog" } },
+          { Effect: "Allow", Action: ["glue:GetDatabase", "glue:GetDatabases", "glue:GetTable", "glue:GetTables", "glue:GetPartitions", "glue:GetPartition", "glue:CreateTable", "glue:UpdateTable", "glue:DeleteTable"], Resource: [{ "Fn::Sub": "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:catalog" }, ...databases.flatMap((database) => [{ "Fn::Sub": `arn:\${AWS::Partition}:glue:\${AWS::Region}:\${AWS::AccountId}:database/${database}` }, { "Fn::Sub": `arn:\${AWS::Partition}:glue:\${AWS::Region}:\${AWS::AccountId}:table/${database}/*` }])] },
+          { Effect: "Allow", Action: ["s3:ListBucket", "s3:GetBucketLocation"], Resource: { "Fn::Sub": `arn:\${AWS::Partition}:s3:::${spec.bucket}` } },
+          { Effect: "Allow", Action: ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"], Resource: { "Fn::Sub": `arn:\${AWS::Partition}:s3:::${spec.bucket}/*` } },
+        ] } }],
+      },
+    };
+    resources.PipelineStateMachine = { Type: "AWS::StepFunctions::StateMachine", DependsOn: !reuse.workgroup ? ["AthenaWorkgroup"] : [], Properties: { StateMachineType: "STANDARD", RoleArn: { "Fn::GetAtt": ["PipelineRole", "Arn"] }, Definition: awsPipelineDefinition(spec, workgroup) } };
+    resources.SchedulerRole = { Type: "AWS::IAM::Role", Properties: { AssumeRolePolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: "Allow", Principal: { Service: "scheduler.amazonaws.com" }, Action: "sts:AssumeRole" }] }, Policies: [{ PolicyName: "start-pipeline", PolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: "Allow", Action: "states:StartExecution", Resource: { Ref: "PipelineStateMachine" } }] } }] } };
+    resources.PipelineSchedule = { Type: "AWS::Scheduler::Schedule", Properties: { Name: `${deploymentName(spec)}-schedule`, ScheduleExpression: awsSchedule(spec.scheduleCron), ScheduleExpressionTimezone: "UTC", State: "ENABLED", FlexibleTimeWindow: { Mode: "OFF" }, Target: { Arn: { Ref: "PipelineStateMachine" }, RoleArn: { "Fn::GetAtt": ["SchedulerRole", "Arn"] }, Input: "{}" } } };
+  }
 
   return {
     AWSTemplateFormatVersion: "2010-09-09",
     Description: `Delta data platform for ${spec.projectName} (bronze/silver/gold on S3 + Glue + Athena)`,
     Resources: resources,
     Outputs: {
-      BucketName: { Value: { Ref: "DataLakeBucket" } },
+      BucketName: { Value: reuse.bucket ? spec.bucket : { Ref: "DataLakeBucket" } },
       BronzeTable: { Value: `${spec.bronze.database}.${spec.bronze.table}` },
-      AthenaWorkgroup: { Value: { Ref: "AthenaWorkgroup" } },
+      AthenaWorkgroup: { Value: reuse.workgroup ? `${deploymentName(spec)}-wg` : { Ref: "AthenaWorkgroup" } },
     },
   };
 }

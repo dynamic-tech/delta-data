@@ -17,9 +17,10 @@ import { buildArmTemplate, buildCloudFormationTemplate, deploymentName } from "@
 import type { DeploySpec } from "@/lib/deploy/package";
 import { signedFetch, type AwsCreds } from "@/lib/cloud/sigv4.server";
 import { azureBlobFetch } from "@/lib/cloud/azure.server";
-import { gcpAccessToken } from "@/lib/cloud/gcp.server";
+import { BigQueryJobPending, ensureBigQueryDataset, ensureGcpSchedule, gcpAccessToken, normalizeGcpLocation, submitBigQueryJob } from "@/lib/cloud/gcp.server";
 import type { TenantPin } from "@/lib/cloud/tenant-pin";
 import { azureFinalizationLeaseExpired, VERIFY_WINDOW_MS } from "@/lib/deploy/verify";
+import { XMLParser } from "fast-xml-parser";
 
 
 type Client = SupabaseClient<Database>;
@@ -38,8 +39,18 @@ async function bodyText(res: Response) {
 }
 
 function xml(tag: string, body: string) {
-  const m = body.match(new RegExp(`<${tag}>([^<]*)</${tag}>`));
-  return m?.[1] ?? null;
+  const parsed = new XMLParser({ parseTagValue: false }).parse(body) as unknown;
+  const find = (value: unknown): string | null => {
+    if (!value || typeof value !== "object") return null;
+    const object = value as Record<string, unknown>;
+    if (typeof object[tag] === "string") return object[tag];
+    for (const child of Object.values(object)) {
+      const found = find(child);
+      if (found !== null) return found;
+    }
+    return null;
+  };
+  return find(parsed);
 }
 
 export type DeploymentOutcome = {
@@ -111,7 +122,7 @@ async function applyAthenaSteps(
     const label = `${step.target.database}.${step.target.table}`;
     await log("athena:run", `Running ${step.layer} step ${label} in Athena`);
     const result = await executeWarehouseSql(
-      { provider: "aws", credentials: cred, region, workBucket: spec.bucket },
+      { provider: "aws", credentials: cred, region, workBucket: spec.bucket, athenaWorkgroup: `${deploymentName(spec)}-wg` },
       step.sql,
       { database: step.target.database, stepName: `${step.layer}_${step.target.table}` },
     );
@@ -121,12 +132,12 @@ async function applyAthenaSteps(
   return out;
 }
 
-async function applyAws(spec: DeploySpec, cred: Cred, log: Log) {
+async function applyAws(spec: DeploySpec, cred: Cred, log: Log, hooks: { landSource: (spec: DeploySpec, cred: Cred) => Promise<void>; submitted: (id: string | null, spec: DeploySpec, mode: string) => Promise<void> }) {
   const region = spec.region || String(cred["region"] ?? "us-east-1");
+  spec.region = region;
   const creds = awsCreds(cred, region);
-  const names = await resolveAwsNames(spec, cred, creds, `${creds.accessKeyId}:${spec.projectName}`, log);
+  const names = { ...await resolveAwsNames(spec, cred, creds, `${creds.accessKeyId}:${spec.projectName}`, log), workgroup: `${deploymentName(spec)}-wg` };
   const stackName = deploymentName(spec);
-  const template = JSON.stringify(buildCloudFormationTemplate(spec));
   const url = `https://cloudformation.${region}.amazonaws.com/`;
 
 
@@ -140,6 +151,27 @@ async function applyAws(spec: DeploySpec, cred: Cred, log: Log) {
     });
   };
 
+  const existingTemplate = await call({ Action: "GetTemplate", StackName: stackName });
+  const existingText = await bodyText(existingTemplate);
+  if (!existingTemplate.ok && !/does not exist/i.test(existingText)) throw new Error(`Cannot inspect CloudFormation stack ${stackName}: ${existingText.slice(0, 500)}`);
+  const managed = existingTemplate.ok ? (JSON.parse(xml("TemplateBody", existingText) ?? "{}") as { Resources?: Record<string, unknown> }).Resources ?? {} : {};
+  const { verifyAwsObjects } = await import("@/lib/cloud/aws-verify.server");
+  const databases = [...new Set([spec.bronze.database, spec.silver?.database, spec.gold?.database, ...spec.steps.map((step) => step.target.database)].filter(Boolean) as string[])];
+  const existing = await verifyAwsObjects(creds, { bucket: spec.bucket, workgroup: `${stackName}-wg`, databases, tables: [{ database: spec.bronze.database, table: spec.bronze.table }] });
+  if (existing.some((resource) => resource.status === "no-permission")) throw new Error("AWS resource ownership could not be checked with these credentials. Grant S3, Glue and Athena read permissions before deploying.");
+  const present = (kind: string, id: string) => existing.some((resource) => resource.kind === kind && resource.id === id && resource.status === "created");
+  const definition = buildCloudFormationTemplate(spec, {
+    bucket: present("s3-bucket", spec.bucket) && !managed.DataLakeBucket,
+    databases: databases.filter((database, index) => present("glue-database", database) && !managed[`GlueDatabase${index}`]),
+    bronzeTable: present("glue-table", `${spec.bronze.database}.${spec.bronze.table}`) && !managed.BronzeTable,
+    workgroup: present("athena-workgroup", `${stackName}-wg`) && !managed.AthenaWorkgroup,
+  });
+  if (Object.keys(definition.Resources as object).length === 0) {
+    await hooks.submitted(null, spec, "aws-native-finishing");
+    return { status: "succeeded" as const, externalRef: null, resources: await finishAws(spec, cred, creds, stackName, region, log, hooks.landSource, false), mode: "aws-native", names };
+  }
+  const template = JSON.stringify(definition);
+
   await log("cfn:submit", `Submitting CloudFormation stack ${stackName} in ${region}`);
   let res = await call({
     Action: "CreateStack",
@@ -147,6 +179,7 @@ async function applyAws(spec: DeploySpec, cred: Cred, log: Log) {
     TemplateBody: template,
     "Capabilities.member.1": "CAPABILITY_IAM",
     OnFailure: "DO_NOTHING",
+    ClientRequestToken: crypto.randomUUID(),
   });
   let text = await bodyText(res);
 
@@ -157,14 +190,16 @@ async function applyAws(spec: DeploySpec, cred: Cred, log: Log) {
       StackName: stackName,
       TemplateBody: template,
       "Capabilities.member.1": "CAPABILITY_IAM",
+      ClientRequestToken: crypto.randomUUID(),
     });
     text = await bodyText(res);
     if (!res.ok && /No updates are to be performed/i.test(text)) {
       await log("cfn:submit", "Stack is already up to date");
+      await hooks.submitted(stackName, spec, "cloudformation-finishing");
       return {
         status: "succeeded" as const,
         externalRef: stackName,
-        resources: await finishAws(spec, cred, creds, stackName, region, log),
+        resources: await finishAws(spec, cred, creds, stackName, region, log, hooks.landSource),
         names,
       };
     }
@@ -172,30 +207,33 @@ async function applyAws(spec: DeploySpec, cred: Cred, log: Log) {
   if (!res.ok) throw new Error(`CloudFormation rejected the deployment (${res.status}): ${text.slice(0, 600)}`);
 
   const stackId = xml("StackId", text) ?? stackName;
+  await hooks.submitted(stackId, spec, "cloudformation-finishing");
   await log("cfn:submit", `Stack accepted: ${stackId}`);
 
   for (let i = 0; i < 18; i++) {
     await sleep(4000);
     const d = await call({ Action: "DescribeStacks", StackName: stackName });
     const dt = await bodyText(d);
+    if (!d.ok) throw new Error(`CloudFormation status read failed (${d.status}): ${dt.slice(0, 500)}`);
     const status = xml("StackStatus", dt) ?? "UNKNOWN";
     await log("cfn:poll", `Stack status: ${status}`);
     if (TERMINAL_OK.includes(status)) {
       return {
         status: "succeeded" as const,
         externalRef: stackId,
-        resources: await finishAws(spec, cred, creds, stackName, region, log),
+        resources: await finishAws(spec, cred, creds, stackName, region, log, hooks.landSource),
         names,
       };
     }
     if (/FAILED|ROLLBACK_COMPLETE/.test(status)) {
-      const reason = xml("StatusReason", dt) ?? status;
+      const reason = xml("StackStatusReason", dt) ?? status;
       throw new Error(`CloudFormation deployment ${status}: ${reason}`);
     }
   }
   await log("cfn:poll", "Still provisioning — use Refresh status to check again", { level: "warn" });
   return {
     status: "running" as const,
+    mode: "cloudformation-provisioning",
     externalRef: stackId,
     resources: [{ kind: "cloudformation-stack", id: stackName, status: "creating" }],
     names,
@@ -213,14 +251,17 @@ async function finishAws(
   stackName: string,
   region: string,
   log: Log,
+  landSource: (spec: DeploySpec, cred: Cred) => Promise<void>,
+  includeStack = true,
 ): Promise<Array<{ kind: string; id: string; status?: string }>> {
   const { verifyAwsObjects } = await import("@/lib/cloud/aws-verify.server");
+  await landSource(spec, cred);
   await log("aws:verify", "Asking AWS which objects actually exist");
   const verified = await verifyAwsObjects(creds, {
     bucket: spec.bucket,
     workgroup: `${stackName}-wg`,
     databases: Array.from(
-      new Set([spec.bronze.database, spec.silver?.database, spec.gold?.database].filter(Boolean) as string[]),
+      new Set([spec.bronze.database, spec.silver?.database, spec.gold?.database, ...spec.steps.map((step) => step.target.database)].filter(Boolean) as string[]),
     ),
     tables: [{ database: spec.bronze.database, table: spec.bronze.table }],
   });
@@ -233,20 +274,17 @@ async function finishAws(
   }
 
   const resources: Array<{ kind: string; id: string; status?: string }> = [
-    { kind: "cloudformation-stack", id: stackName, status: "created" },
+    ...(includeStack ? [{ kind: "cloudformation-stack", id: stackName, status: "created" }] : []),
     ...verified,
   ];
 
-  const bucketOk = verified.some((r) => r.kind === "s3-bucket" && r.status === "created");
-  if (!bucketOk) {
-    await log(
-      "athena:skipped",
-      "The S3 bucket could not be confirmed, so the silver and gold tables have NOT been built in AWS yet.",
-      { level: "warn" },
-    );
-    return resources;
-  }
+  if (verified.some((resource) => resource.status !== "created")) throw new Error(`AWS resources could not be verified: ${verified.filter((resource) => resource.status !== "created").map((resource) => `${resource.id}: ${resource.status}`).join(", ")}`);
   resources.push(...(await applyAthenaSteps(spec, cred, region, log)));
+  const { executeWarehouseSql } = await import("@/lib/cloud/query.server");
+  const { qualified } = await import("@/lib/pipelines/sql");
+  for (const object of [spec.bronze, ...spec.steps.map((step) => step.target)]) {
+    await executeWarehouseSql({ provider: "aws", credentials: cred, region, workBucket: spec.bucket, athenaWorkgroup: `${stackName}-wg` }, `SELECT * FROM ${qualified("athena", object.database, object.table)} LIMIT 1`, { database: object.database });
+  }
   return resources;
 }
 
@@ -261,81 +299,47 @@ function gcpServiceAccount(cred: Cred) {
   return sa;
 }
 
-async function applyGcp(spec: DeploySpec, cred: Cred, log: Log) {
+async function applyGcp(spec: DeploySpec, cred: Cred, log: Log, landSource: (spec: DeploySpec, cred: Cred) => Promise<void>, jobPrefix: string, checkpoint: (spec: DeploySpec) => Promise<void>) {
   const sa = gcpServiceAccount(cred);
   const projectId = spec.gcpProjectId || String(cred["projectId"] ?? "") || sa.project_id;
   if (!projectId) throw new Error("This Google Cloud provider is missing a project id.");
-  const location = (spec.region || String(cred["region"] ?? "US")).toUpperCase();
+  spec.gcpProjectId = projectId;
+  const location = normalizeGcpLocation(spec.region || String(cred["region"] ?? "US"));
+  spec.region = location;
+  await checkpoint(spec);
   const token = await gcpAccessToken(sa, "https://www.googleapis.com/auth/cloud-platform");
-  const auth = { authorization: `Bearer ${token}` };
   const resources: Array<{ kind: string; id: string }> = [];
 
-  await log("gcs:bucket", `Ensuring bucket gs://${spec.bucket}`);
-  const check = await fetch(`https://storage.googleapis.com/storage/v1/b/${spec.bucket}`, { headers: auth });
-  if (check.status === 404) {
-    const created = await fetch(`https://storage.googleapis.com/storage/v1/b?project=${projectId}`, {
-      method: "POST",
-      headers: { ...auth, "content-type": "application/json" },
-      body: JSON.stringify({ name: spec.bucket, location, storageClass: "STANDARD" }),
-    });
-    if (!created.ok) throw new Error(`Creating gs://${spec.bucket} failed (${created.status}): ${await bodyText(created)}`);
-  } else if (!check.ok) {
-    throw new Error(`Bucket check failed (${check.status}): ${await bodyText(check)}`);
-  }
+  await landSource(spec, { ...cred, projectId });
   resources.push({ kind: "gcs-bucket", id: spec.bucket });
 
   const datasets = Array.from(
-    new Set([spec.bronze.database, spec.silver?.database, spec.gold?.database].filter(Boolean) as string[]),
+    new Set([spec.bronze.database, spec.silver?.database, spec.gold?.database, ...spec.steps.map((step) => step.target.database)].filter(Boolean) as string[]),
   );
   for (const ds of datasets) {
     await log("bq:dataset", `Ensuring BigQuery dataset ${projectId}.${ds}`);
-    const res = await fetch(`https://bigquery.googleapis.com/bigquery/v2/projects/${projectId}/datasets`, {
-      method: "POST",
-      headers: { ...auth, "content-type": "application/json" },
-      body: JSON.stringify({ datasetReference: { datasetId: ds, projectId }, location }),
-    });
-    if (!res.ok) {
-      const msg = await bodyText(res);
-      if (!/already exists|Already Exists/i.test(msg)) throw new Error(`BigQuery dataset ${ds} failed: ${msg}`);
-    }
+    await ensureBigQueryDataset(token, projectId, ds, location);
     resources.push({ kind: "bigquery-dataset", id: `${projectId}.${ds}` });
   }
 
-  for (const step of spec.steps) {
+  resources.push({ kind: "bigquery-table", id: `${projectId}.${spec.bronze.database}.${spec.bronze.table}` });
+  for (const [index, step] of spec.steps.entries()) {
     await log("bq:sql", `Applying ${step.layer} step ${step.name} → ${step.target.database}.${step.target.table}`);
-    const job = await fetch(`https://bigquery.googleapis.com/bigquery/v2/projects/${projectId}/jobs`, {
-      method: "POST",
-      headers: { ...auth, "content-type": "application/json" },
-      body: JSON.stringify({
-        configuration: { query: { query: step.sql, useLegacySql: false } },
-        jobReference: { projectId, location },
-      }),
-    });
-    const jt = await bodyText(job);
-    if (!job.ok) throw new Error(`BigQuery job for ${step.name} failed: ${jt.slice(0, 500)}`);
-    const jobId = (JSON.parse(jt) as { jobReference?: { jobId?: string } }).jobReference?.jobId;
-    for (let i = 0; i < 15 && jobId; i++) {
-      await sleep(2000);
-      const st = await fetch(
-        `https://bigquery.googleapis.com/bigquery/v2/projects/${projectId}/jobs/${jobId}?location=${location}`,
-        { headers: auth },
-      );
-      const sj = (await st.json()) as { status?: { state?: string; errorResult?: { message?: string } } };
-      if (sj.status?.errorResult) throw new Error(`BigQuery job ${step.name} failed: ${sj.status.errorResult.message}`);
-      if (sj.status?.state === "DONE") break;
-    }
+    await submitBigQueryJob(token, projectId, location, { query: { query: step.sql, useLegacySql: false } }, `${jobPrefix}_step_${index}`);
     resources.push({ kind: "bigquery-table", id: `${projectId}.${step.target.database}.${step.target.table}` });
+  }
+  const { qualified } = await import("@/lib/pipelines/sql");
+  for (const [index, object] of [spec.bronze, ...spec.steps.map((step) => step.target)].entries()) {
+    await submitBigQueryJob(token, projectId, location, { query: { query: `SELECT * FROM ${qualified("bigquery", object.database, object.table)} LIMIT 1`, useLegacySql: false } }, `${jobPrefix}_probe_${index}`);
   }
 
   if (spec.scheduleCron) {
-    await log(
-      "schedule",
-      "Schedule not applied automatically: enable the BigQuery Data Transfer API and create a scheduled query, or run the generated Terraform.",
-      { level: "warn" },
-    );
+    await log("schedule", "Creating or updating the complete BigQuery scheduled pipeline.");
+    const schedule = await ensureGcpSchedule(token, spec, sa.client_email);
+    resources.push({ kind: "bigquery-schedule", id: schedule });
   }
 
-  return { status: "succeeded" as const, externalRef: projectId, resources };
+  return { status: "succeeded" as const, externalRef: projectId, resources, names: { projectId, bucket: spec.bucket } };
 }
 
 /* ---------------------------------------------------------------- Azure ---- */
@@ -643,7 +647,7 @@ async function applyAzure(spec: DeploySpec, cred: Cred, log: Log, pin: TenantPin
 
 /* ------------------------------------------------------------ orchestrator */
 
-async function landAzureDeploymentSource(args: { sb: Client; pipelineId?: string | null; loadRunId?: string | null }, spec: DeploySpec, cred: Cred, log: Log) {
+async function landDeploymentSource(args: { sb: Client; pipelineId?: string | null; loadRunId?: string | null; deploymentId?: string }, spec: DeploySpec, cred: Cred, log: Log) {
   let datasetId: string | null = null;
   if (args.pipelineId) {
     const { data: pipeline } = await args.sb.from("pipelines").select("dataset_id").eq("id", args.pipelineId).maybeSingle();
@@ -652,19 +656,27 @@ async function landAzureDeploymentSource(args: { sb: Client; pipelineId?: string
     const { data: run } = await args.sb.from("load_runs").select("dataset_id").eq("id", args.loadRunId).maybeSingle();
     datasetId = run?.dataset_id ?? null;
   }
-  if (!datasetId) throw new Error("This Azure deployment has no source dataset to land.");
+  if (!datasetId) throw new Error("This deployment has no source dataset to land.");
   const { data: dataset } = await args.sb.from("datasets").select("storage_path").eq("id", datasetId).maybeSingle();
   if (!dataset?.storage_path) throw new Error("The deployment's uploaded source file is missing.");
   const { data: blob, error } = await args.sb.storage.from("datasets").download(dataset.storage_path);
   if (!blob || error) throw new Error(`Could not download the deployment source: ${error?.message ?? "missing file"}`);
   const { runAzureLoad } = await import("@/lib/cloud/azure.server");
-  const credentials: Cred = { ...cred, storageAccount: spec.azureAccount };
-  if (spec.azureAccount !== cred.storageAccount) delete credentials.storageAccountKey;
-  await runAzureLoad({
+  const { runAwsLoad } = await import("@/lib/cloud/aws.server");
+  const { runGcpLoad } = await import("@/lib/cloud/gcp.server");
+  const credentials: Cred = { ...cred };
+  if (spec.provider === "azure") {
+    credentials.storageAccount = spec.azureAccount;
+    if (spec.azureAccount !== cred.storageAccount) delete credentials.storageAccountKey;
+  }
+  if (spec.provider === "gcp" && spec.gcpProjectId) credentials.projectId = spec.gcpProjectId;
+  const load = spec.provider === "aws" ? runAwsLoad : spec.provider === "gcp" ? runGcpLoad : runAzureLoad;
+  await load({
+    idempotencyKey: args.deploymentId,
     credentials,
     target: { bucket: spec.bucket, prefix: spec.prefix, database: spec.bronze.database, table: spec.bronze.table, region: spec.region },
     file: { name: dataset.storage_path.split("/").pop()!, bytes: new Uint8Array(await blob.arrayBuffer()), contentType: "text/csv" },
-    columns: spec.columns.map((column) => ({ ...column, type: column.type === "date" ? "string" : column.type })),
+    columns: spec.columns.map((column) => ({ ...column, type: spec.provider === "azure" && column.type === "date" ? "string" : column.type })),
     log,
   });
 }
@@ -757,14 +769,21 @@ export async function executeDeployment(args: {
 
     const result =
       spec.provider === "aws"
-        ? await applyAws(spec, cred, log)
+        ? await applyAws(spec, cred, log, {
+          landSource: (resolvedSpec, credentials) => landDeploymentSource(args, resolvedSpec, credentials, log),
+          submitted: async (id, resolvedSpec, pendingMode) => {
+            await args.sb.from("cloud_deployments").update({ external_ref: id, mode: pendingMode, validation: { ...validation, awsSpec: resolvedSpec, awsFinalizationStartedAt: new Date().toISOString() } as never }).eq("id", dep.id);
+          },
+        })
         : spec.provider === "gcp"
-          ? await applyGcp(spec, cred, log)
+          ? await applyGcp(spec, cred, log, (resolvedSpec, credentials) => landDeploymentSource({ ...args, deploymentId: dep.id }, resolvedSpec, credentials, log), `delta_${dep.id.replace(/-/g, "")}`, async (resolvedSpec) => {
+            await args.sb.from("cloud_deployments").update({ mode: "native-finishing", external_ref: resolvedSpec.gcpProjectId, validation: { ...validation, gcpSpec: resolvedSpec, gcpFinalizationStartedAt: new Date().toISOString() } as never }).eq("id", dep.id);
+          })
           : await applyAzure(spec, cred, log, pin, {
             submitted: async (resourceId, resolvedSpec) => {
               await args.sb.from("cloud_deployments").update({ external_ref: resourceId, mode: "arm-finishing", validation: { ...validation, azureSpec: resolvedSpec, azureFinalizationStartedAt: new Date().toISOString() } as never }).eq("id", dep.id);
             },
-            landSource: (resolvedSpec, credentials) => landAzureDeploymentSource(args, resolvedSpec, credentials, log),
+            landSource: (resolvedSpec, credentials) => landDeploymentSource(args, resolvedSpec, credentials, log),
           });
 
 
@@ -826,10 +845,15 @@ export async function executeDeployment(args: {
 
   } catch (err) {
     const message = err instanceof Error ? err.message : "Deployment failed";
+    if (spec.provider === "gcp" && err instanceof BigQueryJobPending) {
+      await log("bq:pending", message, { level: "warn", detail: err.reference });
+      await args.sb.from("cloud_deployments").update({ status: "running", mode: "native-provisioning", error: message, needs_fix: false, finished_at: null }).eq("id", dep.id);
+      return { deploymentId: dep.id, status: "running", mode: "native-provisioning", provider: "gcp", externalRef: spec.gcpProjectId ?? null, resources: [], error: null };
+    }
     await log("failed", message, { level: "error" });
     await args.sb
       .from("cloud_deployments")
-      .update({ status: "failed", ...(spec.provider === "azure" ? { mode: "arm-failed" } : {}), error: message, needs_fix: true, finished_at: new Date().toISOString() })
+      .update({ status: "failed", mode: spec.provider === "azure" ? "arm-failed" : spec.provider === "aws" ? "aws-failed" : "gcp-failed", error: message, needs_fix: true, finished_at: new Date().toISOString() })
       .eq("id", dep.id);
     return {
       deploymentId: dep.id,
@@ -857,6 +881,71 @@ export async function refreshDeploymentStatus(args: {
     .select("id, workspace_id, provider, mode, status, connection_id, external_ref, validation, pipeline_id, load_run_id, last_checked_at")
     .eq("id", args.deploymentId).maybeSingle();
   if (!dep || dep.workspace_id !== args.workspaceId) throw new Error("Deployment not found in this workspace.");
+  const gcpCheckpoint = dep.validation as unknown as { gcpSpec?: DeploySpec; gcpFinalizationStartedAt?: string } | null;
+  if (dep.provider === "gcp" && dep.connection_id && dep.status === "running" && (dep.mode === "native-provisioning" || (dep.mode === "native-finishing" && azureFinalizationLeaseExpired(gcpCheckpoint?.gcpFinalizationStartedAt)))) {
+    let claim = args.sb.from("cloud_deployments").update({ mode: "native-finishing", validation: { ...(dep.validation as Record<string, unknown>), gcpFinalizationStartedAt: new Date().toISOString() } as never }).eq("id", dep.id).eq("mode", dep.mode).eq("status", "running");
+    if (gcpCheckpoint?.gcpFinalizationStartedAt) claim = claim.eq("validation->>gcpFinalizationStartedAt", gcpCheckpoint.gcpFinalizationStartedAt);
+    const { data: claimed } = await claim.select("id").maybeSingle();
+    if (claimed) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const log: Log = async (step, message, opts) => {
+        await supabaseAdmin.from("cloud_deployment_events").insert({ deployment_id: dep.id, workspace_id: args.workspaceId, step, message, level: opts?.level ?? "info", detail: (opts?.detail ?? null) as never });
+      };
+      try {
+        const spec = gcpCheckpoint?.gcpSpec;
+        if (!spec || spec.provider !== "gcp" || spec.gcpProjectId !== dep.external_ref) throw new Error("The Google Cloud checkpoint is missing or has a different project. Redeploy to resume.");
+        const { loadCredentials } = await import("@/lib/crypto/credentials.server");
+        const cred = await loadCredentials(dep.connection_id, { workspaceId: args.workspaceId, userId: args.userId });
+        if (!cred) throw new Error("Google Cloud credentials are missing.");
+        await log("gcp:resume", "Resuming the deployment with the same BigQuery job IDs.");
+        const result = await applyGcp(spec, cred, log, (resolvedSpec, credentials) => landDeploymentSource({ sb: args.sb, pipelineId: dep.pipeline_id, loadRunId: dep.load_run_id, deploymentId: dep.id }, resolvedSpec, credentials, log), `delta_${dep.id.replace(/-/g, "")}`, async () => {});
+        await args.sb.from("cloud_deployments").update({ mode: "native", resources: result.resources as never, error: null }).eq("id", dep.id);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Google Cloud finalization failed";
+        if (error instanceof BigQueryJobPending) {
+          await log("gcp:resume", message, { level: "warn" });
+          await args.sb.from("cloud_deployments").update({ mode: "native-provisioning", status: "running", error: message, needs_fix: false, finished_at: null }).eq("id", dep.id);
+        } else {
+        await log("gcp:resume", message, { level: "error" });
+        await args.sb.from("cloud_deployments").update({ mode: "gcp-failed", status: "failed", error: message, needs_fix: true, finished_at: new Date().toISOString() }).eq("id", dep.id);
+        }
+      }
+    }
+  }
+  const awsCheckpoint = dep.validation as unknown as { awsSpec?: DeploySpec; awsFinalizationStartedAt?: string } | null;
+  const awsStale = ["cloudformation-finishing", "aws-native-finishing"].includes(dep.mode) && azureFinalizationLeaseExpired(awsCheckpoint?.awsFinalizationStartedAt);
+  if (dep.provider === "aws" && dep.connection_id && dep.status === "running" && (dep.mode === "cloudformation-provisioning" || awsStale)) {
+    const { inspectDeployment } = await import("@/lib/deploy/describe.server");
+    const live = await inspectDeployment(args);
+    if (dep.mode === "aws-native-finishing" || TERMINAL_OK.includes(live.providerStatus)) {
+      const native = dep.mode === "aws-native-finishing";
+      let claim = args.sb.from("cloud_deployments").update({ mode: native ? "aws-native-finishing" : "cloudformation-finishing", validation: { ...(dep.validation as Record<string, unknown>), awsFinalizationStartedAt: new Date().toISOString() } as never }).eq("id", dep.id).eq("mode", dep.mode).eq("status", "running");
+      if (awsStale && awsCheckpoint?.awsFinalizationStartedAt) claim = claim.eq("validation->>awsFinalizationStartedAt", awsCheckpoint.awsFinalizationStartedAt);
+      const { data: claimed } = await claim.select("id").maybeSingle();
+      if (claimed) {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const log: Log = async (step, message, opts) => {
+          await supabaseAdmin.from("cloud_deployment_events").insert({ deployment_id: dep.id, workspace_id: args.workspaceId, step, message, level: opts?.level ?? "info", detail: (opts?.detail ?? null) as never });
+        };
+        try {
+          const spec = awsCheckpoint?.awsSpec;
+          if (!spec || spec.provider !== "aws") throw new Error("The AWS deployment checkpoint is missing. Redeploy to resume dataset setup.");
+          const { loadCredentials } = await import("@/lib/crypto/credentials.server");
+          const cred = await loadCredentials(dep.connection_id, { workspaceId: args.workspaceId, userId: args.userId });
+          if (!cred) throw new Error("AWS credentials are missing.");
+          const stackName = deploymentName(spec);
+          if (!native && dep.external_ref !== stackName && !dep.external_ref?.includes(`:stack/${stackName}/`)) throw new Error("The AWS checkpoint does not match its CloudFormation stack.");
+          await log("aws:resume", "Resuming source landing and Athena transformations after CloudFormation completed.");
+          const resources = await finishAws(spec, cred, awsCreds(cred, spec.region), stackName, spec.region, log, (resolvedSpec, credentials) => landDeploymentSource({ sb: args.sb, pipelineId: dep.pipeline_id, loadRunId: dep.load_run_id }, resolvedSpec, credentials, log), !native);
+          await args.sb.from("cloud_deployments").update({ mode: native ? "aws-native" : "cloudformation", resources: resources as never, error: null }).eq("id", dep.id);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "AWS finalization failed";
+          await log("aws:resume", message, { level: "error" });
+          await args.sb.from("cloud_deployments").update({ mode: "aws-failed", status: "failed", error: message, needs_fix: true, finished_at: new Date().toISOString() }).eq("id", dep.id);
+        }
+      }
+    }
+  }
   const checkpoint = dep.validation as unknown as { azureSpec?: DeploySpec; azureFinalizationStartedAt?: string } | null;
   const stale = dep.mode === "arm-finishing" && azureFinalizationLeaseExpired(checkpoint?.azureFinalizationStartedAt);
   if (dep.provider === "azure" && dep.connection_id && dep.status === "running" && (dep.mode === "arm-provisioning" || stale)) {
@@ -882,7 +971,7 @@ export async function refreshDeploymentStatus(args: {
           const target = await resolveAzureTarget({ cred, pin: { tenantId: conn?.tenant_id ?? null, subscriptionId: conn?.subscription_id ?? null }, resourceGroup: spec.azureResourceGroup ?? undefined, log });
           if (!dep.external_ref?.toLowerCase().startsWith(`/subscriptions/${target.subscriptionId.toLowerCase()}/resourcegroups/${target.resourceGroup.toLowerCase()}/`)) throw new Error("The deployment checkpoint does not match the pinned Azure target.");
           await log("azure:resume", "ARM completed; resuming dataset landing and Synapse execution.");
-          await landAzureDeploymentSource({ sb: args.sb, pipelineId: dep.pipeline_id, loadRunId: dep.load_run_id }, spec, cred, log);
+          await landDeploymentSource({ sb: args.sb, pipelineId: dep.pipeline_id, loadRunId: dep.load_run_id }, spec, cred, log);
           const resources = await applySynapseObjects(spec, cred, spec.azureSynapseWorkspace, log);
           await args.sb.from("cloud_deployments").update({ mode: "arm", resources: resources as never, error: null }).eq("id", dep.id);
         } catch (error) {

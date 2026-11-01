@@ -15,7 +15,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { signedFetch, type AwsCreds } from "@/lib/cloud/sigv4.server";
 import { gcpAccessToken } from "@/lib/cloud/gcp.server";
-import { azureFinalizationResource } from "@/lib/deploy/verify";
+import { awsFinalizationResource, azureFinalizationResource, gcpFinalizationResource } from "@/lib/deploy/verify";
+import type { DeploySpec } from "@/lib/deploy/package";
+import { deploymentName } from "@/lib/deploy/templates";
+import { XMLParser } from "fast-xml-parser";
 
 type Client = SupabaseClient<Database>;
 type Cred = Record<string, unknown>;
@@ -96,19 +99,19 @@ async function inspectAws(args: { cred: Cred; region: string; stack: string }): 
 
   const resRes = await call({ Action: "DescribeStackResources", StackName: args.stack });
   const resBody = await text(resRes);
-  const resources: LiveResource[] = members(resBody)
-    .filter((m) => m.includes("<ResourceType>"))
-    .map((m) => {
-      const type = tag("ResourceType", m) ?? "resource";
-      const physical = tag("PhysicalResourceId", m) ?? "(not created yet)";
-      const status = tag("ResourceStatus", m) ?? "UNKNOWN";
+  if (!resRes.ok) throw new Error(`CloudFormation resources could not be read (${resRes.status}): ${resBody.slice(0, 400)}`);
+  const parsed = new XMLParser({ parseTagValue: false, isArray: (name) => name === "member" }).parse(resBody) as { DescribeStackResourcesResponse?: { DescribeStackResourcesResult?: { StackResources?: { member?: Array<{ ResourceType?: string; PhysicalResourceId?: string; ResourceStatus?: string; LogicalResourceId?: string }> } } } };
+  const resources: LiveResource[] = (parsed.DescribeStackResourcesResponse?.DescribeStackResourcesResult?.StackResources?.member ?? []).map((member) => {
+      const type = member.ResourceType ?? "resource";
+      const physical = member.PhysicalResourceId ?? "(not created yet)";
+      const status = member.ResourceStatus ?? "UNKNOWN";
       const consoleUrl = awsConsoleUrl(args.region, type, physical);
       return {
         name: physical,
         type,
         state: awsState(status),
         detail: status,
-        logicalName: tag("LogicalResourceId", m) ?? undefined,
+        logicalName: member.LogicalResourceId,
         ...(consoleUrl ? { url: consoleUrl } : {}),
       } satisfies LiveResource;
     });
@@ -274,6 +277,10 @@ async function inspectGcp(args: {
       const [proj, ds, tbl] = parts.length === 3 ? parts : [project, parts[0], parts[1]];
       url = `https://bigquery.googleapis.com/bigquery/v2/projects/${proj}/datasets/${ds}/tables/${tbl}`;
       consoleUrl = `https://console.cloud.google.com/bigquery?project=${proj}&d=${ds}&t=${tbl}&page=table`;
+    } else if (r.kind === "bigquery-schedule") {
+      if (!/^projects\/[^/]+\/locations\/[^/]+\/transferConfigs\/[^/]+$/.test(r.id) || (r.id.split("/")[1] !== project && !/^\d+$/.test(r.id.split("/")[1]))) throw new Error("Recorded BigQuery schedule does not belong to the deployment project.");
+      url = `https://bigquerydatatransfer.googleapis.com/v1/${r.id}`;
+      consoleUrl = `https://console.cloud.google.com/bigquery/scheduled-queries?project=${project}`;
     }
     if (!url) {
       resources.push({ name: r.id, type: r.kind, state: "unknown" });
@@ -309,7 +316,7 @@ export async function inspectDeployment(args: {
 }): Promise<LiveDeployment> {
   const { data: dep } = await args.sb
     .from("cloud_deployments")
-    .select("id, workspace_id, provider, mode, status, error, connection_id, external_ref, project_name, resources")
+    .select("id, workspace_id, provider, mode, status, error, connection_id, external_ref, project_name, resources, validation")
     .eq("id", args.deploymentId)
     .maybeSingle();
   if (!dep) throw new Error("Deployment not found");
@@ -360,7 +367,21 @@ export async function inspectDeployment(args: {
     if (dep.provider === "aws") {
       const region = conn?.region || String(cred["region"] ?? "us-east-1");
       const stack = (dep.external_ref as string | null)?.split("/")[1] ?? recorded.find((r) => r.kind === "cloudformation-stack")?.id ?? (dep.project_name as string);
-      live = await inspectAws({ cred, region, stack });
+      live = dep.mode.startsWith("aws-native") ? { providerStatus: "NATIVE", status: "succeeded", externalRef: null, detail: null, resources: [] } : await inspectAws({ cred, region, stack });
+      const finalization = awsFinalizationResource(dep.mode);
+      if (finalization) {
+        live.resources.push(finalization);
+        if (dep.mode === "aws-failed") { live.status = "failed"; live.detail = dep.error; }
+        else if (live.status === "succeeded") { live.status = "running"; live.detail = "AWS infrastructure completed; source landing and Athena execution have not finished yet."; }
+      } else if (live.status === "succeeded") {
+        const spec = (dep.validation as unknown as { awsSpec?: DeploySpec } | null)?.awsSpec;
+        if (spec) {
+          const { verifyAwsObjects } = await import("@/lib/cloud/aws-verify.server");
+          const verified = await verifyAwsObjects(awsCreds(cred, spec.region), { bucket: spec.bucket, workgroup: `${deploymentName(spec)}-wg`, databases: [...new Set([spec.bronze.database, ...spec.steps.map((step) => step.target.database)])], tables: [spec.bronze, ...spec.steps.map((step) => step.target)] });
+          live.resources.push(...verified.map((resource) => ({ name: resource.id, type: resource.kind, state: resource.status === "created" ? "healthy" as const : resource.status === "missing" ? "missing" as const : "unknown" as const })));
+          if (verified.some((resource) => resource.status !== "created")) live.status = "running";
+        }
+      }
     } else if (dep.provider === "azure") {
       const name = (dep.external_ref as string | null) ?? recorded.find((r) => r.kind === "arm-deployment")?.id ?? (dep.project_name as string);
       live = await inspectAzure({ cred, deployment: name });
@@ -377,6 +398,12 @@ export async function inspectDeployment(args: {
       }
     } else {
       live = await inspectGcp({ cred, projectId: (dep.external_ref as string | null) ?? "", recorded });
+      const finalization = gcpFinalizationResource(dep.mode);
+      if (finalization) {
+        live.resources.push(finalization);
+        live.status = dep.mode === "gcp-failed" ? "failed" : "running";
+        live.detail = dep.mode === "gcp-failed" ? dep.error : "Source landing and BigQuery execution have not finished yet.";
+      }
     }
   } catch (err) {
     return {

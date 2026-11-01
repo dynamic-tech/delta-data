@@ -37,7 +37,7 @@ function castExpr(dialect: Dialect, col: Col) {
     isText
       ? dialect === "synapse"
         ? `NULLIF(LTRIM(RTRIM(CAST(${id} AS NVARCHAR(4000)))), '')`
-        : `NULLIF(TRIM(CAST(${id} AS STRING)), '')`
+        : `NULLIF(TRIM(CAST(${id} AS ${dialect === "athena" ? "VARCHAR" : "STRING"})), '')`
       : null;
   if (trimmed) return `${trimmed} AS ${id}`;
 
@@ -87,6 +87,10 @@ export function serverlessSqlForStep(sql: string, target: { database: string; ta
   return legacy ? serverlessView(target, legacy[1].trim()) : sql;
 }
 
+export function athenaSqlForStep(sql: string) {
+  return sql.replace(/^CREATE OR REPLACE TABLE ("[^"\n]+"\."[^"\n]+") AS\s/i, "CREATE OR REPLACE VIEW $1 AS\n").replace(/\bCAST\(("[^"\n]+") AS STRING\)/g, "CAST($1 AS VARCHAR)");
+}
+
 /** Bronze -> Silver: typed, trimmed, de-duplicated, audit column added. Raw bronze is never mutated. */
 export function buildSilverSql(opts: {
   dialect: Dialect;
@@ -127,7 +131,7 @@ FROM ${src}`;
   if (dialect === "synapse") {
     return serverlessView(opts.target, body);
   }
-  return `CREATE OR REPLACE TABLE ${tgt} AS
+  return `CREATE OR REPLACE ${dialect === "athena" ? "VIEW" : "TABLE"} ${tgt} AS
 ${body};`;
 }
 
@@ -160,7 +164,7 @@ ${opts.filter ? `WHERE ${opts.filter}\n` : ""}${dims.length ? `GROUP BY ${dims.j
   if (dialect === "synapse") {
     return serverlessView(opts.target, body);
   }
-  return `CREATE OR REPLACE TABLE ${tgt} AS
+  return `CREATE OR REPLACE ${dialect === "athena" ? "VIEW" : "TABLE"} ${tgt} AS
 ${body};`;
 }
 
@@ -179,6 +183,7 @@ export function buildMergeSql(opts: {
   if (dialect === "synapse") {
     throw new Error("Synapse serverless SQL does not support MERGE. Use a full view refresh, Spark, or a dedicated SQL pool for incremental writes.");
   }
+  if (dialect === "athena") throw new Error("Incremental MERGE requires an Athena Iceberg table. This CSV lake path uses views; use full refresh or provision an Iceberg pipeline first.");
   const src = qualified(dialect, opts.source.database, opts.source.table);
   const tgt = qualified(dialect, opts.target.database, opts.target.table);
   const q = (n: string) => quoteIdent(dialect, n);
@@ -221,6 +226,7 @@ export function buildAppendSql(opts: {
   if (dialect === "synapse") {
     throw new Error("Synapse serverless SQL does not support INSERT. Land new files in the lake and query them through a view, or use Spark or a dedicated SQL pool.");
   }
+  if (dialect === "athena") throw new Error("Incremental INSERT requires a writable Athena table. This CSV lake path uses views; use full refresh or provision an Iceberg pipeline first.");
   const q = (n: string) => quoteIdent(dialect, n);
   const cols = opts.columns.map((c) => q(c.name)).join(", ");
   const where =

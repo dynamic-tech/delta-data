@@ -393,6 +393,7 @@ export async function runPipeline(params: {
       provider: pipeline.provider as "aws" | "gcp" | "azure",
       credentials: cred,
       region: connection.region,
+      athenaWorkgroup: (awsCfg["workgroup"] as string | undefined) ?? null,
       workBucket:
         (awsCfg["bucket"] as string | undefined) ??
         (config["bucket"] as string | undefined) ??

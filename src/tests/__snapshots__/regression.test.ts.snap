@@ -256,7 +256,7 @@ exports[`regression · dataset 0 > generated SQL is stable · aws 1`] = `
 ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
 LOCATION 's3://delta-orders/bronze/orders/'
 TBLPROPERTIES ('skip.header.line.count'='1');",
-  "gold": "CREATE OR REPLACE TABLE "delta_gold"."orders_agg" AS
+  "gold": "CREATE OR REPLACE VIEW "delta_gold"."orders_agg" AS
 SELECT
     "order_id",
     "customer_id",
@@ -265,14 +265,14 @@ SELECT
 FROM "delta_silver"."orders"
 GROUP BY "order_id", "customer_id";",
   "quality": "SELECT COUNT(*) AS metric FROM "delta_silver"."orders" WHERE "order_id" IS NULL",
-  "silver": "CREATE OR REPLACE TABLE "delta_silver"."orders" AS
+  "silver": "CREATE OR REPLACE VIEW "delta_silver"."orders" AS
 WITH typed AS (
   SELECT
-    NULLIF(TRIM(CAST("order_id" AS STRING)), '') AS "order_id",
-    NULLIF(TRIM(CAST("customer_id" AS STRING)), '') AS "customer_id",
-    NULLIF(TRIM(CAST("order_date" AS STRING)), '') AS "order_date",
-    NULLIF(TRIM(CAST("region" AS STRING)), '') AS "region",
-    NULLIF(TRIM(CAST("channel" AS STRING)), '') AS "channel",
+    NULLIF(TRIM(CAST("order_id" AS VARCHAR)), '') AS "order_id",
+    NULLIF(TRIM(CAST("customer_id" AS VARCHAR)), '') AS "customer_id",
+    NULLIF(TRIM(CAST("order_date" AS VARCHAR)), '') AS "order_date",
+    NULLIF(TRIM(CAST("region" AS VARCHAR)), '') AS "region",
+    NULLIF(TRIM(CAST("channel" AS VARCHAR)), '') AS "channel",
     TRY_CAST("quantity" AS DOUBLE) AS "quantity",
     TRY_CAST("unit_price" AS DOUBLE) AS "unit_price"
   FROM "delta_bronze"."orders"
@@ -683,7 +683,7 @@ exports[`regression · dataset 1 > generated SQL is stable · aws 1`] = `
 ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
 LOCATION 's3://delta-orders/bronze/orders/'
 TBLPROPERTIES ('skip.header.line.count'='1');",
-  "gold": "CREATE OR REPLACE TABLE "delta_gold"."orders_agg" AS
+  "gold": "CREATE OR REPLACE VIEW "delta_gold"."orders_agg" AS
 SELECT
     "order_id",
     "customer_id",
@@ -692,14 +692,14 @@ SELECT
 FROM "delta_silver"."orders"
 GROUP BY "order_id", "customer_id";",
   "quality": "SELECT COUNT(*) AS metric FROM "delta_silver"."orders" WHERE "order_id" IS NULL",
-  "silver": "CREATE OR REPLACE TABLE "delta_silver"."orders" AS
+  "silver": "CREATE OR REPLACE VIEW "delta_silver"."orders" AS
 WITH typed AS (
   SELECT
-    NULLIF(TRIM(CAST("order_id" AS STRING)), '') AS "order_id",
-    NULLIF(TRIM(CAST("customer_id" AS STRING)), '') AS "customer_id",
-    NULLIF(TRIM(CAST("order_date" AS STRING)), '') AS "order_date",
-    NULLIF(TRIM(CAST("region" AS STRING)), '') AS "region",
-    NULLIF(TRIM(CAST("channel" AS STRING)), '') AS "channel",
+    NULLIF(TRIM(CAST("order_id" AS VARCHAR)), '') AS "order_id",
+    NULLIF(TRIM(CAST("customer_id" AS VARCHAR)), '') AS "customer_id",
+    NULLIF(TRIM(CAST("order_date" AS VARCHAR)), '') AS "order_date",
+    NULLIF(TRIM(CAST("region" AS VARCHAR)), '') AS "region",
+    NULLIF(TRIM(CAST("channel" AS VARCHAR)), '') AS "channel",
     TRY_CAST("quantity" AS DOUBLE) AS "quantity",
     TRY_CAST("unit_price" AS DOUBLE) AS "unit_price"
   FROM "delta_bronze"."orders"
@@ -1130,7 +1130,7 @@ exports[`regression · dataset 2 > generated SQL is stable · aws 1`] = `
 ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
 LOCATION 's3://delta-events/bronze/events/'
 TBLPROPERTIES ('skip.header.line.count'='1');",
-  "gold": "CREATE OR REPLACE TABLE "delta_gold"."events_agg" AS
+  "gold": "CREATE OR REPLACE VIEW "delta_gold"."events_agg" AS
 SELECT
     "event_id",
     "session_id",
@@ -1139,16 +1139,16 @@ SELECT
 FROM "delta_silver"."events"
 GROUP BY "event_id", "session_id";",
   "quality": "SELECT COUNT(*) AS metric FROM "delta_silver"."events" WHERE "event_id" IS NULL",
-  "silver": "CREATE OR REPLACE TABLE "delta_silver"."events" AS
+  "silver": "CREATE OR REPLACE VIEW "delta_silver"."events" AS
 WITH typed AS (
   SELECT
-    NULLIF(TRIM(CAST("event_id" AS STRING)), '') AS "event_id",
-    NULLIF(TRIM(CAST("session_id" AS STRING)), '') AS "session_id",
-    NULLIF(TRIM(CAST("user_id" AS STRING)), '') AS "user_id",
-    NULLIF(TRIM(CAST("event_ts" AS STRING)), '') AS "event_ts",
-    NULLIF(TRIM(CAST("region" AS STRING)), '') AS "region",
-    NULLIF(TRIM(CAST("page" AS STRING)), '') AS "page",
-    NULLIF(TRIM(CAST("device" AS STRING)), '') AS "device",
+    NULLIF(TRIM(CAST("event_id" AS VARCHAR)), '') AS "event_id",
+    NULLIF(TRIM(CAST("session_id" AS VARCHAR)), '') AS "session_id",
+    NULLIF(TRIM(CAST("user_id" AS VARCHAR)), '') AS "user_id",
+    NULLIF(TRIM(CAST("event_ts" AS VARCHAR)), '') AS "event_ts",
+    NULLIF(TRIM(CAST("region" AS VARCHAR)), '') AS "region",
+    NULLIF(TRIM(CAST("page" AS VARCHAR)), '') AS "page",
+    NULLIF(TRIM(CAST("device" AS VARCHAR)), '') AS "device",
     TRY_CAST("duration_ms" AS DOUBLE) AS "duration_ms"
   FROM "delta_bronze"."events"
 ), ranked AS (
@@ -1569,7 +1569,7 @@ exports[`regression · dataset 3 > generated SQL is stable · aws 1`] = `
 ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
 LOCATION 's3://delta-iot/bronze/iot/'
 TBLPROPERTIES ('skip.header.line.count'='1');",
-  "gold": "CREATE OR REPLACE TABLE "delta_gold"."iot_agg" AS
+  "gold": "CREATE OR REPLACE VIEW "delta_gold"."iot_agg" AS
 SELECT
     "reading_id",
     "device_id",
@@ -1578,13 +1578,13 @@ SELECT
 FROM "delta_silver"."iot"
 GROUP BY "reading_id", "device_id";",
   "quality": "SELECT COUNT(*) AS metric FROM "delta_silver"."iot" WHERE "reading_id" IS NULL",
-  "silver": "CREATE OR REPLACE TABLE "delta_silver"."iot" AS
+  "silver": "CREATE OR REPLACE VIEW "delta_silver"."iot" AS
 WITH typed AS (
   SELECT
-    NULLIF(TRIM(CAST("reading_id" AS STRING)), '') AS "reading_id",
-    NULLIF(TRIM(CAST("device_id" AS STRING)), '') AS "device_id",
-    NULLIF(TRIM(CAST("reading_ts" AS STRING)), '') AS "reading_ts",
-    NULLIF(TRIM(CAST("region" AS STRING)), '') AS "region",
+    NULLIF(TRIM(CAST("reading_id" AS VARCHAR)), '') AS "reading_id",
+    NULLIF(TRIM(CAST("device_id" AS VARCHAR)), '') AS "device_id",
+    NULLIF(TRIM(CAST("reading_ts" AS VARCHAR)), '') AS "reading_ts",
+    NULLIF(TRIM(CAST("region" AS VARCHAR)), '') AS "region",
     TRY_CAST("temperature_c" AS DOUBLE) AS "temperature_c",
     TRY_CAST("humidity_pct" AS DOUBLE) AS "humidity_pct"
   FROM "delta_bronze"."iot"
@@ -1999,7 +1999,7 @@ exports[`regression · dataset 4 > generated SQL is stable · aws 1`] = `
 ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
 LOCATION 's3://delta-finance/bronze/finance/'
 TBLPROPERTIES ('skip.header.line.count'='1');",
-  "gold": "CREATE OR REPLACE TABLE "delta_gold"."finance_agg" AS
+  "gold": "CREATE OR REPLACE VIEW "delta_gold"."finance_agg" AS
 SELECT
     "txn_id",
     "account_id",
@@ -2008,14 +2008,14 @@ SELECT
 FROM "delta_silver"."finance"
 GROUP BY "txn_id", "account_id";",
   "quality": "SELECT COUNT(*) AS metric FROM "delta_silver"."finance" WHERE "txn_id" IS NULL",
-  "silver": "CREATE OR REPLACE TABLE "delta_silver"."finance" AS
+  "silver": "CREATE OR REPLACE VIEW "delta_silver"."finance" AS
 WITH typed AS (
   SELECT
-    NULLIF(TRIM(CAST("txn_id" AS STRING)), '') AS "txn_id",
-    NULLIF(TRIM(CAST("account_id" AS STRING)), '') AS "account_id",
-    NULLIF(TRIM(CAST("posted_date" AS STRING)), '') AS "posted_date",
-    NULLIF(TRIM(CAST("region" AS STRING)), '') AS "region",
-    NULLIF(TRIM(CAST("currency" AS STRING)), '') AS "currency",
+    NULLIF(TRIM(CAST("txn_id" AS VARCHAR)), '') AS "txn_id",
+    NULLIF(TRIM(CAST("account_id" AS VARCHAR)), '') AS "account_id",
+    NULLIF(TRIM(CAST("posted_date" AS VARCHAR)), '') AS "posted_date",
+    NULLIF(TRIM(CAST("region" AS VARCHAR)), '') AS "region",
+    NULLIF(TRIM(CAST("currency" AS VARCHAR)), '') AS "currency",
     TRY_CAST("amount" AS DOUBLE) AS "amount",
     TRY_CAST("balance_after" AS DOUBLE) AS "balance_after"
   FROM "delta_bronze"."finance"
@@ -2464,7 +2464,7 @@ exports[`regression · dataset 5 > generated SQL is stable · aws 1`] = `
 ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
 LOCATION 's3://delta-wide_events/bronze/wide_events/'
 TBLPROPERTIES ('skip.header.line.count'='1');",
-  "gold": "CREATE OR REPLACE TABLE "delta_gold"."wide_events_agg" AS
+  "gold": "CREATE OR REPLACE VIEW "delta_gold"."wide_events_agg" AS
 SELECT
     "event_uid",
     "trace_id",
@@ -2473,24 +2473,24 @@ SELECT
 FROM "delta_silver"."wide_events"
 GROUP BY "event_uid", "trace_id";",
   "quality": "SELECT COUNT(*) AS metric FROM "delta_silver"."wide_events" WHERE "event_uid" IS NULL",
-  "silver": "CREATE OR REPLACE TABLE "delta_silver"."wide_events" AS
+  "silver": "CREATE OR REPLACE VIEW "delta_silver"."wide_events" AS
 WITH typed AS (
   SELECT
-    NULLIF(TRIM(CAST("event_uid" AS STRING)), '') AS "event_uid",
-    NULLIF(TRIM(CAST("trace_id" AS STRING)), '') AS "trace_id",
-    NULLIF(TRIM(CAST("session_id" AS STRING)), '') AS "session_id",
-    NULLIF(TRIM(CAST("user_id" AS STRING)), '') AS "user_id",
-    NULLIF(TRIM(CAST("account_id" AS STRING)), '') AS "account_id",
-    NULLIF(TRIM(CAST("event_ts" AS STRING)), '') AS "event_ts",
-    NULLIF(TRIM(CAST("region" AS STRING)), '') AS "region",
-    NULLIF(TRIM(CAST("availability_zone" AS STRING)), '') AS "availability_zone",
-    NULLIF(TRIM(CAST("page_url" AS STRING)), '') AS "page_url",
-    NULLIF(TRIM(CAST("referrer_host" AS STRING)), '') AS "referrer_host",
-    NULLIF(TRIM(CAST("device" AS STRING)), '') AS "device",
-    NULLIF(TRIM(CAST("os_version" AS STRING)), '') AS "os_version",
-    NULLIF(TRIM(CAST("app_build" AS STRING)), '') AS "app_build",
-    NULLIF(TRIM(CAST("experiment_variant" AS STRING)), '') AS "experiment_variant",
-    NULLIF(TRIM(CAST("schema_version" AS STRING)), '') AS "schema_version",
+    NULLIF(TRIM(CAST("event_uid" AS VARCHAR)), '') AS "event_uid",
+    NULLIF(TRIM(CAST("trace_id" AS VARCHAR)), '') AS "trace_id",
+    NULLIF(TRIM(CAST("session_id" AS VARCHAR)), '') AS "session_id",
+    NULLIF(TRIM(CAST("user_id" AS VARCHAR)), '') AS "user_id",
+    NULLIF(TRIM(CAST("account_id" AS VARCHAR)), '') AS "account_id",
+    NULLIF(TRIM(CAST("event_ts" AS VARCHAR)), '') AS "event_ts",
+    NULLIF(TRIM(CAST("region" AS VARCHAR)), '') AS "region",
+    NULLIF(TRIM(CAST("availability_zone" AS VARCHAR)), '') AS "availability_zone",
+    NULLIF(TRIM(CAST("page_url" AS VARCHAR)), '') AS "page_url",
+    NULLIF(TRIM(CAST("referrer_host" AS VARCHAR)), '') AS "referrer_host",
+    NULLIF(TRIM(CAST("device" AS VARCHAR)), '') AS "device",
+    NULLIF(TRIM(CAST("os_version" AS VARCHAR)), '') AS "os_version",
+    NULLIF(TRIM(CAST("app_build" AS VARCHAR)), '') AS "app_build",
+    NULLIF(TRIM(CAST("experiment_variant" AS VARCHAR)), '') AS "experiment_variant",
+    NULLIF(TRIM(CAST("schema_version" AS VARCHAR)), '') AS "schema_version",
     TRY_CAST("latency_ms" AS DOUBLE) AS "latency_ms",
     TRY_CAST("payload_bytes" AS DOUBLE) AS "payload_bytes",
     TRY_CAST("revenue_usd" AS DOUBLE) AS "revenue_usd"
@@ -3003,7 +3003,7 @@ exports[`regression · dataset 6 > generated SQL is stable · aws 1`] = `
 ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
 LOCATION 's3://delta-iot/bronze/iot/'
 TBLPROPERTIES ('skip.header.line.count'='1');",
-  "gold": "CREATE OR REPLACE TABLE "delta_gold"."iot_agg" AS
+  "gold": "CREATE OR REPLACE VIEW "delta_gold"."iot_agg" AS
 SELECT
     "reading_id",
     "device_id",
@@ -3012,13 +3012,13 @@ SELECT
 FROM "delta_silver"."iot"
 GROUP BY "reading_id", "device_id";",
   "quality": "SELECT COUNT(*) AS metric FROM "delta_silver"."iot" WHERE "reading_id" IS NULL",
-  "silver": "CREATE OR REPLACE TABLE "delta_silver"."iot" AS
+  "silver": "CREATE OR REPLACE VIEW "delta_silver"."iot" AS
 WITH typed AS (
   SELECT
-    NULLIF(TRIM(CAST("reading_id" AS STRING)), '') AS "reading_id",
-    NULLIF(TRIM(CAST("device_id" AS STRING)), '') AS "device_id",
-    NULLIF(TRIM(CAST("reading_ts" AS STRING)), '') AS "reading_ts",
-    NULLIF(TRIM(CAST("region" AS STRING)), '') AS "region",
+    NULLIF(TRIM(CAST("reading_id" AS VARCHAR)), '') AS "reading_id",
+    NULLIF(TRIM(CAST("device_id" AS VARCHAR)), '') AS "device_id",
+    NULLIF(TRIM(CAST("reading_ts" AS VARCHAR)), '') AS "reading_ts",
+    NULLIF(TRIM(CAST("region" AS VARCHAR)), '') AS "region",
     TRY_CAST("temperature_c" AS DOUBLE) AS "temperature_c",
     TRY_CAST("humidity_pct" AS DOUBLE) AS "humidity_pct"
   FROM "delta_bronze"."iot"
@@ -3433,7 +3433,7 @@ exports[`regression · dataset 7 > generated SQL is stable · aws 1`] = `
 ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
 LOCATION 's3://delta-finance/bronze/finance/'
 TBLPROPERTIES ('skip.header.line.count'='1');",
-  "gold": "CREATE OR REPLACE TABLE "delta_gold"."finance_agg" AS
+  "gold": "CREATE OR REPLACE VIEW "delta_gold"."finance_agg" AS
 SELECT
     "txn_id",
     "account_id",
@@ -3442,14 +3442,14 @@ SELECT
 FROM "delta_silver"."finance"
 GROUP BY "txn_id", "account_id";",
   "quality": "SELECT COUNT(*) AS metric FROM "delta_silver"."finance" WHERE "txn_id" IS NULL",
-  "silver": "CREATE OR REPLACE TABLE "delta_silver"."finance" AS
+  "silver": "CREATE OR REPLACE VIEW "delta_silver"."finance" AS
 WITH typed AS (
   SELECT
-    NULLIF(TRIM(CAST("txn_id" AS STRING)), '') AS "txn_id",
-    NULLIF(TRIM(CAST("account_id" AS STRING)), '') AS "account_id",
-    NULLIF(TRIM(CAST("posted_date" AS STRING)), '') AS "posted_date",
-    NULLIF(TRIM(CAST("region" AS STRING)), '') AS "region",
-    NULLIF(TRIM(CAST("currency" AS STRING)), '') AS "currency",
+    NULLIF(TRIM(CAST("txn_id" AS VARCHAR)), '') AS "txn_id",
+    NULLIF(TRIM(CAST("account_id" AS VARCHAR)), '') AS "account_id",
+    NULLIF(TRIM(CAST("posted_date" AS VARCHAR)), '') AS "posted_date",
+    NULLIF(TRIM(CAST("region" AS VARCHAR)), '') AS "region",
+    NULLIF(TRIM(CAST("currency" AS VARCHAR)), '') AS "currency",
     TRY_CAST("amount" AS DOUBLE) AS "amount",
     TRY_CAST("balance_after" AS DOUBLE) AS "balance_after"
   FROM "delta_bronze"."finance"

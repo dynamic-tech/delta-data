@@ -1,6 +1,6 @@
 export type Provider = "aws" | "gcp" | "azure";
 
-export type ColumnDef = { name: string; type: "string" | "integer" | "float" | "boolean" | "timestamp" };
+export type ColumnDef = { name: string; type: "string" | "integer" | "float" | "boolean" | "timestamp" | "date" };
 
 export type LoadTarget = {
   /** bucket / container / GCS bucket name */
@@ -21,6 +21,7 @@ export type LoadLogger = (
 ) => Promise<void>;
 
 export type LoadInput = {
+  idempotencyKey?: string;
   credentials: Record<string, unknown>;
   target: LoadTarget;
   file: { name: string; bytes: Uint8Array; contentType: string };

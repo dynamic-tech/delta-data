@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { buildCliScript, buildDeploymentPackage, buildTerraformProject, type DeploySpec } from "@/lib/deploy/package";
 import { buildArmTemplate } from "@/lib/deploy/templates";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 
 const spec = (provider: DeploySpec["provider"]): DeploySpec => ({
   provider,
@@ -46,6 +50,66 @@ const spec = (provider: DeploySpec["provider"]): DeploySpec => ({
 const providers: DeploySpec["provider"][] = ["aws", "gcp", "azure"];
 
 describe("deployment package", () => {
+  it.runIf(Boolean(process.env.TERRAFORM_BIN))("parses generated AWS and Google projects with Terraform", () => {
+    const directory = mkdtempSync(join(tmpdir(), "delta-terraform-test-"));
+    try {
+      for (const provider of ["aws", "gcp"] as const) {
+        const project = join(directory, provider);
+        for (const file of buildTerraformProject(spec(provider))) {
+          const target = join(project, file.filename);
+          mkdirSync(dirname(target), { recursive: true });
+          writeFileSync(target, file.content);
+        }
+        execFileSync(process.env.TERRAFORM_BIN!, ["fmt", "-write=false", project], { stdio: "pipe" });
+        if (process.env.TERRAFORM_VALIDATE === "1") {
+          execFileSync(process.env.TERRAFORM_BIN!, ["init", "-backend=false", "-input=false", "-no-color"], { cwd: project, stdio: "pipe" });
+          execFileSync(process.env.TERRAFORM_BIN!, ["validate", "-no-color"], { cwd: project, stdio: "pipe" });
+        }
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }, 180_000);
+
+  it("bundles runnable CLI dependencies and waits for Athena completion", () => {
+    for (const provider of ["aws", "gcp"] as const) execFileSync("bash", ["-n"], { input: buildCliScript(spec(provider)) });
+    const aws = buildDeploymentPackage(spec("aws"), "yaml");
+    expect(aws.map((file) => file.filename)).toEqual(expect.arrayContaining(["deploy.sh", "bronze-table.json", "aws-schedule.json", "sql/silver_orders.sql"]));
+    const script = aws.find((file) => file.filename === "deploy.sh")!.content;
+    expect(script).toContain("get-query-execution");
+    expect(script).toContain("stop-query-execution");
+    expect(script).not.toContain("|| true");
+    expect(buildCliScript(spec("gcp"))).toContain("--location=\"$REGION\" load");
+    expect(buildCliScript(spec("gcp"))).toContain("--data-binary @gcp-schedule.json");
+    expect(buildCliScript(spec("gcp"))).not.toContain("|| true");
+    for (const provider of ["aws", "gcp"] as const) {
+      const workflow = buildDeploymentPackage(spec(provider), "yaml").find((file) => file.filename === ".github/workflows/deploy.yml")!.content;
+      expect(workflow).toContain("bash deploy.sh");
+      expect(workflow).toContain("SOURCE_URI");
+      expect(workflow).not.toContain("|| true");
+    }
+  });
+
+  it("runs complete schedules and orders BigQuery jobs after a real bronze load", () => {
+    const aws = buildTerraformProject(spec("aws"));
+    const mainAws = aws.find((file) => file.filename === "main.tf")!.content;
+    expect(mainAws).toContain("arn      = aws_sfn_state_machine.pipeline.arn");
+    expect(mainAws).not.toContain("aws-sdk:athena:startQueryExecution");
+    expect(mainAws).toContain('resource "terraform_data" "initial_pipeline"');
+    expect(mainAws).toContain('resource "aws_s3_object" "source"');
+    expect(aws.find((file) => file.filename === "state-machine.json")!.content).toContain("athena:startQueryExecution.sync");
+    const gcp = buildTerraformProject(spec("gcp"));
+    const mainGcp = gcp.find((file) => file.filename === "main.tf")!.content;
+    expect(mainGcp).toContain('resource "google_bigquery_job" "bronze_load"');
+    expect(mainGcp).toContain("depends_on = [google_bigquery_job.silver");
+    expect(mainGcp).not.toContain("external_data_configuration");
+    expect(mainGcp).not.toContain("timestamp()");
+    expect(mainGcp).toContain('resource "terraform_data" "job_revision"');
+    expect(mainGcp).toContain('job_id   = "orders-medallion-gold-${terraform_data.job_revision.id}"');
+    expect(mainGcp).toContain('schedule               = "every day 06:00"');
+    expect(gcp.find((file) => file.filename === "sql/pipeline.sql")!.content).toContain("delta_gold.orders_agg");
+  });
+
   it("orders Synapse after its filesystem and emits whole ARM role-name expressions", () => {
     const template = buildArmTemplate(spec("azure"), { storageAccount: "deltaorders", keyVault: "delta-orders-kv", synapseWorkspace: "delta-orders-syn" });
     const resources = template.resources as Array<{ type: string; name: string; scope?: string; dependsOn?: string[]; properties: Record<string, unknown> }>;

@@ -1,7 +1,100 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`deployment package > generates a complete Terraform project for aws 1`] = `
-"--- versions.tf
+"--- state-machine.json
+{
+  "StartAt": "Step0",
+  "TimeoutSeconds": 3600,
+  "States": {
+    "Step0": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::athena:startQueryExecution.sync",
+      "TimeoutSeconds": 900,
+      "ResultPath": null,
+      "Parameters": {
+        "QueryString": "CREATE TABLE delta_silver.orders AS SELECT * FROM delta_bronze.orders",
+        "QueryExecutionContext": {
+          "Database": "delta_silver"
+        },
+        "WorkGroup": "delta-orders-medallion-wg",
+        "ResultConfiguration": {
+          "OutputLocation": "s3://delta-orders/athena-results/"
+        }
+      },
+      "Next": "Step1"
+    },
+    "Step1": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::athena:startQueryExecution.sync",
+      "TimeoutSeconds": 900,
+      "ResultPath": null,
+      "Parameters": {
+        "QueryString": "CREATE TABLE delta_gold.orders_agg AS SELECT 1",
+        "QueryExecutionContext": {
+          "Database": "delta_gold"
+        },
+        "WorkGroup": "delta-orders-medallion-wg",
+        "ResultConfiguration": {
+          "OutputLocation": "s3://delta-orders/athena-results/"
+        }
+      },
+      "Next": "Step2"
+    },
+    "Step2": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::athena:startQueryExecution.sync",
+      "TimeoutSeconds": 900,
+      "ResultPath": null,
+      "Parameters": {
+        "QueryString": "SELECT * FROM \\"delta_bronze\\".\\"orders\\" LIMIT 1",
+        "QueryExecutionContext": {
+          "Database": "delta_bronze"
+        },
+        "WorkGroup": "delta-orders-medallion-wg",
+        "ResultConfiguration": {
+          "OutputLocation": "s3://delta-orders/athena-results/"
+        }
+      },
+      "Next": "Step3"
+    },
+    "Step3": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::athena:startQueryExecution.sync",
+      "TimeoutSeconds": 900,
+      "ResultPath": null,
+      "Parameters": {
+        "QueryString": "SELECT * FROM \\"delta_silver\\".\\"orders\\" LIMIT 1",
+        "QueryExecutionContext": {
+          "Database": "delta_silver"
+        },
+        "WorkGroup": "delta-orders-medallion-wg",
+        "ResultConfiguration": {
+          "OutputLocation": "s3://delta-orders/athena-results/"
+        }
+      },
+      "Next": "Step4"
+    },
+    "Step4": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::athena:startQueryExecution.sync",
+      "TimeoutSeconds": 900,
+      "ResultPath": null,
+      "Parameters": {
+        "QueryString": "SELECT * FROM \\"delta_gold\\".\\"orders_agg\\" LIMIT 1",
+        "QueryExecutionContext": {
+          "Database": "delta_gold"
+        },
+        "WorkGroup": "delta-orders-medallion-wg",
+        "ResultConfiguration": {
+          "OutputLocation": "s3://delta-orders/athena-results/"
+        }
+      },
+      "End": true
+    }
+  }
+}
+
+--- versions.tf
 terraform {
   required_version = ">= 1.5.0"
   required_providers {
@@ -17,6 +110,11 @@ provider "aws" {
 variable "region" {
   type    = string
   default = "us-east-1"
+}
+
+variable "source_file" {
+  type    = string
+  default = "../orders.csv"
 }
 
 variable "bucket_name" {
@@ -101,37 +199,77 @@ resource "aws_glue_catalog_table" "bronze" {
     }
     columns {
       name = "amount"
-      type = "double"
+      type = "string"
     }
     columns {
       name = "quantity"
-      type = "bigint"
+      type = "string"
     }
     columns {
       name = "is_paid"
-      type = "boolean"
+      type = "string"
     }
     columns {
       name = "ordered_at"
-      type = "timestamp"
+      type = "string"
     }
   }
 }
 
 resource "aws_athena_workgroup" "delta" {
-  name = "orders-medallion-wg"
+  name = "delta-orders-medallion-wg"
   configuration {
     result_configuration { output_location = "s3://\${local.lake_bucket}/athena-results/" }
   }
 }
 
+resource "aws_s3_object" "source" {
+  bucket = aws_s3_bucket.lake.id
+  key    = "bronze/orders/orders.csv"
+  source = var.source_file
+  etag   = filemd5(var.source_file)
+}
+
+resource "terraform_data" "initial_pipeline" {
+  triggers_replace = [filemd5(var.source_file), sha256(join("\\n", [file("\${path.module}/sql/silver_orders.sql"), file("\${path.module}/sql/gold_orders_agg.sql")]))]
+  depends_on = [aws_s3_object.source, aws_glue_catalog_table.bronze, aws_glue_catalog_database.silver, aws_glue_catalog_database.gold, aws_athena_workgroup.delta]
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    command = <<-EOT
+      set -euo pipefail
+      REGION="\${var.region}"
+      BUCKET="\${var.bucket_name}"
+      WORKGROUP="delta-orders-medallion-wg"
+      athena_query() {
+  local query_id state
+  query_id=$(aws athena start-query-execution --region "$REGION" --work-group "$WORKGROUP" --query-string "$1" --query-execution-context "Database=$2" --result-configuration "OutputLocation=s3://$BUCKET/athena-results/" --query QueryExecutionId --output text)
+  for ((attempt=0; attempt<450; attempt++)); do
+    state=$(aws athena get-query-execution --region "$REGION" --query-execution-id "$query_id" --query QueryExecution.Status.State --output text)
+    case "$state" in
+      SUCCEEDED) return 0 ;;
+      FAILED|CANCELLED) aws athena get-query-execution --region "$REGION" --query-execution-id "$query_id" >&2; return 1 ;;
+    esac
+    sleep 2
+  done
+  aws athena stop-query-execution --region "$REGION" --query-execution-id "$query_id"
+  echo "Athena query $query_id did not complete within 15 minutes" >&2
+  return 1
+}
+
+      athena_query "$(cat \${path.module}/sql/silver_orders.sql)" "delta_silver"
+      athena_query "$(cat \${path.module}/sql/gold_orders_agg.sql)" "delta_gold"
+      athena_query 'SELECT * FROM "delta_bronze"."orders" LIMIT 1' "delta_bronze"
+    EOT
+  }
+}
+
 resource "aws_iam_role" "pipeline" {
-  name = "orders-medallion-pipeline"
+  name = "delta-orders-medallion-pipeline"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect = "Allow"
-      Principal = { Service = ["scheduler.amazonaws.com", "glue.amazonaws.com"] }
+      Principal = { Service = "states.amazonaws.com" }
       Action = "sts:AssumeRole"
     }]
   })
@@ -144,17 +282,17 @@ resource "aws_iam_role_policy" "pipeline" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["s3:GetObject", "s3:PutObject", "s3:ListBucket", "s3:DeleteObject"]
+        Action = ["s3:GetObject", "s3:PutObject", "s3:ListBucket", "s3:GetBucketLocation", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
         Resource = [aws_s3_bucket.lake.arn, "\${aws_s3_bucket.lake.arn}/*"]
       },
       {
         Effect = "Allow"
-        Action = ["athena:StartQueryExecution", "athena:GetQueryExecution", "athena:GetQueryResults"]
+        Action = ["athena:StartQueryExecution", "athena:GetQueryExecution", "athena:BatchGetQueryExecution", "athena:GetQueryResults", "athena:StopQueryExecution", "athena:GetWorkGroup", "athena:GetDataCatalog"]
         Resource = "*"
       },
       {
         Effect = "Allow"
-        Action = ["glue:Get*", "glue:CreateTable", "glue:UpdateTable", "glue:CreateDatabase"]
+        Action = ["glue:Get*", "glue:CreateTable", "glue:UpdateTable", "glue:DeleteTable", "glue:CreateDatabase"]
         Resource = "*"
       }
     ]
@@ -162,20 +300,38 @@ resource "aws_iam_role_policy" "pipeline" {
 }
 
 resource "aws_scheduler_schedule" "pipeline" {
-  name                = "orders-medallion-schedule"
+  name                = "delta-orders-medallion-schedule"
   schedule_expression = "cron(0 6 * * ? *)"
   flexible_time_window { mode = "OFF" }
 
   target {
-    arn      = "arn:aws:scheduler:::aws-sdk:athena:startQueryExecution"
-    role_arn = aws_iam_role.pipeline.arn
-    input = jsonencode({
-      QueryString = file("\${path.module}/sql/silver_orders.sql")
-      WorkGroup   = aws_athena_workgroup.delta.name
-      QueryExecutionContext = { Database = local.silver_db }
-      ResultConfiguration = { OutputLocation = "s3://\${local.lake_bucket}/athena-results/" }
-    })
+    arn      = aws_sfn_state_machine.pipeline.arn
+    role_arn = aws_iam_role.scheduler.arn
+    input    = "{}"
   }
+  depends_on = [aws_iam_role_policy.scheduler]
+}
+
+resource "aws_sfn_state_machine" "pipeline" {
+  name       = "delta-orders-medallion-pipeline"
+  role_arn   = aws_iam_role.pipeline.arn
+  definition = file("\${path.module}/state-machine.json")
+  depends_on = [aws_iam_role_policy.pipeline, aws_athena_workgroup.delta, aws_glue_catalog_table.bronze]
+}
+
+resource "aws_iam_role" "scheduler" {
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{ Effect = "Allow", Principal = { Service = "scheduler.amazonaws.com" }, Action = "sts:AssumeRole" }]
+  })
+}
+
+resource "aws_iam_role_policy" "scheduler" {
+  role = aws_iam_role.scheduler.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{ Effect = "Allow", Action = "states:StartExecution", Resource = aws_sfn_state_machine.pipeline.arn }]
+  })
 }
 
 --- outputs.tf
@@ -361,6 +517,7 @@ terraform {
   required_version = ">= 1.5.0"
   required_providers {
     google = { source = "hashicorp/google", version = "~> 5.0" }
+    google-beta = { source = "hashicorp/google-beta", version = "~> 5.0" }
   }
 }
 
@@ -369,10 +526,17 @@ provider "google" {
   region  = var.region
 }
 
+provider "google-beta" { project = var.project_id }
+
 --- variables.tf
 variable "project_id" {
   type    = string
   default = "delta-demo"
+}
+
+variable "source_file" {
+  type    = string
+  default = "../orders.csv"
 }
 
 variable "region" {
@@ -428,16 +592,34 @@ resource "google_bigquery_table" "bronze" {
   table_id            = "orders"
   deletion_protection = false
 
-  external_data_configuration {
-    autodetect    = false
+  schema = file("\${path.module}/schema/orders.json")
+}
+
+resource "google_storage_bucket_object" "source" {
+  name   = "bronze/orders/orders.csv"
+  bucket = google_storage_bucket.lake.name
+  source = var.source_file
+}
+
+resource "google_bigquery_job" "bronze_load" {
+  job_id   = "orders-medallion-bronze-\${terraform_data.job_revision.id}"
+  location = upper(var.region)
+  load {
+    source_uris = ["gs://\${google_storage_bucket.lake.name}/\${google_storage_bucket_object.source.name}"]
     source_format = "CSV"
-    source_uris   = ["gs://\${var.bucket_name}/bronze/orders/*"]
-    csv_options {
-      quote             = "\\""
-      skip_leading_rows = 1
+    skip_leading_rows = 1
+    allow_quoted_newlines = true
+    write_disposition = "WRITE_TRUNCATE"
+    destination_table {
+      project_id = var.project_id
+      dataset_id = google_bigquery_dataset.bronze.dataset_id
+      table_id   = google_bigquery_table.bronze.table_id
     }
-    schema = file("\${path.module}/schema/orders.json")
   }
+}
+
+resource "terraform_data" "job_revision" {
+  triggers_replace = [var.project_id, var.region, var.bucket_name, filemd5(var.source_file), sha256(file("\${path.module}/schema/orders.json")), sha256(join("\\n", [file("\${path.module}/sql/silver_orders.sql"), file("\${path.module}/sql/gold_orders_agg.sql")]))]
 }
 
 resource "google_service_account" "pipeline" {
@@ -464,40 +646,60 @@ resource "google_storage_bucket_iam_member" "lake" {
 }
 
 resource "google_bigquery_job" "silver" {
-  job_id   = "orders-medallion-silver-\${formatdate("YYYYMMDDhhmmss", timestamp())}"
+  job_id   = "orders-medallion-silver-\${terraform_data.job_revision.id}"
   location = upper(var.region)
 
   query {
     query              = file("\${path.module}/sql/silver_orders.sql")
-    create_disposition = "CREATE_IF_NEEDED"
-    write_disposition  = "WRITE_TRUNCATE"
+    use_legacy_sql     = false
     priority           = "INTERACTIVE"
   }
+  depends_on = [google_bigquery_job.bronze_load, google_bigquery_dataset.silver, google_bigquery_dataset.gold]
 }
 
 resource "google_bigquery_job" "gold" {
-  job_id   = "orders-medallion-gold-\${formatdate("YYYYMMDDhhmmss", timestamp())}"
+  job_id   = "orders-medallion-gold-\${terraform_data.job_revision.id}"
   location = upper(var.region)
 
   query {
     query              = file("\${path.module}/sql/gold_orders_agg.sql")
-    create_disposition = "CREATE_IF_NEEDED"
-    write_disposition  = "WRITE_TRUNCATE"
+    use_legacy_sql     = false
     priority           = "INTERACTIVE"
   }
+  depends_on = [google_bigquery_job.silver, google_bigquery_dataset.silver, google_bigquery_dataset.gold]
 }
 
 resource "google_bigquery_data_transfer_config" "scheduled" {
   display_name           = "orders-medallion-scheduled"
   location               = upper(var.region)
   data_source_id         = "scheduled_query"
-  schedule               = "0 6 * * *"
-  destination_dataset_id = google_bigquery_dataset.silver.dataset_id
+  schedule               = "every day 06:00"
   service_account_name   = google_service_account.pipeline.email
 
   params = {
-    query = file("\${path.module}/sql/silver_orders.sql")
+    query = file("\${path.module}/sql/pipeline.sql")
   }
+  depends_on = [google_project_iam_member.bq, google_project_iam_member.bq_editor, google_storage_bucket_iam_member.lake, google_service_account_iam_member.transfer, google_bigquery_job.gold]
+}
+
+data "google_project" "current" { project_id = var.project_id }
+
+resource "google_project_service" "transfer" {
+  project = var.project_id
+  service = "bigquerydatatransfer.googleapis.com"
+  disable_on_destroy = false
+}
+
+resource "google_project_service_identity" "transfer" {
+  provider = google-beta
+  project  = var.project_id
+  service  = google_project_service.transfer.service
+}
+
+resource "google_service_account_iam_member" "transfer" {
+  service_account_id = google_service_account.pipeline.name
+  role   = "roles/iam.serviceAccountTokenCreator"
+  member = "serviceAccount:\${google_project_service_identity.transfer.email}"
 }
 
 --- schema/orders.json
@@ -543,6 +745,13 @@ CREATE TABLE delta_silver.orders AS SELECT * FROM delta_bronze.orders
 -- Gold — business aggregate
 -- target: delta_gold.orders_agg
 CREATE TABLE delta_gold.orders_agg AS SELECT 1
+
+--- sql/pipeline.sql
+LOAD DATA OVERWRITE \`delta_bronze.orders\` (\`order_id\` STRING, \`amount\` FLOAT64, \`quantity\` INT64, \`is_paid\` BOOL, \`ordered_at\` TIMESTAMP) FROM FILES (format='CSV', uris=['gs://delta-orders/bronze/orders/orders.csv'], skip_leading_rows=1, allow_quoted_newlines=true);
+
+CREATE TABLE delta_silver.orders AS SELECT * FROM delta_bronze.orders;
+
+CREATE TABLE delta_gold.orders_agg AS SELECT 1;
 "
 `;
 
@@ -555,46 +764,77 @@ set -euo pipefail
 REGION="us-east-1"
 BUCKET="delta-orders"
 PREFIX="bronze"
-BRONZE_DB="delta_bronze"
-SILVER_DB="delta_silver"
-GOLD_DB="delta_gold"
 TABLE="orders"
-LOCAL_FILE="orders.csv"
+WORKGROUP="delta-orders-medallion-wg"
+LOCAL_FILE="\${SOURCE_FILE:-orders.csv}"
 
-# 1. Object storage
-aws s3api create-bucket --bucket "$BUCKET" --region "$REGION" \\
-  $([ "$REGION" = "us-east-1" ] || echo "--create-bucket-configuration LocationConstraint=$REGION")
-aws s3api put-bucket-versioning --bucket "$BUCKET" --versioning-configuration Status=Enabled
+if bucket_error=$(aws s3api head-bucket --bucket "$BUCKET" --region "$REGION" 2>&1); then
+  :
+elif [[ "$bucket_error" == *"(404)"* ]]; then
+  if [[ "$REGION" == "us-east-1" ]]; then
+    aws s3api create-bucket --bucket "$BUCKET" --region "$REGION"
+  else
+    aws s3api create-bucket --bucket "$BUCKET" --region "$REGION" --create-bucket-configuration "LocationConstraint=$REGION"
+  fi
+  aws s3api put-public-access-block --bucket "$BUCKET" --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+else
+  echo "$bucket_error" >&2; exit 1
+fi
+aws s3 cp "$LOCAL_FILE" "s3://$BUCKET/$PREFIX/$TABLE/orders.csv"
 
-# 2. Upload the source file into the bronze prefix
-aws s3 cp "$LOCAL_FILE" "s3://$BUCKET/$PREFIX/$TABLE/$LOCAL_FILE"
-
-# 3. Catalog databases
-for DB in "$BRONZE_DB" "$SILVER_DB" "$GOLD_DB"; do
-  aws glue create-database --database-input "{\\"Name\\":\\"$DB\\"}" --region "$REGION" || true
+for DB in "delta_bronze" "delta_silver" "delta_gold"; do
+  if db_error=$(aws glue get-database --name "$DB" --region "$REGION" 2>&1); then
+    :
+  elif [[ "$db_error" == *"EntityNotFoundException"* ]]; then
+    aws glue create-database --database-input "$(jq -cn --arg name "$DB" '{Name:$name}')" --region "$REGION"
+  else
+    echo "$db_error" >&2; exit 1
+  fi
 done
 
-# 4. Register the bronze table with Athena
-aws athena start-query-execution --region "$REGION" \\
-  --query-string "CREATE EXTERNAL TABLE IF NOT EXISTS $BRONZE_DB.$TABLE (order_id string, amount double, quantity bigint, is_paid boolean, ordered_at timestamp) ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde' LOCATION 's3://$BUCKET/$PREFIX/$TABLE/' TBLPROPERTIES ('skip.header.line.count'='1');" \\
-  --result-configuration "OutputLocation=s3://$BUCKET/athena-results/"
+if workgroup_error=$(aws athena get-work-group --work-group "$WORKGROUP" --region "$REGION" 2>&1); then
+  :
+elif [[ "$workgroup_error" == *"InvalidRequestException"* && "$workgroup_error" == *"not found"* ]]; then
+  aws athena create-work-group --name "$WORKGROUP" --region "$REGION" --configuration "$(jq -cn --arg output "s3://$BUCKET/athena-results/" '{ResultConfiguration:{OutputLocation:$output}}')"
+else
+  echo "$workgroup_error" >&2; exit 1
+fi
+if table_error=$(aws glue get-table --database-name "delta_bronze" --name "$TABLE" --region "$REGION" 2>&1); then
+  aws glue update-table --database-name "delta_bronze" --table-input file://bronze-table.json --region "$REGION"
+elif [[ "$table_error" == *"EntityNotFoundException"* ]]; then
+  aws glue create-table --database-name "delta_bronze" --table-input file://bronze-table.json --region "$REGION"
+else
+  echo "$table_error" >&2; exit 1
+fi
 
-# 5. Run the medallion transformations
-aws athena start-query-execution --region "$REGION" \\
-  --query-string "$(cat sql/silver_orders.sql)" \\
-  --query-execution-context "Database=delta_silver" \\
-  --result-configuration "OutputLocation=s3://$BUCKET/athena-results/"
+athena_query() {
+  local query_id state
+  query_id=$(aws athena start-query-execution --region "$REGION" --work-group "$WORKGROUP" --query-string "$1" --query-execution-context "Database=$2" --result-configuration "OutputLocation=s3://$BUCKET/athena-results/" --query QueryExecutionId --output text)
+  for ((attempt=0; attempt<450; attempt++)); do
+    state=$(aws athena get-query-execution --region "$REGION" --query-execution-id "$query_id" --query QueryExecution.Status.State --output text)
+    case "$state" in
+      SUCCEEDED) return 0 ;;
+      FAILED|CANCELLED) aws athena get-query-execution --region "$REGION" --query-execution-id "$query_id" >&2; return 1 ;;
+    esac
+    sleep 2
+  done
+  aws athena stop-query-execution --region "$REGION" --query-execution-id "$query_id"
+  echo "Athena query $query_id did not complete within 15 minutes" >&2
+  return 1
+}
 
-aws athena start-query-execution --region "$REGION" \\
-  --query-string "$(cat sql/gold_orders_agg.sql)" \\
-  --query-execution-context "Database=delta_gold" \\
-  --result-configuration "OutputLocation=s3://$BUCKET/athena-results/"
-
-# 6. Schedule the pipeline (0 6 * * *)
-aws scheduler create-schedule --name "orders-medallion-schedule" --region "$REGION" \\
-  --schedule-expression "cron(0 6 * * ? *)" \\
-  --flexible-time-window "Mode=OFF" \\
-  --target "{\\"Arn\\":\\"arn:aws:scheduler:::aws-sdk:athena:startQueryExecution\\",\\"RoleArn\\":\\"$PIPELINE_ROLE_ARN\\"}"
+athena_query "$(cat sql/silver_orders.sql)" "delta_silver"
+athena_query "$(cat sql/gold_orders_agg.sql)" "delta_gold"
+athena_query 'SELECT * FROM "delta_bronze"."orders" LIMIT 1' "delta_bronze"
+if current_template=$(aws cloudformation get-template --region "$REGION" --stack-name "delta-orders-medallion" --query TemplateBody --output json 2>stack-error.log); then
+  jq 'if type == "string" then fromjson else . end' <<< "$current_template" > current-stack.json
+  jq -s '.[0].Resources += .[1].Resources | .[0].Outputs += (.[1].Outputs // {}) | .[0]' current-stack.json aws-schedule.json > merged-stack.json
+  aws cloudformation deploy --region "$REGION" --stack-name "delta-orders-medallion" --template-file merged-stack.json --capabilities CAPABILITY_IAM
+elif grep -qi 'does not exist' stack-error.log; then
+  aws cloudformation deploy --region "$REGION" --stack-name "delta-orders-medallion-automation" --template-file aws-schedule.json --capabilities CAPABILITY_IAM
+else
+  cat stack-error.log >&2; exit 1
+fi
 "
 `;
 
@@ -649,49 +889,71 @@ exports[`deployment package > generates a runnable CLI script for gcp 1`] = `
 # Run top to bottom. Every value below comes from your completed load run.
 set -euo pipefail
 
-PROJECT="delta-demo"
-REGION="us"
+PROJECT="\${GCP_PROJECT:-delta-demo}"
+REGION="\${GCP_LOCATION:-us}"
 BUCKET="delta-orders"
 PREFIX="bronze"
 BRONZE_DS="delta_bronze"
 SILVER_DS="delta_silver"
 GOLD_DS="delta_gold"
 TABLE="orders"
-LOCAL_FILE="orders.csv"
+LOCAL_FILE="\${SOURCE_FILE:-orders.csv}"
 
 gcloud config set project "$PROJECT"
 
 # 1. Object storage
-gcloud storage buckets create "gs://$BUCKET" --location="$REGION" --uniform-bucket-level-access || true
+if bucket_info=$(gcloud storage buckets describe "gs://$BUCKET" --format=json 2>bucket-error.log); then
+  [[ "$(jq -r .location <<< "$bucket_info" | tr '[:upper:]' '[:lower:]')" == "\${REGION,,}" ]] || { echo "GCS bucket location differs from $REGION" >&2; exit 1; }
+elif grep -q '404' bucket-error.log; then
+  gcloud storage buckets create "gs://$BUCKET" --location="$REGION" --uniform-bucket-level-access --public-access-prevention
+else
+  cat bucket-error.log >&2; exit 1
+fi
 
 # 2. Upload the source file into the bronze prefix
-gcloud storage cp "$LOCAL_FILE" "gs://$BUCKET/$PREFIX/$TABLE/$LOCAL_FILE"
+gcloud storage cp "$LOCAL_FILE" "gs://$BUCKET/$PREFIX/$TABLE/orders.csv"
 
 # 3. BigQuery datasets
-for DS in "$BRONZE_DS" "$SILVER_DS" "$GOLD_DS"; do
-  bq --location="$REGION" mk --dataset "$PROJECT:$DS" || true
+for DS in "delta_bronze" "delta_silver" "delta_gold"; do
+  if dataset_info=$(bq --project_id="$PROJECT" --format=json show "$PROJECT:$DS" 2>dataset-error.log); then
+    [[ "$(jq -r .location <<< "$dataset_info" | tr '[:upper:]' '[:lower:]')" == "\${REGION,,}" ]] || { echo "Dataset $DS has a different location" >&2; exit 1; }
+  elif grep -qi 'not found' dataset-error.log; then
+    bq --project_id="$PROJECT" --location="$REGION" mk --dataset "$PROJECT:$DS"
+  else
+    cat dataset-error.log >&2; exit 1
+  fi
 done
 
 # 4. Load the bronze table
-bq load --source_format=CSV --skip_leading_rows=1 --replace \\
-  "$PROJECT:$BRONZE_DS.$TABLE" "gs://$BUCKET/$PREFIX/$TABLE/$LOCAL_FILE" \\
+bq --project_id="$PROJECT" --location="$REGION" load --source_format=CSV --skip_leading_rows=1 --allow_quoted_newlines --replace \\
+  "$PROJECT:$BRONZE_DS.$TABLE" "gs://$BUCKET/$PREFIX/$TABLE/orders.csv" \\
   "order_id:STRING,amount:FLOAT64,quantity:INT64,is_paid:BOOL,ordered_at:TIMESTAMP"
 
 # 5. Run the medallion transformations
-bq query --use_legacy_sql=false --location="$REGION" < sql/silver_orders.sql
-bq query --use_legacy_sql=false --location="$REGION" < sql/gold_orders_agg.sql
+bq --project_id="$PROJECT" --location="$REGION" query --use_legacy_sql=false < sql/silver_orders.sql
+bq --project_id="$PROJECT" --location="$REGION" query --use_legacy_sql=false < sql/gold_orders_agg.sql
 
-# 6. Service identity for scheduled runs
-gcloud iam service-accounts create orders-medallion-pipeline --display-name="Delta pipeline runner" || true
-gcloud projects add-iam-policy-binding "$PROJECT" \\
-  --member="serviceAccount:orders-medallion-pipeline@$PROJECT.iam.gserviceaccount.com" \\
-  --role="roles/bigquery.jobUser"
 
-# 7. Schedule the pipeline (0 6 * * *)
-bq mk --transfer_config --project_id="$PROJECT" --location="$REGION" \\
-  --target_dataset="$SILVER_DS" --display_name="orders-medallion-scheduled" \\
-  --data_source=scheduled_query \\
-  --params="{\\"query\\":\\"$(tr '\\n' ' ' < sql/silver_orders.sql)\\"}" \\
-  --schedule="0 6 * * *"
+: "\${PIPELINE_SERVICE_ACCOUNT:?Set the scheduled-query execution service account}"
+TOKEN=$(gcloud auth print-access-token)
+BASE="https://bigquerydatatransfer.googleapis.com/v1/projects/$PROJECT/locations/\${REGION,,}/transferConfigs"
+MATCHES='[]'
+PAGE_TOKEN=''
+while :; do
+  PAGE=$(curl --fail-with-body --silent --show-error --get "$BASE" -H "Authorization: Bearer $TOKEN" --data-urlencode pageSize=1000 --data-urlencode "pageToken=$PAGE_TOKEN")
+  FOUND=$(jq -c --arg display 'Delta delta_bronze.orders' '.transferConfigs // [] | map(select(.displayName == $display and .dataSourceId == "scheduled_query"))' <<< "$PAGE")
+  MATCHES=$(jq -cn --argjson current "$MATCHES" --argjson found "$FOUND" '$current + $found')
+  PAGE_TOKEN=$(jq -r '.nextPageToken // ""' <<< "$PAGE")
+  [[ -z "$PAGE_TOKEN" ]] && break
+done
+COUNT=$(jq length <<< "$MATCHES")
+[[ "$COUNT" -le 1 ]] || { echo "Duplicate managed schedules exist" >&2; exit 1; }
+ACCOUNT=$(jq -rn --arg account "$PIPELINE_SERVICE_ACCOUNT" '$account | @uri')
+if [[ "$COUNT" == 1 ]]; then
+  NAME=$(jq -r '.[0].name' <<< "$MATCHES")
+  curl --fail-with-body --silent --show-error -X PATCH "https://bigquerydatatransfer.googleapis.com/v1/$NAME?updateMask=display_name,schedule,params,disabled&serviceAccountName=$ACCOUNT" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data-binary @gcp-schedule.json
+else
+  curl --fail-with-body --silent --show-error -X POST "$BASE?serviceAccountName=$ACCOUNT" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data-binary @gcp-schedule.json
+fi
 "
 `;

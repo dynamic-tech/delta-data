@@ -1,20 +1,7 @@
-import { signedFetch, type AwsCreds } from "./sigv4.server";
-import { sanitizeBucket, sanitizeName, type LoadInput, type LoadResult, type ColumnDef } from "./types";
-
-function glueType(t: ColumnDef["type"]) {
-  switch (t) {
-    case "integer":
-      return "bigint";
-    case "float":
-      return "double";
-    case "boolean":
-      return "boolean";
-    case "timestamp":
-      return "timestamp";
-    default:
-      return "string";
-  }
-}
+import { s3BucketUrl, signedFetch, type AwsCreds } from "./sigv4.server";
+import { sanitizeName, type LoadInput, type LoadResult } from "./types";
+import { validateName } from "./naming";
+import { validateCloudCsv } from "./csv-source";
 
 async function text(res: Response) {
   try {
@@ -25,6 +12,7 @@ async function text(res: Response) {
 }
 
 export async function runAwsLoad(input: LoadInput): Promise<LoadResult> {
+  validateCloudCsv(input, false);
   const c = input.credentials as Record<string, string>;
   if (!c.accessKeyId || !c.secretAccessKey) throw new Error("AWS connection is missing accessKeyId/secretAccessKey");
   const region = input.target.region || c.region || "us-east-1";
@@ -35,11 +23,13 @@ export async function runAwsLoad(input: LoadInput): Promise<LoadResult> {
     region,
   };
 
-  const bucket = sanitizeBucket(input.target.bucket || c.bucket || "");
+  const bucket = (input.target.bucket || c.bucket || "").trim();
+  const bucketName = validateName("s3-bucket", bucket);
+  if (!bucketName.ok) throw new Error(`Invalid S3 bucket name: ${bucketName.message}`);
   const prefix = (input.target.prefix || "bronze").replace(/^\/+|\/+$/g, "");
   const database = sanitizeName(input.target.database || "delta_bronze");
   const table = sanitizeName(input.target.table || "dataset");
-  const s3Base = `https://${bucket}.s3.${region}.amazonaws.com`;
+  const s3Base = s3BucketUrl(bucket, region);
 
   await input.log("s3:bucket", `Ensuring S3 bucket s3://${bucket} in ${region}`);
   const head = await signedFetch(creds, "s3", { url: `${s3Base}/`, method: "HEAD" });
@@ -51,8 +41,8 @@ export async function runAwsLoad(input: LoadInput): Promise<LoadResult> {
     const created = await signedFetch(creds, "s3", { url: `${s3Base}/`, method: "PUT", body });
     if (!created.ok) throw new Error(`S3 CreateBucket failed (${created.status}): ${await text(created)}`);
     await input.log("s3:bucket", `Created bucket s3://${bucket}`);
-  } else if (head.status === 403) {
-    throw new Error(`S3 bucket ${bucket} exists but is not accessible with these credentials`);
+  } else if (!head.ok) {
+    throw new Error(`S3 bucket ${bucket} is not accessible in ${region} (${head.status}); check permissions and the bucket region.`);
   } else {
     await input.log("s3:bucket", `Bucket already exists`);
   }
@@ -60,7 +50,7 @@ export async function runAwsLoad(input: LoadInput): Promise<LoadResult> {
   const key = `${prefix}/${table}/${input.file.name}`;
   await input.log("s3:upload", `Uploading ${input.file.name} (${input.file.bytes.byteLength} bytes) to s3://${bucket}/${key}`);
   const put = await signedFetch(creds, "s3", {
-    url: `${s3Base}/${key}`,
+    url: `${s3Base}/${key.split("/").map(encodeURIComponent).join("/")}`,
     method: "PUT",
     body: input.file.bytes,
     headers: { "content-type": input.file.contentType },
@@ -90,7 +80,7 @@ export async function runAwsLoad(input: LoadInput): Promise<LoadResult> {
     TableType: "EXTERNAL_TABLE",
     Parameters: { classification: "csv", "skip.header.line.count": "1", EXTERNAL: "TRUE" },
     StorageDescriptor: {
-      Columns: input.columns.map((col) => ({ Name: col.name, Type: glueType(col.type) })),
+      Columns: input.columns.map((col) => ({ Name: col.name, Type: "string" })),
       Location: storageLocation,
       InputFormat: "org.apache.hadoop.mapred.TextInputFormat",
       OutputFormat: "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat",
@@ -114,7 +104,7 @@ export async function runAwsLoad(input: LoadInput): Promise<LoadResult> {
   }
 
   const ddl = `CREATE EXTERNAL TABLE IF NOT EXISTS ${database}.${table} (\n${input.columns
-    .map((col) => `  \`${col.name}\` ${glueType(col.type)}`)
+    .map((col) => `  \`${col.name}\` string`)
     .join(",\n")}\n)\nROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'\nLOCATION '${storageLocation}'\nTBLPROPERTIES ('skip.header.line.count'='1');`;
 
   await input.log("done", `Loaded into AWS: ${storageLocation} → Glue table ${database}.${table}`);

@@ -30,6 +30,16 @@ export function azureFinalizationLeaseExpired(startedAt: string | null | undefin
   return Number.isFinite(started) && started < now - 20 * 60_000;
 }
 
+export function awsFinalizationResource(mode: string): VerifyResource | null {
+  if (!["cloudformation-provisioning", "cloudformation-finishing", "aws-native-finishing", "aws-failed"].includes(mode)) return null;
+  return { name: "Dataset and Athena transformations", type: "aws-finalization", state: mode === "aws-failed" ? "failed" : "creating" };
+}
+
+export function gcpFinalizationResource(mode: string): VerifyResource | null {
+  if (!["native-provisioning", "native-finishing", "gcp-failed"].includes(mode)) return null;
+  return { name: "Dataset and BigQuery transformations", type: "gcp-finalization", state: mode === "gcp-failed" ? "failed" : "creating" };
+}
+
 export type VerifyInput = {
   /** When the deployment was first started. */
   startedAt: string | number;

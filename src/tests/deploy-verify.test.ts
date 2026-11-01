@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { azureFinalizationLeaseExpired, azureFinalizationResource, decideVerification, verificationLabel, VERIFY_WINDOW_MS, type VerifyResource } from "@/lib/deploy/verify";
+import { awsFinalizationResource, azureFinalizationLeaseExpired, azureFinalizationResource, decideVerification, gcpFinalizationResource, verificationLabel, VERIFY_WINDOW_MS, type VerifyResource } from "@/lib/deploy/verify";
 import { validateDeployFiles, validationSummary } from "@/lib/deploy/validate";
 import { checkDeployTarget, checkIssuedTenant, isBlockedTenant, MICROSOFT_HOME_TENANT_ID } from "@/lib/cloud/tenant-pin";
 
@@ -7,6 +7,20 @@ const now = Date.parse("2026-01-01T12:00:00Z");
 const healthy = (name: string): VerifyResource => ({ name, type: "storage", state: "healthy" });
 
 describe("deployment verification policy", () => {
+  it("keeps Google Cloud resource existence separate from completed BigQuery jobs", () => {
+    expect(decideVerification({ startedAt: now, now, providerState: "succeeded", resources: [healthy("bucket"), gcpFinalizationResource("native-finishing")!] })).toMatchObject({ status: "running", verified: false });
+    expect(gcpFinalizationResource("gcp-failed")?.state).toBe("failed");
+    expect(gcpFinalizationResource("native")).toBeNull();
+  });
+
+  it("cannot mistake CloudFormation success for a completed AWS dataset deployment", () => {
+    for (const mode of ["cloudformation-provisioning", "cloudformation-finishing", "aws-native-finishing"]) {
+      expect(decideVerification({ startedAt: now, now, providerState: "succeeded", resources: [healthy("bucket"), awsFinalizationResource(mode)!] })).toMatchObject({ status: "running", verified: false });
+    }
+    expect(awsFinalizationResource("aws-failed")?.state).toBe("failed");
+    expect(awsFinalizationResource("cloudformation")).toBeNull();
+  });
+
   it("expires the finalization lease independently of status polling", () => {
     expect(azureFinalizationLeaseExpired(new Date(now - 21 * 60_000).toISOString(), now)).toBe(true);
     expect(azureFinalizationLeaseExpired(new Date(now - 60_000).toISOString(), now)).toBe(false);

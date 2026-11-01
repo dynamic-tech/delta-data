@@ -117,7 +117,7 @@ export function buildActionsWorkflow(spec: DeploySpec): string {
       jobs: {
         deploy: {
           "runs-on": "ubuntu-latest",
-          env: { AWS_REGION: spec.region },
+          env: { AWS_REGION: spec.region, SOURCE_FILE: spec.sourceFile ?? `${spec.bronze.table}.csv`, SOURCE_URI: `s3://${spec.bucket}/${spec.prefix}/${spec.bronze.table}/${spec.sourceFile ?? `${spec.bronze.table}.csv`}` },
           steps: [
             { uses: "actions/checkout@v4" },
             {
@@ -126,17 +126,15 @@ export function buildActionsWorkflow(spec: DeploySpec): string {
               with: {
                 "aws-access-key-id": "${{ secrets.AWS_ACCESS_KEY_ID }}",
                 "aws-secret-access-key": "${{ secrets.AWS_SECRET_ACCESS_KEY }}",
+                "aws-session-token": "${{ secrets.AWS_SESSION_TOKEN }}",
                 "aws-region": spec.region,
               },
             },
             {
-              name: "Deploy CloudFormation stack",
-              run: `aws cloudformation deploy \\\n  --stack-name ${name} \\\n  --template-file yaml/cloudformation.yaml \\\n  --capabilities CAPABILITY_NAMED_IAM`,
+              name: "Download the previously landed source",
+              run: 'aws s3 cp "$SOURCE_URI" "$SOURCE_FILE"',
             },
-            ...spec.steps.map((s) => ({
-              name: `Run ${s.layer} step ${s.id}`,
-              run: `aws athena start-query-execution \\\n  --query-string "$(cat yaml/sql/${s.id}_${s.target.table}.sql)" \\\n  --query-execution-context Database=${s.target.database} \\\n  --result-configuration OutputLocation=s3://${spec.bucket}/athena-results/`,
-            })),
+            { name: "Land source, run and verify the pipeline", run: "bash deploy.sh" },
           ],
         },
       },
@@ -150,7 +148,7 @@ export function buildActionsWorkflow(spec: DeploySpec): string {
       jobs: {
         deploy: {
           "runs-on": "ubuntu-latest",
-          env: { GCP_PROJECT: spec.gcpProjectId ?? "${{ secrets.GCP_PROJECT_ID }}", GCP_LOCATION: spec.region },
+          env: { GCP_PROJECT: spec.gcpProjectId ?? "${{ secrets.GCP_PROJECT_ID }}", GCP_LOCATION: spec.region, SOURCE_FILE: spec.sourceFile ?? `${spec.bronze.table}.csv`, SOURCE_URI: `gs://${spec.bucket}/${spec.prefix}/${spec.bronze.table}/${spec.sourceFile ?? `${spec.bronze.table}.csv`}`, PIPELINE_SERVICE_ACCOUNT: "${{ secrets.GCP_PIPELINE_SERVICE_ACCOUNT }}" },
           steps: [
             { uses: "actions/checkout@v4" },
             {
@@ -160,20 +158,10 @@ export function buildActionsWorkflow(spec: DeploySpec): string {
             },
             { name: "Set up gcloud", uses: "google-github-actions/setup-gcloud@v2" },
             {
-              name: "Create storage and datasets",
-              run: `gcloud storage buckets create gs://${spec.bucket} --location="$GCP_LOCATION" --uniform-bucket-level-access || true\n${[
-                spec.bronze.database,
-                spec.silver?.database,
-                spec.gold?.database,
-              ]
-                .filter(Boolean)
-                .map((d) => `bq --location="$GCP_LOCATION" mk --dataset "$GCP_PROJECT:${d}" || true`)
-                .join("\n")}`,
+              name: "Download the previously landed source",
+              run: 'gcloud storage cp "$SOURCE_URI" "$SOURCE_FILE"',
             },
-            ...spec.steps.map((s) => ({
-              name: `Run ${s.layer} step ${s.id}`,
-              run: `bq query --use_legacy_sql=false --location="$GCP_LOCATION" < yaml/sql/${s.id}_${s.target.table}.sql`,
-            })),
+            { name: "Land source, run and verify the pipeline", run: "bash deploy.sh" },
           ],
         },
       },

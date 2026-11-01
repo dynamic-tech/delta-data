@@ -24,6 +24,23 @@ const spec: DeploySpec = {
 };
 
 describe("provider-native deployment templates", () => {
+  it("schedules the complete AWS pipeline with synchronous Athena tasks", () => {
+    const template = buildCloudFormationTemplate({ ...spec, scheduleCron: "30 8 * * 1,5" }) as { Resources: Record<string, { Properties: { ScheduleExpression?: string; Definition?: { States: Record<string, { Resource: string }> } } }> };
+    expect(template.Resources.PipelineSchedule.Properties.ScheduleExpression).toBe("cron(30 8 ? * MON,FRI *)");
+    const definition = template.Resources.PipelineStateMachine.Properties.Definition!;
+    expect(Object.keys(definition.States)).toHaveLength(spec.steps.length * 2 + 1);
+    expect(Object.values(definition.States).every((state) => state.Resource.endsWith(".sync"))).toBe(true);
+  });
+
+  it("references existing AWS resources without claiming CloudFormation ownership", () => {
+    const template = buildCloudFormationTemplate(spec, { bucket: true, databases: [spec.bronze.database], bronzeTable: true, workgroup: true }) as { Resources: Record<string, unknown>; Outputs: Record<string, { Value: unknown }> };
+    expect(template.Resources).not.toHaveProperty("DataLakeBucket");
+    expect(template.Resources).not.toHaveProperty("GlueDatabase0");
+    expect(template.Resources).not.toHaveProperty("BronzeTable");
+    expect(template.Resources).not.toHaveProperty("AthenaWorkgroup");
+    expect(template.Outputs.BucketName.Value).toBe(spec.bucket);
+  });
+
   it("names deployments deterministically", () => {
     expect(deploymentName(spec)).toBe("delta-orders-2026");
   });

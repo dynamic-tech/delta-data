@@ -161,11 +161,21 @@ const FIXES: Record<string, { fix: string; retryable?: boolean }> = {
 export function parseAzureError(body: unknown, status?: number): AzureErrorInfo {
   const flat: Array<{ code?: string; message?: string }> = [];
   const walk = (e: unknown) => {
+    if (typeof e === "string") {
+      try {
+        walk(JSON.parse(e));
+      } catch {
+        flat.push({ message: e });
+      }
+      return;
+    }
     if (!e || typeof e !== "object") return;
     const o = e as Record<string, unknown>;
     const err = (o["error"] ?? o) as Record<string, unknown>;
     if (err["code"] || err["message"]) flat.push({ code: err["code"] as string, message: err["message"] as string });
-    for (const d of (err["details"] as unknown[]) ?? []) walk(d);
+    if (Array.isArray(err["details"])) for (const detail of err["details"]) walk(detail);
+    if (err["innererror"]) walk(err["innererror"]);
+    if (err["innerError"]) walk(err["innerError"]);
     if (typeof err["message"] === "string" && err["message"].trim().startsWith("{")) {
       try {
         walk(JSON.parse(err["message"]));

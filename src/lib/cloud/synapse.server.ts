@@ -153,7 +153,15 @@ export async function runPipelineAndWait(
     };
     status = String(info.status ?? "Unknown");
     message = info.message ? String(info.message) : null;
-    if (["Succeeded", "Failed", "Cancelled", "Cancelling"].includes(status)) break;
+    if (["Succeeded", "Failed", "Cancelled", "Canceled"].includes(status)) break;
+  }
+  if (["Failed", "Cancelled", "Canceled"].includes(status)) {
+    const activities = await devCall(target, token, "POST", `/pipelineruns/${runId}/queryActivityruns`, {
+      lastUpdatedAfter: new Date(started - 60_000).toISOString(),
+      lastUpdatedBefore: new Date(Date.now() + 60_000).toISOString(),
+    }) as { value?: Array<{ activityName?: string; error?: { message?: string } }> };
+    const errors = (activities.value ?? []).filter((activity) => activity.error?.message).map((activity) => `${activity.activityName ?? "activity"}: ${activity.error!.message}`);
+    if (errors.length) message = errors.join(" | ").slice(0, 1500);
   }
   return { runId, status, message, durationMs: Date.now() - started };
 }
@@ -166,8 +174,28 @@ export async function ensureScheduleTrigger(
   pipelineName: string,
   cron: string,
 ) {
-  await devCall(target, token, "PUT", `/triggers/${triggerName}`, triggerDef(triggerName, pipelineName, cron));
+  const definition = triggerDef(triggerName, pipelineName, cron);
+  const path = `/triggers/${triggerName}`;
+  const existing = await fetch(`${devHost(target.workspace)}${path}?api-version=2020-12-01`, { headers: { authorization: `Bearer ${token}` } });
+  if (!existing.ok && existing.status !== 404) throw new Error(`Reading Synapse trigger ${triggerName} failed (${existing.status}): ${(await bodyText(existing)).slice(0, 500)}`);
+  const waitForState = async (expected: string) => {
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const trigger = await devCall(target, token, "GET", path) as { properties?: { runtimeState?: string } };
+      if (trigger.properties?.runtimeState === expected) return;
+      await sleep(2000);
+    }
+    throw new Error(`Synapse trigger ${triggerName} did not reach ${expected} within one minute.`);
+  };
+  if (existing.ok) {
+    const trigger = await existing.json() as { properties?: { runtimeState?: string } };
+    if (trigger.properties?.runtimeState !== "Stopped") {
+      await devCall(target, token, "POST", `${path}/stop`, undefined);
+      await waitForState("Stopped");
+    }
+  }
+  await devCall(target, token, "PUT", path, definition);
   await devCall(target, token, "POST", `/triggers/${triggerName}/start`, undefined);
+  await waitForState("Started");
   return triggerName;
 }
 

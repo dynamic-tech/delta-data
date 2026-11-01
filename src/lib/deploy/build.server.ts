@@ -40,6 +40,7 @@ export async function buildDeployPackageFor(
     let watermarkColumn: string | null = null;
     let planId: string | null = null;
     let connectionId: string | null = null;
+    let azureConfig: Dict = {};
 
     if (data.loadRunId) {
       const { data: run, error } = await sb.from("load_runs").select("*").eq("id", data.loadRunId).single();
@@ -47,7 +48,7 @@ export async function buildDeployPackageFor(
       if (run.status !== "succeeded") {
         throw new Error("Deployment code is generated from a successful live load. This run has not succeeded yet.");
       }
-      provider = run.provider as typeof provider;
+      provider = run.provider as DeploySpec["provider"];
       target = (run.target ?? {}) as Dict;
       planId = run.plan_id;
       connectionId = run.connection_id;
@@ -82,6 +83,7 @@ export async function buildDeployPackageFor(
       if (match) {
         steps = (match.steps ?? []) as unknown as DeployStep[];
         const cfg = (match.config ?? {}) as Dict;
+        azureConfig = (cfg["azure"] ?? {}) as Dict;
         silver = (cfg["silver"] as typeof silver) ?? null;
         gold = (cfg["gold"] as typeof gold) ?? null;
         scheduleCron = match.schedule_cron;
@@ -92,10 +94,17 @@ export async function buildDeployPackageFor(
     } else {
       const { data: pipe, error } = await sb.from("pipelines").select("*").eq("id", data.pipelineId!).single();
       if (error) throw new Error(error.message);
-      provider = pipe.provider as typeof provider;
+      provider = pipe.provider as DeploySpec["provider"];
       planId = pipe.plan_id;
       connectionId = pipe.connection_id;
       const cfg = (pipe.config ?? {}) as Dict;
+      azureConfig = (cfg["azure"] ?? {}) as Dict;
+      target = {
+        bucket: cfg["bucket"],
+        prefix: cfg["prefix"],
+        account: azureConfig["storageAccount"],
+        resourceGroup: azureConfig["resourceGroup"],
+      };
       bronze = (cfg["bronze"] as typeof bronze) ?? bronze;
       silver = (cfg["silver"] as typeof silver) ?? null;
       gold = (cfg["gold"] as typeof gold) ?? null;
@@ -139,7 +148,20 @@ export async function buildDeployPackageFor(
       gcpProjectId: (target["projectId"] as string | undefined) ?? null,
       azureAccount: (target["account"] as string | undefined) ?? null,
       azureResourceGroup: (target["resourceGroup"] as string | undefined) ?? null,
+      azureKeyVault: (azureConfig["keyVault"] as string | undefined) ?? null,
+      azureSynapseWorkspace: (azureConfig["synapseWorkspace"] as string | undefined) ?? null,
     };
+
+    if (provider === "azure" && typeof target["location"] === "string") {
+      const location = new URL(target["location"]);
+      if (location.protocol === "abfss:" && location.hostname.endsWith(".dfs.core.windows.net")) {
+        spec.azureAccount = location.hostname.split(".")[0];
+        spec.bucket = decodeURIComponent(location.username);
+      }
+    }
+    if (provider === "azure" && !spec.azureAccount) {
+      spec.azureAccount = (azureConfig["storageAccount"] as string | undefined) ?? null;
+    }
 
     const files = buildDeploymentPackage(spec, data.format ?? "terraform");
 

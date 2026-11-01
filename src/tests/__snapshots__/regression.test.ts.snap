@@ -302,26 +302,27 @@ WITH (
   DATA_SOURCE = [delta_bronze_src],
   FILE_FORMAT = [csv_with_header]
 );",
-  "gold": "IF OBJECT_ID('delta_gold.dbo.orders_agg', 'U') IS NOT NULL DROP TABLE [delta_gold].[dbo].[orders_agg];
-SELECT * INTO [delta_gold].[dbo].[orders_agg] FROM (
+  "gold": "USE [delta_gold];
+IF OBJECT_ID(N'dbo.orders_agg', 'V') IS NOT NULL DROP VIEW [dbo].[orders_agg];
+EXEC(N'CREATE VIEW [dbo].[orders_agg] AS
 SELECT
     [order_id],
     [customer_id],
     SUM([quantity]) AS [sum_quantity],
     COUNT(*) AS [row_count]
 FROM [delta_silver].[dbo].[orders]
-GROUP BY [order_id], [customer_id]
-) AS g;",
+GROUP BY [order_id], [customer_id];');",
   "quality": "SELECT COUNT(*) AS metric FROM [delta_silver].[dbo].[orders] WHERE [order_id] IS NULL",
-  "silver": "IF OBJECT_ID('delta_silver.dbo.orders', 'U') IS NOT NULL DROP TABLE [delta_silver].[dbo].[orders];
-SELECT * INTO [delta_silver].[dbo].[orders] FROM (
+  "silver": "USE [delta_silver];
+IF OBJECT_ID(N'dbo.orders', 'V') IS NOT NULL DROP VIEW [dbo].[orders];
+EXEC(N'CREATE VIEW [dbo].[orders] AS
 WITH typed AS (
   SELECT
-    NULLIF(LTRIM(RTRIM(CAST([order_id] AS NVARCHAR(4000)))), '') AS [order_id],
-    NULLIF(LTRIM(RTRIM(CAST([customer_id] AS NVARCHAR(4000)))), '') AS [customer_id],
-    NULLIF(LTRIM(RTRIM(CAST([order_date] AS NVARCHAR(4000)))), '') AS [order_date],
-    NULLIF(LTRIM(RTRIM(CAST([region] AS NVARCHAR(4000)))), '') AS [region],
-    NULLIF(LTRIM(RTRIM(CAST([channel] AS NVARCHAR(4000)))), '') AS [channel],
+    NULLIF(LTRIM(RTRIM(CAST([order_id] AS NVARCHAR(4000)))), '''') AS [order_id],
+    NULLIF(LTRIM(RTRIM(CAST([customer_id] AS NVARCHAR(4000)))), '''') AS [customer_id],
+    NULLIF(LTRIM(RTRIM(CAST([order_date] AS NVARCHAR(4000)))), '''') AS [order_date],
+    NULLIF(LTRIM(RTRIM(CAST([region] AS NVARCHAR(4000)))), '''') AS [region],
+    NULLIF(LTRIM(RTRIM(CAST([channel] AS NVARCHAR(4000)))), '''') AS [channel],
     TRY_CAST([quantity] AS FLOAT) AS [quantity],
     TRY_CAST([unit_price] AS FLOAT) AS [unit_price]
   FROM [delta_bronze].[dbo].[orders]
@@ -331,8 +332,7 @@ WITH typed AS (
 )
 SELECT [order_id], [customer_id], [order_date], [region], [channel], [quantity], [unit_price], SYSUTCDATETIME() AS _silver_loaded_at
 FROM ranked
-WHERE _rn = 1
-) AS s;",
+WHERE _rn = 1;');",
 }
 `;
 
@@ -729,26 +729,27 @@ WITH (
   DATA_SOURCE = [delta_bronze_src],
   FILE_FORMAT = [csv_with_header]
 );",
-  "gold": "IF OBJECT_ID('delta_gold.dbo.orders_agg', 'U') IS NOT NULL DROP TABLE [delta_gold].[dbo].[orders_agg];
-SELECT * INTO [delta_gold].[dbo].[orders_agg] FROM (
+  "gold": "USE [delta_gold];
+IF OBJECT_ID(N'dbo.orders_agg', 'V') IS NOT NULL DROP VIEW [dbo].[orders_agg];
+EXEC(N'CREATE VIEW [dbo].[orders_agg] AS
 SELECT
     [order_id],
     [customer_id],
     SUM([quantity]) AS [sum_quantity],
     COUNT(*) AS [row_count]
 FROM [delta_silver].[dbo].[orders]
-GROUP BY [order_id], [customer_id]
-) AS g;",
+GROUP BY [order_id], [customer_id];');",
   "quality": "SELECT COUNT(*) AS metric FROM [delta_silver].[dbo].[orders] WHERE [order_id] IS NULL",
-  "silver": "IF OBJECT_ID('delta_silver.dbo.orders', 'U') IS NOT NULL DROP TABLE [delta_silver].[dbo].[orders];
-SELECT * INTO [delta_silver].[dbo].[orders] FROM (
+  "silver": "USE [delta_silver];
+IF OBJECT_ID(N'dbo.orders', 'V') IS NOT NULL DROP VIEW [dbo].[orders];
+EXEC(N'CREATE VIEW [dbo].[orders] AS
 WITH typed AS (
   SELECT
-    NULLIF(LTRIM(RTRIM(CAST([order_id] AS NVARCHAR(4000)))), '') AS [order_id],
-    NULLIF(LTRIM(RTRIM(CAST([customer_id] AS NVARCHAR(4000)))), '') AS [customer_id],
-    NULLIF(LTRIM(RTRIM(CAST([order_date] AS NVARCHAR(4000)))), '') AS [order_date],
-    NULLIF(LTRIM(RTRIM(CAST([region] AS NVARCHAR(4000)))), '') AS [region],
-    NULLIF(LTRIM(RTRIM(CAST([channel] AS NVARCHAR(4000)))), '') AS [channel],
+    NULLIF(LTRIM(RTRIM(CAST([order_id] AS NVARCHAR(4000)))), '''') AS [order_id],
+    NULLIF(LTRIM(RTRIM(CAST([customer_id] AS NVARCHAR(4000)))), '''') AS [customer_id],
+    NULLIF(LTRIM(RTRIM(CAST([order_date] AS NVARCHAR(4000)))), '''') AS [order_date],
+    NULLIF(LTRIM(RTRIM(CAST([region] AS NVARCHAR(4000)))), '''') AS [region],
+    NULLIF(LTRIM(RTRIM(CAST([channel] AS NVARCHAR(4000)))), '''') AS [channel],
     TRY_CAST([quantity] AS FLOAT) AS [quantity],
     TRY_CAST([unit_price] AS FLOAT) AS [unit_price]
   FROM [delta_bronze].[dbo].[orders]
@@ -758,8 +759,7 @@ WITH typed AS (
 )
 SELECT [order_id], [customer_id], [order_date], [region], [channel], [quantity], [unit_price], SYSUTCDATETIME() AS _silver_loaded_at
 FROM ranked
-WHERE _rn = 1
-) AS s;",
+WHERE _rn = 1;');",
 }
 `;
 
@@ -1178,28 +1178,29 @@ WITH (
   DATA_SOURCE = [delta_bronze_src],
   FILE_FORMAT = [csv_with_header]
 );",
-  "gold": "IF OBJECT_ID('delta_gold.dbo.events_agg', 'U') IS NOT NULL DROP TABLE [delta_gold].[dbo].[events_agg];
-SELECT * INTO [delta_gold].[dbo].[events_agg] FROM (
+  "gold": "USE [delta_gold];
+IF OBJECT_ID(N'dbo.events_agg', 'V') IS NOT NULL DROP VIEW [dbo].[events_agg];
+EXEC(N'CREATE VIEW [dbo].[events_agg] AS
 SELECT
     [event_id],
     [session_id],
     SUM([duration_ms]) AS [sum_duration_ms],
     COUNT(*) AS [row_count]
 FROM [delta_silver].[dbo].[events]
-GROUP BY [event_id], [session_id]
-) AS g;",
+GROUP BY [event_id], [session_id];');",
   "quality": "SELECT COUNT(*) AS metric FROM [delta_silver].[dbo].[events] WHERE [event_id] IS NULL",
-  "silver": "IF OBJECT_ID('delta_silver.dbo.events', 'U') IS NOT NULL DROP TABLE [delta_silver].[dbo].[events];
-SELECT * INTO [delta_silver].[dbo].[events] FROM (
+  "silver": "USE [delta_silver];
+IF OBJECT_ID(N'dbo.events', 'V') IS NOT NULL DROP VIEW [dbo].[events];
+EXEC(N'CREATE VIEW [dbo].[events] AS
 WITH typed AS (
   SELECT
-    NULLIF(LTRIM(RTRIM(CAST([event_id] AS NVARCHAR(4000)))), '') AS [event_id],
-    NULLIF(LTRIM(RTRIM(CAST([session_id] AS NVARCHAR(4000)))), '') AS [session_id],
-    NULLIF(LTRIM(RTRIM(CAST([user_id] AS NVARCHAR(4000)))), '') AS [user_id],
-    NULLIF(LTRIM(RTRIM(CAST([event_ts] AS NVARCHAR(4000)))), '') AS [event_ts],
-    NULLIF(LTRIM(RTRIM(CAST([region] AS NVARCHAR(4000)))), '') AS [region],
-    NULLIF(LTRIM(RTRIM(CAST([page] AS NVARCHAR(4000)))), '') AS [page],
-    NULLIF(LTRIM(RTRIM(CAST([device] AS NVARCHAR(4000)))), '') AS [device],
+    NULLIF(LTRIM(RTRIM(CAST([event_id] AS NVARCHAR(4000)))), '''') AS [event_id],
+    NULLIF(LTRIM(RTRIM(CAST([session_id] AS NVARCHAR(4000)))), '''') AS [session_id],
+    NULLIF(LTRIM(RTRIM(CAST([user_id] AS NVARCHAR(4000)))), '''') AS [user_id],
+    NULLIF(LTRIM(RTRIM(CAST([event_ts] AS NVARCHAR(4000)))), '''') AS [event_ts],
+    NULLIF(LTRIM(RTRIM(CAST([region] AS NVARCHAR(4000)))), '''') AS [region],
+    NULLIF(LTRIM(RTRIM(CAST([page] AS NVARCHAR(4000)))), '''') AS [page],
+    NULLIF(LTRIM(RTRIM(CAST([device] AS NVARCHAR(4000)))), '''') AS [device],
     TRY_CAST([duration_ms] AS FLOAT) AS [duration_ms]
   FROM [delta_bronze].[dbo].[events]
 ), ranked AS (
@@ -1208,8 +1209,7 @@ WITH typed AS (
 )
 SELECT [event_id], [session_id], [user_id], [event_ts], [region], [page], [device], [duration_ms], SYSUTCDATETIME() AS _silver_loaded_at
 FROM ranked
-WHERE _rn = 1
-) AS s;",
+WHERE _rn = 1;');",
 }
 `;
 
@@ -1613,25 +1613,26 @@ WITH (
   DATA_SOURCE = [delta_bronze_src],
   FILE_FORMAT = [csv_with_header]
 );",
-  "gold": "IF OBJECT_ID('delta_gold.dbo.iot_agg', 'U') IS NOT NULL DROP TABLE [delta_gold].[dbo].[iot_agg];
-SELECT * INTO [delta_gold].[dbo].[iot_agg] FROM (
+  "gold": "USE [delta_gold];
+IF OBJECT_ID(N'dbo.iot_agg', 'V') IS NOT NULL DROP VIEW [dbo].[iot_agg];
+EXEC(N'CREATE VIEW [dbo].[iot_agg] AS
 SELECT
     [reading_id],
     [device_id],
     SUM([temperature_c]) AS [sum_temperature_c],
     COUNT(*) AS [row_count]
 FROM [delta_silver].[dbo].[iot]
-GROUP BY [reading_id], [device_id]
-) AS g;",
+GROUP BY [reading_id], [device_id];');",
   "quality": "SELECT COUNT(*) AS metric FROM [delta_silver].[dbo].[iot] WHERE [reading_id] IS NULL",
-  "silver": "IF OBJECT_ID('delta_silver.dbo.iot', 'U') IS NOT NULL DROP TABLE [delta_silver].[dbo].[iot];
-SELECT * INTO [delta_silver].[dbo].[iot] FROM (
+  "silver": "USE [delta_silver];
+IF OBJECT_ID(N'dbo.iot', 'V') IS NOT NULL DROP VIEW [dbo].[iot];
+EXEC(N'CREATE VIEW [dbo].[iot] AS
 WITH typed AS (
   SELECT
-    NULLIF(LTRIM(RTRIM(CAST([reading_id] AS NVARCHAR(4000)))), '') AS [reading_id],
-    NULLIF(LTRIM(RTRIM(CAST([device_id] AS NVARCHAR(4000)))), '') AS [device_id],
-    NULLIF(LTRIM(RTRIM(CAST([reading_ts] AS NVARCHAR(4000)))), '') AS [reading_ts],
-    NULLIF(LTRIM(RTRIM(CAST([region] AS NVARCHAR(4000)))), '') AS [region],
+    NULLIF(LTRIM(RTRIM(CAST([reading_id] AS NVARCHAR(4000)))), '''') AS [reading_id],
+    NULLIF(LTRIM(RTRIM(CAST([device_id] AS NVARCHAR(4000)))), '''') AS [device_id],
+    NULLIF(LTRIM(RTRIM(CAST([reading_ts] AS NVARCHAR(4000)))), '''') AS [reading_ts],
+    NULLIF(LTRIM(RTRIM(CAST([region] AS NVARCHAR(4000)))), '''') AS [region],
     TRY_CAST([temperature_c] AS FLOAT) AS [temperature_c],
     TRY_CAST([humidity_pct] AS FLOAT) AS [humidity_pct]
   FROM [delta_bronze].[dbo].[iot]
@@ -1641,8 +1642,7 @@ WITH typed AS (
 )
 SELECT [reading_id], [device_id], [reading_ts], [region], [temperature_c], [humidity_pct], SYSUTCDATETIME() AS _silver_loaded_at
 FROM ranked
-WHERE _rn = 1
-) AS s;",
+WHERE _rn = 1;');",
 }
 `;
 
@@ -2045,26 +2045,27 @@ WITH (
   DATA_SOURCE = [delta_bronze_src],
   FILE_FORMAT = [csv_with_header]
 );",
-  "gold": "IF OBJECT_ID('delta_gold.dbo.finance_agg', 'U') IS NOT NULL DROP TABLE [delta_gold].[dbo].[finance_agg];
-SELECT * INTO [delta_gold].[dbo].[finance_agg] FROM (
+  "gold": "USE [delta_gold];
+IF OBJECT_ID(N'dbo.finance_agg', 'V') IS NOT NULL DROP VIEW [dbo].[finance_agg];
+EXEC(N'CREATE VIEW [dbo].[finance_agg] AS
 SELECT
     [txn_id],
     [account_id],
     SUM([amount]) AS [sum_amount],
     COUNT(*) AS [row_count]
 FROM [delta_silver].[dbo].[finance]
-GROUP BY [txn_id], [account_id]
-) AS g;",
+GROUP BY [txn_id], [account_id];');",
   "quality": "SELECT COUNT(*) AS metric FROM [delta_silver].[dbo].[finance] WHERE [txn_id] IS NULL",
-  "silver": "IF OBJECT_ID('delta_silver.dbo.finance', 'U') IS NOT NULL DROP TABLE [delta_silver].[dbo].[finance];
-SELECT * INTO [delta_silver].[dbo].[finance] FROM (
+  "silver": "USE [delta_silver];
+IF OBJECT_ID(N'dbo.finance', 'V') IS NOT NULL DROP VIEW [dbo].[finance];
+EXEC(N'CREATE VIEW [dbo].[finance] AS
 WITH typed AS (
   SELECT
-    NULLIF(LTRIM(RTRIM(CAST([txn_id] AS NVARCHAR(4000)))), '') AS [txn_id],
-    NULLIF(LTRIM(RTRIM(CAST([account_id] AS NVARCHAR(4000)))), '') AS [account_id],
-    NULLIF(LTRIM(RTRIM(CAST([posted_date] AS NVARCHAR(4000)))), '') AS [posted_date],
-    NULLIF(LTRIM(RTRIM(CAST([region] AS NVARCHAR(4000)))), '') AS [region],
-    NULLIF(LTRIM(RTRIM(CAST([currency] AS NVARCHAR(4000)))), '') AS [currency],
+    NULLIF(LTRIM(RTRIM(CAST([txn_id] AS NVARCHAR(4000)))), '''') AS [txn_id],
+    NULLIF(LTRIM(RTRIM(CAST([account_id] AS NVARCHAR(4000)))), '''') AS [account_id],
+    NULLIF(LTRIM(RTRIM(CAST([posted_date] AS NVARCHAR(4000)))), '''') AS [posted_date],
+    NULLIF(LTRIM(RTRIM(CAST([region] AS NVARCHAR(4000)))), '''') AS [region],
+    NULLIF(LTRIM(RTRIM(CAST([currency] AS NVARCHAR(4000)))), '''') AS [currency],
     TRY_CAST([amount] AS FLOAT) AS [amount],
     TRY_CAST([balance_after] AS FLOAT) AS [balance_after]
   FROM [delta_bronze].[dbo].[finance]
@@ -2074,8 +2075,7 @@ WITH typed AS (
 )
 SELECT [txn_id], [account_id], [posted_date], [region], [currency], [amount], [balance_after], SYSUTCDATETIME() AS _silver_loaded_at
 FROM ranked
-WHERE _rn = 1
-) AS s;",
+WHERE _rn = 1;');",
 }
 `;
 
@@ -2532,36 +2532,37 @@ WITH (
   DATA_SOURCE = [delta_bronze_src],
   FILE_FORMAT = [csv_with_header]
 );",
-  "gold": "IF OBJECT_ID('delta_gold.dbo.wide_events_agg', 'U') IS NOT NULL DROP TABLE [delta_gold].[dbo].[wide_events_agg];
-SELECT * INTO [delta_gold].[dbo].[wide_events_agg] FROM (
+  "gold": "USE [delta_gold];
+IF OBJECT_ID(N'dbo.wide_events_agg', 'V') IS NOT NULL DROP VIEW [dbo].[wide_events_agg];
+EXEC(N'CREATE VIEW [dbo].[wide_events_agg] AS
 SELECT
     [event_uid],
     [trace_id],
     SUM([latency_ms]) AS [sum_latency_ms],
     COUNT(*) AS [row_count]
 FROM [delta_silver].[dbo].[wide_events]
-GROUP BY [event_uid], [trace_id]
-) AS g;",
+GROUP BY [event_uid], [trace_id];');",
   "quality": "SELECT COUNT(*) AS metric FROM [delta_silver].[dbo].[wide_events] WHERE [event_uid] IS NULL",
-  "silver": "IF OBJECT_ID('delta_silver.dbo.wide_events', 'U') IS NOT NULL DROP TABLE [delta_silver].[dbo].[wide_events];
-SELECT * INTO [delta_silver].[dbo].[wide_events] FROM (
+  "silver": "USE [delta_silver];
+IF OBJECT_ID(N'dbo.wide_events', 'V') IS NOT NULL DROP VIEW [dbo].[wide_events];
+EXEC(N'CREATE VIEW [dbo].[wide_events] AS
 WITH typed AS (
   SELECT
-    NULLIF(LTRIM(RTRIM(CAST([event_uid] AS NVARCHAR(4000)))), '') AS [event_uid],
-    NULLIF(LTRIM(RTRIM(CAST([trace_id] AS NVARCHAR(4000)))), '') AS [trace_id],
-    NULLIF(LTRIM(RTRIM(CAST([session_id] AS NVARCHAR(4000)))), '') AS [session_id],
-    NULLIF(LTRIM(RTRIM(CAST([user_id] AS NVARCHAR(4000)))), '') AS [user_id],
-    NULLIF(LTRIM(RTRIM(CAST([account_id] AS NVARCHAR(4000)))), '') AS [account_id],
-    NULLIF(LTRIM(RTRIM(CAST([event_ts] AS NVARCHAR(4000)))), '') AS [event_ts],
-    NULLIF(LTRIM(RTRIM(CAST([region] AS NVARCHAR(4000)))), '') AS [region],
-    NULLIF(LTRIM(RTRIM(CAST([availability_zone] AS NVARCHAR(4000)))), '') AS [availability_zone],
-    NULLIF(LTRIM(RTRIM(CAST([page_url] AS NVARCHAR(4000)))), '') AS [page_url],
-    NULLIF(LTRIM(RTRIM(CAST([referrer_host] AS NVARCHAR(4000)))), '') AS [referrer_host],
-    NULLIF(LTRIM(RTRIM(CAST([device] AS NVARCHAR(4000)))), '') AS [device],
-    NULLIF(LTRIM(RTRIM(CAST([os_version] AS NVARCHAR(4000)))), '') AS [os_version],
-    NULLIF(LTRIM(RTRIM(CAST([app_build] AS NVARCHAR(4000)))), '') AS [app_build],
-    NULLIF(LTRIM(RTRIM(CAST([experiment_variant] AS NVARCHAR(4000)))), '') AS [experiment_variant],
-    NULLIF(LTRIM(RTRIM(CAST([schema_version] AS NVARCHAR(4000)))), '') AS [schema_version],
+    NULLIF(LTRIM(RTRIM(CAST([event_uid] AS NVARCHAR(4000)))), '''') AS [event_uid],
+    NULLIF(LTRIM(RTRIM(CAST([trace_id] AS NVARCHAR(4000)))), '''') AS [trace_id],
+    NULLIF(LTRIM(RTRIM(CAST([session_id] AS NVARCHAR(4000)))), '''') AS [session_id],
+    NULLIF(LTRIM(RTRIM(CAST([user_id] AS NVARCHAR(4000)))), '''') AS [user_id],
+    NULLIF(LTRIM(RTRIM(CAST([account_id] AS NVARCHAR(4000)))), '''') AS [account_id],
+    NULLIF(LTRIM(RTRIM(CAST([event_ts] AS NVARCHAR(4000)))), '''') AS [event_ts],
+    NULLIF(LTRIM(RTRIM(CAST([region] AS NVARCHAR(4000)))), '''') AS [region],
+    NULLIF(LTRIM(RTRIM(CAST([availability_zone] AS NVARCHAR(4000)))), '''') AS [availability_zone],
+    NULLIF(LTRIM(RTRIM(CAST([page_url] AS NVARCHAR(4000)))), '''') AS [page_url],
+    NULLIF(LTRIM(RTRIM(CAST([referrer_host] AS NVARCHAR(4000)))), '''') AS [referrer_host],
+    NULLIF(LTRIM(RTRIM(CAST([device] AS NVARCHAR(4000)))), '''') AS [device],
+    NULLIF(LTRIM(RTRIM(CAST([os_version] AS NVARCHAR(4000)))), '''') AS [os_version],
+    NULLIF(LTRIM(RTRIM(CAST([app_build] AS NVARCHAR(4000)))), '''') AS [app_build],
+    NULLIF(LTRIM(RTRIM(CAST([experiment_variant] AS NVARCHAR(4000)))), '''') AS [experiment_variant],
+    NULLIF(LTRIM(RTRIM(CAST([schema_version] AS NVARCHAR(4000)))), '''') AS [schema_version],
     TRY_CAST([latency_ms] AS FLOAT) AS [latency_ms],
     TRY_CAST([payload_bytes] AS FLOAT) AS [payload_bytes],
     TRY_CAST([revenue_usd] AS FLOAT) AS [revenue_usd]
@@ -2572,8 +2573,7 @@ WITH typed AS (
 )
 SELECT [event_uid], [trace_id], [session_id], [user_id], [account_id], [event_ts], [region], [availability_zone], [page_url], [referrer_host], [device], [os_version], [app_build], [experiment_variant], [schema_version], [latency_ms], [payload_bytes], [revenue_usd], SYSUTCDATETIME() AS _silver_loaded_at
 FROM ranked
-WHERE _rn = 1
-) AS s;",
+WHERE _rn = 1;');",
 }
 `;
 
@@ -3047,25 +3047,26 @@ WITH (
   DATA_SOURCE = [delta_bronze_src],
   FILE_FORMAT = [csv_with_header]
 );",
-  "gold": "IF OBJECT_ID('delta_gold.dbo.iot_agg', 'U') IS NOT NULL DROP TABLE [delta_gold].[dbo].[iot_agg];
-SELECT * INTO [delta_gold].[dbo].[iot_agg] FROM (
+  "gold": "USE [delta_gold];
+IF OBJECT_ID(N'dbo.iot_agg', 'V') IS NOT NULL DROP VIEW [dbo].[iot_agg];
+EXEC(N'CREATE VIEW [dbo].[iot_agg] AS
 SELECT
     [reading_id],
     [device_id],
     SUM([temperature_c]) AS [sum_temperature_c],
     COUNT(*) AS [row_count]
 FROM [delta_silver].[dbo].[iot]
-GROUP BY [reading_id], [device_id]
-) AS g;",
+GROUP BY [reading_id], [device_id];');",
   "quality": "SELECT COUNT(*) AS metric FROM [delta_silver].[dbo].[iot] WHERE [reading_id] IS NULL",
-  "silver": "IF OBJECT_ID('delta_silver.dbo.iot', 'U') IS NOT NULL DROP TABLE [delta_silver].[dbo].[iot];
-SELECT * INTO [delta_silver].[dbo].[iot] FROM (
+  "silver": "USE [delta_silver];
+IF OBJECT_ID(N'dbo.iot', 'V') IS NOT NULL DROP VIEW [dbo].[iot];
+EXEC(N'CREATE VIEW [dbo].[iot] AS
 WITH typed AS (
   SELECT
-    NULLIF(LTRIM(RTRIM(CAST([reading_id] AS NVARCHAR(4000)))), '') AS [reading_id],
-    NULLIF(LTRIM(RTRIM(CAST([device_id] AS NVARCHAR(4000)))), '') AS [device_id],
-    NULLIF(LTRIM(RTRIM(CAST([reading_ts] AS NVARCHAR(4000)))), '') AS [reading_ts],
-    NULLIF(LTRIM(RTRIM(CAST([region] AS NVARCHAR(4000)))), '') AS [region],
+    NULLIF(LTRIM(RTRIM(CAST([reading_id] AS NVARCHAR(4000)))), '''') AS [reading_id],
+    NULLIF(LTRIM(RTRIM(CAST([device_id] AS NVARCHAR(4000)))), '''') AS [device_id],
+    NULLIF(LTRIM(RTRIM(CAST([reading_ts] AS NVARCHAR(4000)))), '''') AS [reading_ts],
+    NULLIF(LTRIM(RTRIM(CAST([region] AS NVARCHAR(4000)))), '''') AS [region],
     TRY_CAST([temperature_c] AS FLOAT) AS [temperature_c],
     TRY_CAST([humidity_pct] AS FLOAT) AS [humidity_pct]
   FROM [delta_bronze].[dbo].[iot]
@@ -3075,8 +3076,7 @@ WITH typed AS (
 )
 SELECT [reading_id], [device_id], [reading_ts], [region], [temperature_c], [humidity_pct], SYSUTCDATETIME() AS _silver_loaded_at
 FROM ranked
-WHERE _rn = 1
-) AS s;",
+WHERE _rn = 1;');",
 }
 `;
 
@@ -3479,26 +3479,27 @@ WITH (
   DATA_SOURCE = [delta_bronze_src],
   FILE_FORMAT = [csv_with_header]
 );",
-  "gold": "IF OBJECT_ID('delta_gold.dbo.finance_agg', 'U') IS NOT NULL DROP TABLE [delta_gold].[dbo].[finance_agg];
-SELECT * INTO [delta_gold].[dbo].[finance_agg] FROM (
+  "gold": "USE [delta_gold];
+IF OBJECT_ID(N'dbo.finance_agg', 'V') IS NOT NULL DROP VIEW [dbo].[finance_agg];
+EXEC(N'CREATE VIEW [dbo].[finance_agg] AS
 SELECT
     [txn_id],
     [account_id],
     SUM([amount]) AS [sum_amount],
     COUNT(*) AS [row_count]
 FROM [delta_silver].[dbo].[finance]
-GROUP BY [txn_id], [account_id]
-) AS g;",
+GROUP BY [txn_id], [account_id];');",
   "quality": "SELECT COUNT(*) AS metric FROM [delta_silver].[dbo].[finance] WHERE [txn_id] IS NULL",
-  "silver": "IF OBJECT_ID('delta_silver.dbo.finance', 'U') IS NOT NULL DROP TABLE [delta_silver].[dbo].[finance];
-SELECT * INTO [delta_silver].[dbo].[finance] FROM (
+  "silver": "USE [delta_silver];
+IF OBJECT_ID(N'dbo.finance', 'V') IS NOT NULL DROP VIEW [dbo].[finance];
+EXEC(N'CREATE VIEW [dbo].[finance] AS
 WITH typed AS (
   SELECT
-    NULLIF(LTRIM(RTRIM(CAST([txn_id] AS NVARCHAR(4000)))), '') AS [txn_id],
-    NULLIF(LTRIM(RTRIM(CAST([account_id] AS NVARCHAR(4000)))), '') AS [account_id],
-    NULLIF(LTRIM(RTRIM(CAST([posted_date] AS NVARCHAR(4000)))), '') AS [posted_date],
-    NULLIF(LTRIM(RTRIM(CAST([region] AS NVARCHAR(4000)))), '') AS [region],
-    NULLIF(LTRIM(RTRIM(CAST([currency] AS NVARCHAR(4000)))), '') AS [currency],
+    NULLIF(LTRIM(RTRIM(CAST([txn_id] AS NVARCHAR(4000)))), '''') AS [txn_id],
+    NULLIF(LTRIM(RTRIM(CAST([account_id] AS NVARCHAR(4000)))), '''') AS [account_id],
+    NULLIF(LTRIM(RTRIM(CAST([posted_date] AS NVARCHAR(4000)))), '''') AS [posted_date],
+    NULLIF(LTRIM(RTRIM(CAST([region] AS NVARCHAR(4000)))), '''') AS [region],
+    NULLIF(LTRIM(RTRIM(CAST([currency] AS NVARCHAR(4000)))), '''') AS [currency],
     TRY_CAST([amount] AS FLOAT) AS [amount],
     TRY_CAST([balance_after] AS FLOAT) AS [balance_after]
   FROM [delta_bronze].[dbo].[finance]
@@ -3508,8 +3509,7 @@ WITH typed AS (
 )
 SELECT [txn_id], [account_id], [posted_date], [region], [currency], [amount], [balance_after], SYSUTCDATETIME() AS _silver_loaded_at
 FROM ranked
-WHERE _rn = 1
-) AS s;",
+WHERE _rn = 1;');",
 }
 `;
 

@@ -465,12 +465,6 @@ resource "azurerm_storage_account" "lake" {
   min_tls_version          = "TLS1_2"
 }
 
-resource "azurerm_storage_container" "lake" {
-  name                  = var.bucket_name
-  storage_account_name  = azurerm_storage_account.lake.name
-  container_access_type = "private"
-}
-
 resource "azurerm_synapse_workspace" "ws" {
   name                                 = var.synapse_workspace
   resource_group_name                  = azurerm_resource_group.rg.name
@@ -483,8 +477,17 @@ resource "azurerm_synapse_workspace" "ws" {
 }
 
 resource "azurerm_storage_data_lake_gen2_filesystem" "fs" {
-  name               = "${spec.prefix}"
+  name               = var.bucket_name
   storage_account_id = azurerm_storage_account.lake.id
+}
+
+data "azurerm_client_config" "current" {}
+
+resource "azurerm_synapse_workspace_aad_admin" "pipeline" {
+  synapse_workspace_id = azurerm_synapse_workspace.ws.id
+  login                = azurerm_synapse_workspace.ws.name
+  object_id            = azurerm_synapse_workspace.ws.identity[0].principal_id
+  tenant_id            = data.azurerm_client_config.current.tenant_id
 }
 
 # principal_id is the managed identity's OBJECT id (not a client/app id).
@@ -493,7 +496,6 @@ resource "azurerm_role_assignment" "synapse_storage" {
   scope                            = azurerm_storage_account.lake.id
   role_definition_name             = "Storage Blob Data Contributor"
   principal_id                     = azurerm_synapse_workspace.ws.identity[0].principal_id
-  principal_type                   = "ServicePrincipal"
   skip_service_principal_aad_check = true
 }
 
@@ -522,7 +524,7 @@ resource "terraform_data" "synapse_pipeline" {
     filesha256("\${path.module}/../synapse/pipeline.json"),
     azurerm_synapse_workspace.ws.id,
   ]
-  depends_on = [azurerm_synapse_firewall_rule.allow_all, azurerm_role_assignment.synapse_storage]
+  depends_on = [azurerm_synapse_firewall_rule.allow_all, azurerm_role_assignment.synapse_storage, azurerm_synapse_workspace_aad_admin.pipeline]
 
   provisioner "local-exec" {
     working_dir = "\${path.module}/.."
@@ -594,7 +596,7 @@ variable "sql_admin_password" {
     {
       filename: "outputs.tf",
       content: `output "storage_account" { value = azurerm_storage_account.lake.name }
-output "container" { value = azurerm_storage_container.lake.name }
+output "container" { value = azurerm_storage_data_lake_gen2_filesystem.fs.name }
 output "synapse_workspace" { value = azurerm_synapse_workspace.ws.name }
 `,
     },

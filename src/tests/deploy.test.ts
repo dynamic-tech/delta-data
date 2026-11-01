@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildCliScript, buildDeploymentPackage, buildTerraformProject, type DeploySpec } from "@/lib/deploy/package";
+import { buildArmTemplate } from "@/lib/deploy/templates";
 
 const spec = (provider: DeploySpec["provider"]): DeploySpec => ({
   provider,
@@ -45,6 +46,40 @@ const spec = (provider: DeploySpec["provider"]): DeploySpec => ({
 const providers: DeploySpec["provider"][] = ["aws", "gcp", "azure"];
 
 describe("deployment package", () => {
+  it("orders Synapse after its filesystem and emits whole ARM role-name expressions", () => {
+    const template = buildArmTemplate(spec("azure"), { storageAccount: "deltaorders", keyVault: "delta-orders-kv", synapseWorkspace: "delta-orders-syn" });
+    const resources = template.resources as Array<{ type: string; name: string; scope?: string; dependsOn?: string[]; properties: Record<string, unknown> }>;
+    const workspace = resources.find((resource) => resource.type === "Microsoft.Synapse/workspaces")!;
+    expect(workspace.properties.sqlAdministratorLoginPassword).toBe("[parameters('sqlAdministratorLoginPassword')]");
+    expect(template.parameters).toHaveProperty("sqlAdministratorLoginPassword.type", "securestring");
+    expect(resources.find((resource) => resource.type === "Microsoft.Synapse/workspaces/administrators")!.properties.sid).toContain("identity.principalId");
+    expect(workspace.dependsOn).toContain("[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', 'deltaorders', 'default', 'delta-orders')]");
+    const roles = resources.filter((resource) => resource.type.endsWith("roleAssignments"));
+    expect(roles).toHaveLength(2);
+    for (const role of roles) {
+      expect(role.type).toBe("Microsoft.Authorization/roleAssignments");
+      expect(role.name).toMatch(/^\[guid\(/);
+      expect(role.scope).toMatch(/^\[resourceId\(/);
+      expect(role.name).not.toContain("/[guid(");
+      expect(role.properties.principalType).toBe("ServicePrincipal");
+    }
+    expect(resources.find((resource) => resource.type === "Microsoft.KeyVault/vaults")!.properties.accessPolicies).toEqual([]);
+  });
+
+  it("uses the container independently of the object prefix without duplicate Terraform ownership", () => {
+    const azure = { ...spec("azure"), bucket: "uploads", prefix: "bronze/raw" };
+    const template = buildArmTemplate(azure, "deltaorders");
+    const resources = template.resources as Array<{ name: string }>;
+    expect(resources.some((resource) => resource.name === "deltaorders/default/uploads")).toBe(true);
+    expect(resources.some((resource) => resource.name.includes("bronze/raw"))).toBe(false);
+    const main = buildTerraformProject(azure).find((file) => file.filename === "main.tf")!.content;
+    expect(main).toContain('resource "azurerm_storage_data_lake_gen2_filesystem" "fs"');
+    expect(main).not.toContain('resource "azurerm_storage_container" "lake"');
+    expect(main).toContain("name               = var.bucket_name");
+    expect(main).not.toContain("principal_type");
+    expect(main).toContain('resource "azurerm_synapse_workspace_aad_admin" "pipeline"');
+  });
+
   for (const p of providers) {
     it(`generates a complete Terraform project for ${p}`, () => {
       const files = buildTerraformProject(spec(p));

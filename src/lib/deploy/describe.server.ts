@@ -15,6 +15,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { signedFetch, type AwsCreds } from "@/lib/cloud/sigv4.server";
 import { gcpAccessToken } from "@/lib/cloud/gcp.server";
+import { azureFinalizationResource } from "@/lib/deploy/verify";
 
 type Client = SupabaseClient<Database>;
 type Cred = Record<string, unknown>;
@@ -166,7 +167,7 @@ async function inspectAzure(args: { cred: Cred; deployment: string }): Promise<O
       unavailable: "Azure app registration missing",
     };
   }
-  const base = `https://management.azure.com/subscriptions/${subscription}/resourcegroups/${rg}/providers/Microsoft.Resources/deployments/${args.deployment}`;
+  const base = args.deployment.startsWith("/subscriptions/") ? `https://management.azure.com${args.deployment}` : `https://management.azure.com/subscriptions/${subscription}/resourcegroups/${rg}/providers/Microsoft.Resources/deployments/${args.deployment}`;
   const res = await fetch(`${base}?api-version=2021-04-01`, { headers: { authorization: `Bearer ${token}` } });
   const body = (await res.json().catch(() => ({}))) as {
     properties?: {
@@ -308,7 +309,7 @@ export async function inspectDeployment(args: {
 }): Promise<LiveDeployment> {
   const { data: dep } = await args.sb
     .from("cloud_deployments")
-    .select("id, workspace_id, provider, mode, status, connection_id, external_ref, project_name, resources")
+    .select("id, workspace_id, provider, mode, status, error, connection_id, external_ref, project_name, resources")
     .eq("id", args.deploymentId)
     .maybeSingle();
   if (!dep) throw new Error("Deployment not found");
@@ -363,6 +364,17 @@ export async function inspectDeployment(args: {
     } else if (dep.provider === "azure") {
       const name = (dep.external_ref as string | null) ?? recorded.find((r) => r.kind === "arm-deployment")?.id ?? (dep.project_name as string);
       live = await inspectAzure({ cred, deployment: name });
+      const finalization = azureFinalizationResource(dep.mode);
+      if (finalization) {
+        live.resources.push(finalization);
+        if (dep.mode === "arm-failed") {
+          live.status = "failed";
+          live.detail = dep.error;
+        } else if (live.status === "succeeded") {
+          live.status = "running";
+          live.detail = "ARM completed; dataset landing and Synapse execution have not finished yet.";
+        }
+      }
     } else {
       live = await inspectGcp({ cred, projectId: (dep.external_ref as string | null) ?? "", recorded });
     }

@@ -60,6 +60,9 @@ function castExpr(dialect: Dialect, col: Col) {
     } as Record<string, ColType>
   )[String(col.type).toLowerCase()] ?? "string";
   const t = target[normalized][dialect];
+  if (dialect === "synapse" && normalized === "boolean") {
+    return `CASE LOWER(LTRIM(RTRIM(CAST(${id} AS VARCHAR(10))))) WHEN 'true' THEN CAST(1 AS BIT) WHEN 'false' THEN CAST(0 AS BIT) ELSE TRY_CAST(${id} AS BIT) END AS ${id}`;
+  }
   if (dialect === "bigquery") return `SAFE_CAST(${id} AS ${t}) AS ${id}`;
   if (dialect === "athena") return `TRY_CAST(${id} AS ${t}) AS ${id}`;
   return `TRY_CAST(${id} AS ${t}) AS ${id}`;
@@ -68,6 +71,20 @@ function castExpr(dialect: Dialect, col: Col) {
 function nowExpr(dialect: Dialect) {
   if (dialect === "synapse") return "SYSUTCDATETIME()";
   return "CURRENT_TIMESTAMP";
+}
+
+function serverlessView(target: { database: string; table: string }, query: string) {
+  const view = `[dbo].${quoteIdent("synapse", target.table)}`;
+  const objectName = `dbo.${target.table}`.replace(/'/g, "''");
+  const definition = `CREATE VIEW ${view} AS\n${query};`.replace(/'/g, "''");
+  return `USE ${quoteIdent("synapse", target.database)};
+IF OBJECT_ID(N'${objectName}', 'V') IS NOT NULL DROP VIEW ${view};
+EXEC(N'${definition}');`;
+}
+
+export function serverlessSqlForStep(sql: string, target: { database: string; table: string }) {
+  const legacy = sql.trim().match(/^IF OBJECT_ID\('[^\n]*', 'U'\) IS NOT NULL DROP TABLE [^\n]*;\s*SELECT \* INTO [^\n]* FROM \(\s*([\s\S]*)\s*\) AS [sg];$/);
+  return legacy ? serverlessView(target, legacy[1].trim()) : sql;
 }
 
 /** Bronze -> Silver: typed, trimmed, de-duplicated, audit column added. Raw bronze is never mutated. */
@@ -108,10 +125,7 @@ FROM ${src}`;
   }
 
   if (dialect === "synapse") {
-    return `IF OBJECT_ID('${opts.target.database}.dbo.${opts.target.table}', 'U') IS NOT NULL DROP TABLE ${tgt};
-SELECT * INTO ${tgt} FROM (
-${body}
-) AS s;`;
+    return serverlessView(opts.target, body);
   }
   return `CREATE OR REPLACE TABLE ${tgt} AS
 ${body};`;
@@ -144,10 +158,7 @@ FROM ${src}
 ${opts.filter ? `WHERE ${opts.filter}\n` : ""}${dims.length ? `GROUP BY ${dims.join(", ")}` : ""}`;
 
   if (dialect === "synapse") {
-    return `IF OBJECT_ID('${opts.target.database}.dbo.${opts.target.table}', 'U') IS NOT NULL DROP TABLE ${tgt};
-SELECT * INTO ${tgt} FROM (
-${body}
-) AS g;`;
+    return serverlessView(opts.target, body);
   }
   return `CREATE OR REPLACE TABLE ${tgt} AS
 ${body};`;
@@ -165,6 +176,9 @@ export function buildMergeSql(opts: {
   softDelete?: boolean;
 }) {
   const { dialect, columns, mergeKeys } = opts;
+  if (dialect === "synapse") {
+    throw new Error("Synapse serverless SQL does not support MERGE. Use a full view refresh, Spark, or a dedicated SQL pool for incremental writes.");
+  }
   const src = qualified(dialect, opts.source.database, opts.source.table);
   const tgt = qualified(dialect, opts.target.database, opts.target.table);
   const q = (n: string) => quoteIdent(dialect, n);
@@ -191,7 +205,7 @@ WHEN MATCHED THEN UPDATE SET
     ${updates}
 WHEN NOT MATCHED THEN INSERT (${insertCols}) VALUES (${insertVals})`;
 
-  return dialect === "synapse" ? merge + ";" : merge + ";";
+  return merge + ";";
 }
 
 /** Append-only incremental insert (no keys available). */
@@ -204,6 +218,9 @@ export function buildAppendSql(opts: {
   watermarkValue?: string | null;
 }) {
   const { dialect } = opts;
+  if (dialect === "synapse") {
+    throw new Error("Synapse serverless SQL does not support INSERT. Land new files in the lake and query them through a view, or use Spark or a dedicated SQL pool.");
+  }
   const q = (n: string) => quoteIdent(dialect, n);
   const cols = opts.columns.map((c) => q(c.name)).join(", ");
   const where =

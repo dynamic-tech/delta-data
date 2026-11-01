@@ -10,6 +10,7 @@
  * Pure functions so the regression suite can diff them byte-for-byte.
  */
 import type { DeploySpec } from "@/lib/deploy/package";
+import { BUILTIN_ROLES } from "@/lib/cloud/azure-model";
 
 const GLUE_TYPE: Record<string, string> = {
   string: "string",
@@ -125,10 +126,6 @@ export type AzureResourceNames = {
   synapseWorkspace?: string | null;
 };
 
-/** Built-in role definition ids (subscription-scoped GUIDs are stable across Azure). */
-const ROLE_STORAGE_BLOB_DATA_CONTRIBUTOR = "ba92f5b4-2d11-453d-a403-e96b0029c9fe";
-const ROLE_KEY_VAULT_SECRETS_USER = "4633458b-17de-408a-b874-0445c86b69e6";
-
 /**
  * The full Azure footprint Delta needs: ADLS Gen2 storage with bronze/silver/gold
  * containers, a Key Vault for the pipeline's secrets, a Synapse workspace with its
@@ -140,7 +137,7 @@ export function buildArmTemplate(spec: DeploySpec, names: AzureResourceNames | s
   const storageAccount = resolved.storageAccount;
   const keyVault = resolved.keyVault ?? null;
   const workspace = resolved.synapseWorkspace ?? null;
-  const bronzeContainer = spec.prefix || "bronze";
+  const bronzeContainer = spec.bucket || "bronze";
   const containers = Array.from(new Set([bronzeContainer, "silver", "gold"]));
   const storageId = `[resourceId('Microsoft.Storage/storageAccounts', '${storageAccount}')]`;
   const resources: Array<Record<string, unknown>> = [
@@ -176,6 +173,7 @@ export function buildArmTemplate(spec: DeploySpec, names: AzureResourceNames | s
       properties: {
         tenantId: "[subscription().tenantId]",
         sku: { family: "A", name: "standard" },
+        accessPolicies: [],
         enableRbacAuthorization: true,
         enableSoftDelete: true,
         softDeleteRetentionInDays: 7,
@@ -194,8 +192,10 @@ export function buildArmTemplate(spec: DeploySpec, names: AzureResourceNames | s
         name: workspace,
         location: "[parameters('location')]",
         identity: { type: "SystemAssigned" },
-        dependsOn: [storageId],
+        dependsOn: [storageId, `[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', '${storageAccount}', 'default', '${bronzeContainer}')]`],
         properties: {
+          sqlAdministratorLogin: "[parameters('sqlAdministratorLogin')]",
+          sqlAdministratorLoginPassword: "[parameters('sqlAdministratorLoginPassword')]",
           defaultDataLakeStorage: {
             accountUrl: `https://${storageAccount}.dfs.core.windows.net`,
             filesystem: bronzeContainer,
@@ -206,6 +206,18 @@ export function buildArmTemplate(spec: DeploySpec, names: AzureResourceNames | s
         },
       },
       {
+        type: "Microsoft.Synapse/workspaces/administrators",
+        apiVersion: "2021-06-01",
+        name: `${workspace}/activeDirectory`,
+        dependsOn: [workspaceId],
+        properties: {
+          administratorType: "ActiveDirectory",
+          login: workspace,
+          sid: principal,
+          tenantId: "[subscription().tenantId]",
+        },
+      },
+      {
         type: "Microsoft.Synapse/workspaces/firewallRules",
         apiVersion: "2021-06-01",
         name: `${workspace}/allowAll`,
@@ -213,12 +225,13 @@ export function buildArmTemplate(spec: DeploySpec, names: AzureResourceNames | s
         properties: { startIpAddress: "0.0.0.0", endIpAddress: "255.255.255.255" },
       },
       {
-        type: "Microsoft.Storage/storageAccounts/providers/Microsoft.Authorization/roleAssignments",
+        type: "Microsoft.Authorization/roleAssignments",
         apiVersion: "2022-04-01",
-        name: `${storageAccount}/Microsoft.Authorization/[guid(resourceId('Microsoft.Storage/storageAccounts', '${storageAccount}'), '${workspace}', 'blob-contributor')]`,
+        name: `[guid(resourceId('Microsoft.Storage/storageAccounts', '${storageAccount}'), '${workspace}', 'blob-contributor')]`,
+        scope: storageId,
         dependsOn: [storageId, workspaceId],
         properties: {
-          roleDefinitionId: `[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '${ROLE_STORAGE_BLOB_DATA_CONTRIBUTOR}')]`,
+          roleDefinitionId: `[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '${BUILTIN_ROLES["Storage Blob Data Contributor"]}')]`,
           principalId: principal,
           principalType: "ServicePrincipal",
         },
@@ -226,12 +239,13 @@ export function buildArmTemplate(spec: DeploySpec, names: AzureResourceNames | s
     );
     if (keyVault) {
       resources.push({
-        type: "Microsoft.KeyVault/vaults/providers/Microsoft.Authorization/roleAssignments",
+        type: "Microsoft.Authorization/roleAssignments",
         apiVersion: "2022-04-01",
-        name: `${keyVault}/Microsoft.Authorization/[guid(resourceId('Microsoft.KeyVault/vaults', '${keyVault}'), '${workspace}', 'secrets-user')]`,
+        name: `[guid(resourceId('Microsoft.KeyVault/vaults', '${keyVault}'), '${workspace}', 'secrets-user')]`,
+        scope: `[resourceId('Microsoft.KeyVault/vaults', '${keyVault}')]`,
         dependsOn: [`[resourceId('Microsoft.KeyVault/vaults', '${keyVault}')]`, workspaceId],
         properties: {
-          roleDefinitionId: `[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '${ROLE_KEY_VAULT_SECRETS_USER}')]`,
+          roleDefinitionId: `[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '${BUILTIN_ROLES["Key Vault Secrets User"]}')]`,
           principalId: principal,
           principalType: "ServicePrincipal",
         },
@@ -261,6 +275,10 @@ export function buildArmTemplate(spec: DeploySpec, names: AzureResourceNames | s
     contentVersion: "1.0.0.0",
     parameters: {
       location: { type: "string", defaultValue: spec.region || "eastus" },
+      ...(workspace ? {
+        sqlAdministratorLogin: { type: "string", defaultValue: "deltaadmin" },
+        sqlAdministratorLoginPassword: { type: "securestring", minLength: 16 },
+      } : {}),
     },
     resources,
     outputs,

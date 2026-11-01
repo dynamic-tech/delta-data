@@ -1,4 +1,5 @@
 import { sanitizeBucket, sanitizeName, type ColumnDef, type LoadInput, type LoadResult } from "./types";
+import type { LoadTarget } from "./types";
 
 const enc = new TextEncoder();
 
@@ -100,8 +101,46 @@ function sqlType(t: ColumnDef["type"]) {
   }
 }
 
+export async function prepareAzureStorageCredentials(credentials: Record<string, unknown>, target: LoadTarget) {
+  if (credentials.storageAccount && credentials.storageAccountKey) return credentials;
+  if (!credentials.tenantId || !credentials.clientId || !credentials.clientSecret || !credentials.subscriptionId) return credentials;
+  const { resolveAzureTarget } = await import("./azure-target.server");
+  const { armRequest } = await import("./azure-http.server");
+  const resolved = await resolveAzureTarget({ cred: credentials, pin: { tenantId: String(credentials.tenantId), subscriptionId: String(credentials.subscriptionId) } });
+  const storagePath = (account: string) => `/subscriptions/${resolved.subscriptionId}/resourceGroups/${resolved.resourceGroup}/providers/Microsoft.Storage/storageAccounts/${account}`;
+  let account = String(credentials.storageAccount ?? "");
+  if (!account) {
+    const { pickAvailableName, azureStorageAccountAvailable } = await import("./naming.server");
+    const picked = await pickAvailableName("azure-storage-account", `delta${target.table || "lake"}`, `${resolved.subscriptionId}:${resolved.resourceGroup}`, async (candidate) => {
+      const existing = await armRequest(resolved.token, "GET", storagePath(candidate), { apiVersion: "2023-01-01" });
+      if (existing.ok) return { available: true };
+      if (existing.status !== 404) throw new Error(`Cannot check storage account ${candidate}: ${existing.error?.message}`);
+      return azureStorageAccountAvailable(resolved.token, resolved.subscriptionId, candidate);
+    });
+    if (!picked.available) throw new Error(`No Azure storage account name is available: ${picked.reason ?? picked.tried.join(", ")}`);
+    account = picked.name;
+  }
+  if (!/^[a-z0-9]{3,24}$/.test(account)) throw new Error("Azure storage account names must be 3-24 lowercase letters and numbers.");
+  const existing = await armRequest<{ properties?: { isHnsEnabled?: boolean } }>(resolved.token, "GET", storagePath(account), { apiVersion: "2023-01-01" });
+  if (existing.status === 404) {
+    const created = await armRequest(resolved.token, "PUT", storagePath(account), {
+      apiVersion: "2023-01-01", waitForCompletion: true,
+      body: { location: target.region || resolved.location || "eastus", kind: "StorageV2", sku: { name: "Standard_LRS" }, properties: { isHnsEnabled: true, minimumTlsVersion: "TLS1_2", allowBlobPublicAccess: false, supportsHttpsTrafficOnly: true } },
+    });
+    if (!created.ok) throw new Error(`Creating Azure storage account ${account} failed: ${created.error?.message}`);
+  } else if (!existing.ok) {
+    throw new Error(`Reading Azure storage account ${account} failed: ${existing.error?.message}`);
+  } else if (!existing.body?.properties?.isHnsEnabled) {
+    throw new Error(`Storage account ${account} is not ADLS Gen2 (hierarchical namespace is disabled). Use an HNS-enabled account for Synapse deployment.`);
+  }
+  const keys = await armRequest<{ keys?: Array<{ value?: string }> }>(resolved.token, "POST", `${storagePath(account)}/listKeys`, { apiVersion: "2023-01-01" });
+  const accountKey = keys.body?.keys?.[0]?.value;
+  if (!keys.ok || !accountKey) throw new Error(`Could not obtain a storage access key for ${account}: ${keys.error?.message ?? "Azure returned no keys"}. Grant storageAccounts/listKeys/action or supply a storage account key.`);
+  return { ...credentials, storageAccount: account, storageAccountKey: accountKey };
+}
+
 export async function runAzureLoad(input: LoadInput): Promise<LoadResult> {
-  const c = input.credentials as Record<string, string>;
+  const c = await prepareAzureStorageCredentials(input.credentials, input.target) as Record<string, string>;
   const account = c.storageAccount;
   const accountKey = c.storageAccountKey;
   if (!account || !accountKey) throw new Error("Azure connection is missing storageAccount / storageAccountKey");
@@ -114,13 +153,14 @@ export async function runAzureLoad(input: LoadInput): Promise<LoadResult> {
 
   await input.log("blob:container", `Ensuring container ${container}`);
   const created = await azureBlobFetch(account, accountKey, "PUT", `${base}/${container}?restype=container`);
-  if (!created.ok && created.status !== 409) {
+  if (!created.ok && !(created.status === 409 && created.headers.get("x-ms-error-code") === "ContainerAlreadyExists")) {
     throw new Error(`Azure container create failed (${created.status}): ${await created.text()}`);
   }
 
   const blobPath = `${prefix}/${table}/${input.file.name}`;
+  const encodedBlobPath = blobPath.split("/").map(encodeURIComponent).join("/");
   await input.log("blob:upload", `Uploading ${input.file.bytes.byteLength} bytes to ${container}/${blobPath}`);
-  const put = await azureBlobFetch(account, accountKey, "PUT", `${base}/${container}/${blobPath}`, input.file.bytes, {
+  const put = await azureBlobFetch(account, accountKey, "PUT", `${base}/${container}/${encodedBlobPath}`, input.file.bytes, {
     "x-ms-blob-type": "BlockBlob",
     "content-type": input.file.contentType,
   });

@@ -45,6 +45,9 @@ describe("provider credential specs", () => {
     };
     expect(cap("azure", full, "deploy").ready).toBe(true);
     expect(assessCredentials("azure", full).warnings).toEqual([]);
+    const appOnly = { tenantId: full.tenantId, clientId: full.clientId, clientSecret: full.clientSecret, subscriptionId: full.subscriptionId, resourceGroup: full.resourceGroup };
+    expect(cap("azure", appOnly, "load").ready).toBe(true);
+    expect(cap("azure", appOnly, "deploy").ready).toBe(true);
   });
 
   it("needs no extra credentials beyond the access key / service account for AWS and GCP deploys", () => {

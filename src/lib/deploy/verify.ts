@@ -20,6 +20,16 @@ export type VerifyResource = {
   state: "healthy" | "creating" | "missing" | "failed" | "unknown";
 };
 
+export function azureFinalizationResource(mode: string): VerifyResource | null {
+  if (!["arm-provisioning", "arm-finishing", "arm-failed"].includes(mode)) return null;
+  return { name: "Dataset and Synapse pipeline", type: "azure-finalization", state: mode === "arm-failed" ? "failed" : "creating" };
+}
+
+export function azureFinalizationLeaseExpired(startedAt: string | null | undefined, now = Date.now()) {
+  const started = Date.parse(startedAt ?? "");
+  return Number.isFinite(started) && started < now - 20 * 60_000;
+}
+
 export type VerifyInput = {
   /** When the deployment was first started. */
   startedAt: string | number;

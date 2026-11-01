@@ -43,4 +43,10 @@ describe("azure model", () => {
     expect(e.code).toBe("PrincipalNotFound");
     expect(e.retryable).toBe(true);
   });
+
+  it("parses string-wrapped deployment operation errors", () => {
+    const error = parseAzureError(JSON.stringify({ error: { code: "DeploymentFailed", details: [{ code: "PrincipalNotFound", message: "Identity is replicating" }] } }));
+    expect(error).toMatchObject({ code: "PrincipalNotFound", retryable: true });
+    expect(parseAzureError({ error: { code: "Failed", details: "not an array" } }).code).toBe("Failed");
+  });
 });

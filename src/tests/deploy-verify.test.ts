@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decideVerification, verificationLabel, VERIFY_WINDOW_MS, type VerifyResource } from "@/lib/deploy/verify";
+import { azureFinalizationLeaseExpired, azureFinalizationResource, decideVerification, verificationLabel, VERIFY_WINDOW_MS, type VerifyResource } from "@/lib/deploy/verify";
 import { validateDeployFiles, validationSummary } from "@/lib/deploy/validate";
 import { checkDeployTarget, checkIssuedTenant, isBlockedTenant, MICROSOFT_HOME_TENANT_ID } from "@/lib/cloud/tenant-pin";
 
@@ -7,6 +7,21 @@ const now = Date.parse("2026-01-01T12:00:00Z");
 const healthy = (name: string): VerifyResource => ({ name, type: "storage", state: "healthy" });
 
 describe("deployment verification policy", () => {
+  it("expires the finalization lease independently of status polling", () => {
+    expect(azureFinalizationLeaseExpired(new Date(now - 21 * 60_000).toISOString(), now)).toBe(true);
+    expect(azureFinalizationLeaseExpired(new Date(now - 60_000).toISOString(), now)).toBe(false);
+    expect(azureFinalizationLeaseExpired(undefined, now)).toBe(false);
+  });
+
+  it("cannot mistake ARM success for a completed Azure dataset deployment", () => {
+    for (const mode of ["arm-provisioning", "arm-finishing"]) {
+      const finalization = azureFinalizationResource(mode)!;
+      expect(decideVerification({ startedAt: now, now, providerState: "succeeded", resources: [healthy("storage"), finalization] })).toMatchObject({ status: "running", verified: false });
+    }
+    expect(azureFinalizationResource("arm-failed")?.state).toBe("failed");
+    expect(azureFinalizationResource("arm")).toBeNull();
+  });
+
   it("only succeeds when the provider confirms every resource", () => {
     const d = decideVerification({
       startedAt: now - 60_000,

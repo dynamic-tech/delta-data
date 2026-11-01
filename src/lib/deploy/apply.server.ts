@@ -19,7 +19,7 @@ import { signedFetch, type AwsCreds } from "@/lib/cloud/sigv4.server";
 import { azureBlobFetch } from "@/lib/cloud/azure.server";
 import { gcpAccessToken } from "@/lib/cloud/gcp.server";
 import type { TenantPin } from "@/lib/cloud/tenant-pin";
-import { VERIFY_WINDOW_MS } from "@/lib/deploy/verify";
+import { azureFinalizationLeaseExpired, VERIFY_WINDOW_MS } from "@/lib/deploy/verify";
 
 
 type Client = SupabaseClient<Database>;
@@ -375,7 +375,8 @@ async function resolveAzureNames(
     pickAvailableName,
   } = await import("@/lib/cloud/naming.server");
 
-  const existingAccount = (spec.azureAccount || String(cred["storageAccount"] ?? "")).replace(/[^a-z0-9]/g, "").slice(0, 24);
+  const existingAccount = (spec.azureAccount || String(cred["storageAccount"] ?? "")).trim();
+  if (existingAccount && !/^[a-z0-9]{3,24}$/.test(existingAccount)) throw new Error("The saved Azure storage account name is invalid; use 3-24 lowercase letters and numbers.");
   let storageAccount = existingAccount;
   if (!storageAccount) {
     const picked = await pickAvailableName("azure-storage-account", `delta${spec.projectName}`, seed, (n) =>
@@ -407,9 +408,7 @@ async function resolveAzureNames(
   const synapseWorkspace = spec.azureSynapseWorkspace || (workspacePick.available ? workspacePick.name : null);
   if (!keyVault) await log("names", `Skipping Key Vault: no free name available (${vaultPick.reason ?? "name taken"})`, { level: "warn" });
   if (!synapseWorkspace) {
-    await log("names", `Skipping Synapse workspace: no free name available (${workspacePick.reason ?? "name taken"})`, {
-      level: "warn",
-    });
+    throw new Error(`Cannot provision Synapse: no workspace name is available (${workspacePick.reason ?? "name taken"}).`);
   }
   return { storageAccount, keyVault, synapseWorkspace };
 }
@@ -431,7 +430,7 @@ async function applySynapseObjects(
   } = await import("@/lib/cloud/synapse.server");
 
   const auth = synapseAuthFrom(cred as Record<string, unknown>);
-  if (!auth) return [];
+  if (!auth) throw new Error("Synapse deployment requires a tenant ID, client ID and client secret.");
   const target = { ...auth, workspace };
   const out: Array<{ kind: string; id: string; status: string }> = [];
 
@@ -452,17 +451,18 @@ async function applySynapseObjects(
   await ensureScriptPipeline(target, token, pipelineName, scripts);
   out.push({ kind: "synapse-pipeline", id: pipelineName, status: "created" });
 
-  await log("synapse:run", `Starting ${pipelineName} so the silver/gold tables are really built`);
+  await log("synapse:run", `Starting ${pipelineName} to create and read back the bronze/silver/gold views`);
   const run = await runPipelineAndWait(target, token, pipelineName);
   if (run.status !== "Succeeded") {
     throw new Error(
-      `Synapse pipeline run ${run.runId} finished as ${run.status}${run.message ? `: ${run.message}` : ""}. Nothing beyond storage was created.`,
+      `Synapse pipeline run ${run.runId} reported ${run.status}${run.message ? `: ${run.message}` : ""}. Dataset deployment is not verified; some resources or views may already exist.`,
     );
   }
   await log("synapse:run", `Pipeline run ${run.runId} succeeded in ${Math.round(run.durationMs / 1000)}s`);
   out.push({ kind: "synapse-pipeline-run", id: run.runId, status: "succeeded" });
+  out.push({ kind: "synapse-bronze-view", id: `${spec.bronze.database}.${spec.bronze.table}`, status: "created" });
   for (const s of spec.steps) {
-    out.push({ kind: `synapse-${s.layer}-table`, id: `${s.target.database}.${s.target.table}`, status: "created" });
+    out.push({ kind: `synapse-${s.layer}-view`, id: `${s.target.database}.${s.target.table}`, status: "created" });
   }
 
   if (spec.scheduleCron) {
@@ -474,8 +474,11 @@ async function applySynapseObjects(
   return out;
 }
 
-async function applyAzure(spec: DeploySpec, cred: Cred, log: Log, pin: TenantPin) {
-  const container = spec.prefix || "bronze";
+async function applyAzure(spec: DeploySpec, cred: Cred, log: Log, pin: TenantPin, hooks: {
+  submitted: (resourceId: string, spec: DeploySpec) => Promise<void>;
+  landSource: (spec: DeploySpec, credentials: Cred) => Promise<void>;
+}) {
+  const container = spec.bucket || "bronze";
   const hasServicePrincipal = Boolean(cred["tenantId"] && cred["clientId"] && cred["clientSecret"] && cred["subscriptionId"]);
 
   if (hasServicePrincipal) {
@@ -490,15 +493,29 @@ async function applyAzure(spec: DeploySpec, cred: Cred, log: Log, pin: TenantPin
     const token = target.token;
     const subscription = target.subscriptionId;
     const resourceGroup = target.resourceGroup;
+    spec.azureResourceGroup = resourceGroup;
 
     const seed = `${subscription}:${spec.projectName}`;
     const names = await resolveAzureNames(spec, cred, token, subscription, seed, log);
     const account = names.storageAccount;
+    spec.azureAccount = account;
+    spec.azureSynapseWorkspace = names.synapseWorkspace;
+    const { armRequest, armList } = await import("@/lib/cloud/azure-http.server");
+    const storage = await armRequest<{ location?: string; properties?: { isHnsEnabled?: boolean } }>(token, "GET", `/subscriptions/${subscription}/resourceGroups/${resourceGroup}/providers/Microsoft.Storage/storageAccounts/${account}`, { apiVersion: "2023-01-01" });
+    if (storage.ok) {
+      if (!storage.body?.properties?.isHnsEnabled) throw new Error(`Storage account ${account} is not ADLS Gen2. Enable HNS through Azure's migration workflow or use a new account; ARM cannot convert it during deployment.`);
+      if (storage.body.location) spec.region = storage.body.location;
+    } else if (storage.status !== 404) {
+      throw new Error(`Cannot inspect storage account ${account}: ${storage.error?.message}`);
+    }
     const name = deploymentName(spec);
     const template = buildArmTemplate(spec, names);
+    const parameters = names.synapseWorkspace ? {
+      sqlAdministratorLoginPassword: { value: String(cred["sqlAdminPassword"] ?? `D!${crypto.randomUUID()}a9`) },
+    } : undefined;
 
     await log("arm:validate", `Asking Azure to validate ${name} before deploying`);
-    const armCheck = await validateArmTemplate(target, name, template);
+    const armCheck = await validateArmTemplate(target, name, template, parameters);
     if (!armCheck.ok) throw new Error(`Azure template validation failed, nothing was deployed: ${armCheck.message}`);
     await log("arm:validate", "Azure accepted the template");
 
@@ -506,10 +523,10 @@ async function applyAzure(spec: DeploySpec, cred: Cred, log: Log, pin: TenantPin
       "arm:submit",
       `Submitting ARM deployment ${name} to resource group ${resourceGroup} in subscription ${target.subscriptionName ?? subscription} (directory ${target.tenantId})`,
     );
-    const { armRequest, armList } = await import("@/lib/cloud/azure-http.server");
     const { parseAzureError } = await import("@/lib/cloud/azure-model");
     const depPath = `/subscriptions/${subscription}/resourcegroups/${resourceGroup}/providers/Microsoft.Resources/deployments/${name}`;
     const API = "2021-04-01";
+    await hooks.submitted(depPath, spec);
 
     const succeeded = async () => {
       const resources: Array<{ kind: string; id: string; status?: string }> = [
@@ -521,6 +538,7 @@ async function applyAzure(spec: DeploySpec, cred: Cred, log: Log, pin: TenantPin
       ];
       if (names.keyVault) resources.push({ kind: "key-vault", id: names.keyVault, status: "created" });
       if (names.synapseWorkspace) {
+        await hooks.landSource(spec, cred);
         resources.push({ kind: "synapse-workspace", id: names.synapseWorkspace, status: "created" });
         resources.push(...(await applySynapseObjects(spec, cred, names.synapseWorkspace, log)));
       } else {
@@ -530,7 +548,7 @@ async function applyAzure(spec: DeploySpec, cred: Cred, log: Log, pin: TenantPin
           { level: "warn" },
         );
       }
-      return { status: "succeeded" as const, externalRef: name, resources, mode: "arm", names };
+      return { status: "succeeded" as const, externalRef: depPath, resources, mode: "arm", names };
     };
 
     // At most two submissions: the second only when the sole failures are
@@ -538,7 +556,7 @@ async function applyAzure(spec: DeploySpec, cred: Cred, log: Log, pin: TenantPin
     for (let submit = 1; submit <= 2; submit++) {
       const put = await armRequest(token, "PUT", depPath, {
         apiVersion: API,
-        body: { properties: { mode: "Incremental", template } },
+        body: { properties: { mode: "Incremental", template, ...(parameters ? { parameters } : {}) } },
       });
       if (!put.ok) {
         throw new Error(
@@ -551,6 +569,7 @@ async function applyAzure(spec: DeploySpec, cred: Cred, log: Log, pin: TenantPin
       for (let i = 0; i < 18; i++) {
         await sleep(4000);
         const st = await armRequest<{ properties?: { provisioningState?: string; error?: unknown } }>(token, "GET", depPath, { apiVersion: API });
+        if (!st.ok) throw new Error(`Reading deployment status failed (${st.status}): ${st.error?.message}`);
         const state = st.body?.properties?.provisioningState ?? "Unknown";
         await log("arm:poll", `Deployment state: ${state}`);
         if (state === "Succeeded") return succeeded();
@@ -573,8 +592,7 @@ async function applyAzure(spec: DeploySpec, cred: Cred, log: Log, pin: TenantPin
       for (const f of failures) await log("arm:operation", `${f.target}: ${f.code} — ${f.message}${f.fix ? ` (${f.fix})` : ""}`, { level: "error" });
 
       if (failures.length > 0 && failures.every((f) => f.code === "RoleAssignmentExists")) {
-        await log("arm:roles", "Role assignments already existed — treated as success.");
-        return succeeded();
+        throw new Error("ARM failed because a role assignment already exists. Verify the existing assignment's identity and scope before redeploying; downstream resources may not have been created.");
       }
       const retryable = failures.length > 0 && failures.every((f) => f.code === "PrincipalNotFound" || f.code === "RoleAssignmentExists");
       if (retryable && submit === 1) {
@@ -586,7 +604,7 @@ async function applyAzure(spec: DeploySpec, cred: Cred, log: Log, pin: TenantPin
       throw new Error(`Azure deployment ${finalState}: ${summary || "see the Azure activity log"}`);
     }
     await log("arm:poll", "Still provisioning — use Refresh status to check again", { level: "warn" });
-    return { status: "running" as const, externalRef: name, resources: [{ kind: "arm-deployment", id: name }], mode: "arm" };
+    return { status: "running" as const, externalRef: depPath, resources: [{ kind: "arm-deployment", id: name }], mode: "arm-provisioning", names };
   }
 
   // Fallback: no service principal — provision what a storage account key allows.
@@ -604,7 +622,7 @@ async function applyAzure(spec: DeploySpec, cred: Cred, log: Log, pin: TenantPin
     "PUT",
     `https://${account}.blob.core.windows.net/${container}?restype=container`,
   );
-  if (!res.ok && res.status !== 409) {
+  if (!res.ok && !(res.status === 409 && res.headers.get("x-ms-error-code") === "ContainerAlreadyExists")) {
     throw new Error(`Creating container ${container} failed (${res.status}): ${(await bodyText(res)).slice(0, 400)}`);
   }
   await log(
@@ -624,6 +642,32 @@ async function applyAzure(spec: DeploySpec, cred: Cred, log: Log, pin: TenantPin
 }
 
 /* ------------------------------------------------------------ orchestrator */
+
+async function landAzureDeploymentSource(args: { sb: Client; pipelineId?: string | null; loadRunId?: string | null }, spec: DeploySpec, cred: Cred, log: Log) {
+  let datasetId: string | null = null;
+  if (args.pipelineId) {
+    const { data: pipeline } = await args.sb.from("pipelines").select("dataset_id").eq("id", args.pipelineId).maybeSingle();
+    datasetId = pipeline?.dataset_id ?? null;
+  } else if (args.loadRunId) {
+    const { data: run } = await args.sb.from("load_runs").select("dataset_id").eq("id", args.loadRunId).maybeSingle();
+    datasetId = run?.dataset_id ?? null;
+  }
+  if (!datasetId) throw new Error("This Azure deployment has no source dataset to land.");
+  const { data: dataset } = await args.sb.from("datasets").select("storage_path").eq("id", datasetId).maybeSingle();
+  if (!dataset?.storage_path) throw new Error("The deployment's uploaded source file is missing.");
+  const { data: blob, error } = await args.sb.storage.from("datasets").download(dataset.storage_path);
+  if (!blob || error) throw new Error(`Could not download the deployment source: ${error?.message ?? "missing file"}`);
+  const { runAzureLoad } = await import("@/lib/cloud/azure.server");
+  const credentials: Cred = { ...cred, storageAccount: spec.azureAccount };
+  if (spec.azureAccount !== cred.storageAccount) delete credentials.storageAccountKey;
+  await runAzureLoad({
+    credentials,
+    target: { bucket: spec.bucket, prefix: spec.prefix, database: spec.bronze.database, table: spec.bronze.table, region: spec.region },
+    file: { name: dataset.storage_path.split("/").pop()!, bytes: new Uint8Array(await blob.arrayBuffer()), contentType: "text/csv" },
+    columns: spec.columns.map((column) => ({ ...column, type: column.type === "date" ? "string" : column.type })),
+    log,
+  });
+}
 
 export async function executeDeployment(args: {
   sb: Client;
@@ -716,7 +760,12 @@ export async function executeDeployment(args: {
         ? await applyAws(spec, cred, log)
         : spec.provider === "gcp"
           ? await applyGcp(spec, cred, log)
-          : await applyAzure(spec, cred, log, pin);
+          : await applyAzure(spec, cred, log, pin, {
+            submitted: async (resourceId, resolvedSpec) => {
+              await args.sb.from("cloud_deployments").update({ external_ref: resourceId, mode: "arm-finishing", validation: { ...validation, azureSpec: resolvedSpec, azureFinalizationStartedAt: new Date().toISOString() } as never }).eq("id", dep.id);
+            },
+            landSource: (resolvedSpec, credentials) => landAzureDeploymentSource(args, resolvedSpec, credentials, log),
+          });
 
 
     const finalMode = (result as { mode?: string }).mode ?? mode;
@@ -780,7 +829,7 @@ export async function executeDeployment(args: {
     await log("failed", message, { level: "error" });
     await args.sb
       .from("cloud_deployments")
-      .update({ status: "failed", error: message, needs_fix: true, finished_at: new Date().toISOString() })
+      .update({ status: "failed", ...(spec.provider === "azure" ? { mode: "arm-failed" } : {}), error: message, needs_fix: true, finished_at: new Date().toISOString() })
       .eq("id", dep.id);
     return {
       deploymentId: dep.id,
@@ -804,6 +853,46 @@ export async function refreshDeploymentStatus(args: {
   workspaceId: string;
   deploymentId: string;
 }) {
+  const { data: dep } = await args.sb.from("cloud_deployments")
+    .select("id, workspace_id, provider, mode, status, connection_id, external_ref, validation, pipeline_id, load_run_id, last_checked_at")
+    .eq("id", args.deploymentId).maybeSingle();
+  if (!dep || dep.workspace_id !== args.workspaceId) throw new Error("Deployment not found in this workspace.");
+  const checkpoint = dep.validation as unknown as { azureSpec?: DeploySpec; azureFinalizationStartedAt?: string } | null;
+  const stale = dep.mode === "arm-finishing" && azureFinalizationLeaseExpired(checkpoint?.azureFinalizationStartedAt);
+  if (dep.provider === "azure" && dep.connection_id && dep.status === "running" && (dep.mode === "arm-provisioning" || stale)) {
+    const { inspectDeployment } = await import("@/lib/deploy/describe.server");
+    const live = await inspectDeployment(args);
+    if (live.providerStatus === "Succeeded") {
+      let claim = args.sb.from("cloud_deployments").update({ mode: "arm-finishing", validation: { ...(dep.validation as Record<string, unknown>), azureFinalizationStartedAt: new Date().toISOString() } as never }).eq("id", dep.id).eq("mode", dep.mode);
+      if (stale && checkpoint?.azureFinalizationStartedAt) claim = claim.eq("validation->>azureFinalizationStartedAt", checkpoint.azureFinalizationStartedAt);
+      const { data: claimed } = await claim.select("id").maybeSingle();
+      if (claimed) {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const log: Log = async (step, message, opts) => {
+          await supabaseAdmin.from("cloud_deployment_events").insert({ deployment_id: dep.id, workspace_id: args.workspaceId, step, message, level: opts?.level ?? "info", detail: (opts?.detail ?? null) as never });
+        };
+        try {
+          const spec = checkpoint?.azureSpec;
+          if (!spec?.azureSynapseWorkspace || !spec.azureAccount) throw new Error("The Azure deployment checkpoint is missing. Redeploy to resume dataset setup.");
+          const { loadCredentials } = await import("@/lib/crypto/credentials.server");
+          const cred = await loadCredentials(dep.connection_id, { workspaceId: args.workspaceId, userId: args.userId });
+          if (!cred) throw new Error("Azure credentials are missing.");
+          const { data: conn } = await args.sb.from("cloud_connections").select("tenant_id, subscription_id").eq("id", dep.connection_id).maybeSingle();
+          const { resolveAzureTarget } = await import("@/lib/cloud/azure-target.server");
+          const target = await resolveAzureTarget({ cred, pin: { tenantId: conn?.tenant_id ?? null, subscriptionId: conn?.subscription_id ?? null }, resourceGroup: spec.azureResourceGroup ?? undefined, log });
+          if (!dep.external_ref?.toLowerCase().startsWith(`/subscriptions/${target.subscriptionId.toLowerCase()}/resourcegroups/${target.resourceGroup.toLowerCase()}/`)) throw new Error("The deployment checkpoint does not match the pinned Azure target.");
+          await log("azure:resume", "ARM completed; resuming dataset landing and Synapse execution.");
+          await landAzureDeploymentSource({ sb: args.sb, pipelineId: dep.pipeline_id, loadRunId: dep.load_run_id }, spec, cred, log);
+          const resources = await applySynapseObjects(spec, cred, spec.azureSynapseWorkspace, log);
+          await args.sb.from("cloud_deployments").update({ mode: "arm", resources: resources as never, error: null }).eq("id", dep.id);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Azure finalization failed";
+          await log("azure:resume", message, { level: "error" });
+          await args.sb.from("cloud_deployments").update({ mode: "arm-failed", status: "failed", error: message, needs_fix: true, finished_at: new Date().toISOString() }).eq("id", dep.id);
+        }
+      }
+    }
+  }
   const { verifyDeployment } = await import("@/lib/deploy/verify.server");
   const v = await verifyDeployment(args);
   return {

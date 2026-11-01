@@ -193,6 +193,7 @@ export function buildActionsWorkflow(spec: DeploySpec): string {
           AZURE_LOCATION: spec.region || "eastus",
           AZURE_STORAGE_ACCOUNT: account,
           SYNAPSE_WS: defaultSynapseWorkspace(spec),
+          SQL_ADMIN_PASSWORD: "${{ secrets.AZURE_SQL_ADMIN_PASSWORD }}",
         },
         steps: [
           { uses: "actions/checkout@v4" },
@@ -203,7 +204,7 @@ export function buildActionsWorkflow(spec: DeploySpec): string {
           },
           {
             name: "Deploy the ARM template",
-            run: `az deployment group create \\\n  --resource-group "$AZURE_RESOURCE_GROUP" \\\n  --name ${name} \\\n  --template-file yaml/azuredeploy.yaml`,
+            run: `az deployment group create \\\n  --resource-group "$AZURE_RESOURCE_GROUP" \\\n  --name ${name} \\\n  --template-file yaml/azuredeploy.yaml \\\n  --parameters sqlAdministratorLoginPassword="$SQL_ADMIN_PASSWORD"`,
           },
           {
             name: "Publish the Synapse pipeline",
@@ -265,7 +266,8 @@ export function workflowSecrets(provider: DeploySpec["provider"]): Array<{ name:
     {
       name: "AZURE_CREDENTIALS",
       description:
-        'JSON from `az ad sp create-for-rbac --sdk-auth` for an app registration with Contributor on the resource group.',
+        'JSON from `az ad sp create-for-rbac --sdk-auth` for an app registration with Contributor and permission to assign roles on the resource group.',
     },
+    { name: "AZURE_SQL_ADMIN_PASSWORD", description: "Strong SQL bootstrap password (at least 16 characters), stored only as a repository secret." },
   ];
 }

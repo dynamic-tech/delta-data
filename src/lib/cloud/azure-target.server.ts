@@ -129,7 +129,10 @@ export async function resolveAzureTarget(args: {
   if (rgRes.status === 404) {
     throw new Error(`Resource group ${resourceGroup} does not exist in subscription ${subscriptionId}. Nothing was deployed.`);
   }
-  const rg = rgRes.ok ? ((await rgRes.json()) as { location?: string }) : { location: undefined };
+  if (!rgRes.ok) {
+    throw new Error(`Could not read resource group ${resourceGroup} (${rgRes.status}): ${(await body(rgRes)).slice(0, 300)}. Nothing was deployed.`);
+  }
+  const rg = (await rgRes.json()) as { location?: string };
 
   await args.log?.(
     "azure:tenant",
@@ -151,24 +154,19 @@ export async function validateArmTemplate(
   target: AzureTarget,
   deploymentName: string,
   template: unknown,
+  parameters?: Record<string, { value: unknown }>,
 ): Promise<{ ok: boolean; message: string | null }> {
-  const url =
-    `https://management.azure.com/subscriptions/${target.subscriptionId}/resourcegroups/${target.resourceGroup}` +
-    `/providers/Microsoft.Resources/deployments/${deploymentName}/validate?api-version=2021-04-01`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { authorization: `Bearer ${target.token}`, "content-type": "application/json" },
-    body: JSON.stringify({ properties: { mode: "Incremental", template } }),
+  const { armRequest } = await import("@/lib/cloud/azure-http.server");
+  const path =
+    `/subscriptions/${target.subscriptionId}/resourcegroups/${target.resourceGroup}` +
+    `/providers/Microsoft.Resources/deployments/${deploymentName}/validate`;
+  const res = await armRequest(target.token, "POST", path, {
+    apiVersion: "2021-04-01",
+    waitForCompletion: true,
+    body: { properties: { mode: "Incremental", template, ...(parameters ? { parameters } : {}) } },
   });
-  const text = await body(res);
   if (res.ok) return { ok: true, message: null };
-  let message = text.slice(0, 700);
-  try {
-    const { parseAzureError } = await import("@/lib/cloud/azure-model");
-    const e = parseAzureError(JSON.parse(text), res.status);
-    message = `${e.code}: ${e.message}${e.fix ? ` — ${e.fix}` : ""}`.slice(0, 900);
-  } catch {
-    /* keep the raw body */
-  }
+  const error = res.error;
+  const message = error ? `${error.code}: ${error.message}${error.fix ? ` — ${error.fix}` : ""}`.slice(0, 900) : null;
   return { ok: false, message: message || `Azure rejected the template (${res.status})` };
 }

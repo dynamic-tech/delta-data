@@ -1,6 +1,6 @@
 import { signedFetch, type AwsCreds } from "./sigv4.server";
 import { gcpAccessToken } from "./gcp.server";
-import { azureBlobFetch } from "./azure.server";
+import { azureBlobFetch, prepareAzureStorageCredentials } from "./azure.server";
 import { sanitizeBucket, type LoadTarget, type Provider } from "./types";
 
 export type PreflightStep = { step: string; ok: boolean; message: string };
@@ -155,6 +155,7 @@ async function gcpPreflight(creds: Record<string, unknown>, target: LoadTarget, 
 }
 
 async function azurePreflight(creds: Record<string, string>, target: LoadTarget, steps: PreflightStep[]) {
+  Object.assign(creds, await prepareAzureStorageCredentials(creds, target));
   const account = creds.storageAccount;
   const accountKey = creds.storageAccountKey;
   if (!account || !accountKey) throw new Error("Missing storageAccount / storageAccountKey");
@@ -162,7 +163,7 @@ async function azurePreflight(creds: Record<string, string>, target: LoadTarget,
   const base = `https://${account}.blob.core.windows.net`;
 
   const created = await azureBlobFetch(account, accountKey, "PUT", `${base}/${container}?restype=container`);
-  if (!created.ok && created.status !== 409) {
+  if (!created.ok && !(created.status === 409 && created.headers.get("x-ms-error-code") === "ContainerAlreadyExists")) {
     throw new Error(`Container check failed (${created.status}): ${await body(created)}`);
   }
   steps.push({ step: "credentials", ok: true, message: `Storage account ${account} accepted the signed request` });

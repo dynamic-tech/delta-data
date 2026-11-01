@@ -52,7 +52,7 @@ describe("provider-native deployment templates", () => {
     ]);
     expect(t.resources.map((r) => r.name)).toEqual([
       "deltaorders",
-      "deltaorders/default/bronze",
+      "deltaorders/default/delta-orders",
       "deltaorders/default/silver",
       "deltaorders/default/gold",
     ]);

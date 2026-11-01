@@ -175,7 +175,7 @@ export const CREDENTIAL_SPECS: Record<Provider, ProviderSpec> = {
     provider: "azure",
     name: "Microsoft Azure",
     summary:
-      "Azure needs two things: a storage account key so Delta can write your data, and an app registration (service principal) so Delta can provision resources through Azure Resource Manager.",
+      "Use an app registration to provision Azure resources and obtain storage access through ARM, or an existing storage account key for storage-only loads.",
     docsUrl: "https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps",
     groups: [
       {
@@ -215,7 +215,7 @@ export const CREDENTIAL_SPECS: Record<Provider, ProviderSpec> = {
         capability: "deploy",
         requiredForCapability: true,
         description:
-          "Required for Delta to deploy anything: register an application in Microsoft Entra ID, add a client secret, then grant it Contributor on the resource group. Without it Delta can still load data into blob storage, but cannot create Synapse or ARM resources.",
+          "Register an application in Microsoft Entra ID and grant Contributor plus Role Based Access Control Administrator on the resource group. Delta can create ADLS Gen2 storage and obtain its access key through ARM. Existing workspaces also require Synapse permissions; a storage key alone only allows blob loads.",
         where:
           "Microsoft Entra ID → App registrations → New registration → Certificates & secrets → New client secret; then Resource group → Access control (IAM) → Add role assignment → Contributor",
         fields: [
@@ -264,6 +264,12 @@ export const CREDENTIAL_SPECS: Record<Provider, ProviderSpec> = {
             pattern: GUID,
             patternHint: "A GUID Delta reads from the sign-in token.",
             help: "Filled in automatically when the credentials are saved and the sign-in succeeds. Roles in Azure must be granted to this object ID — not to the application (client) ID.",
+          },
+          {
+            key: "sqlAdminPassword",
+            label: "SQL bootstrap password",
+            secret: true,
+            help: "Optional strong password of at least 16 characters for an app-managed Synapse workspace. Otherwise Delta generates one in server memory. Pipelines authenticate with the workspace identity, not this password.",
           },
         ],
       },
@@ -336,6 +342,7 @@ export function assessCredentials(provider: Provider, values: Record<string, str
     }
     // GCP project id can come from the key file itself.
     const filtered = missing.filter((m) => {
+      if (provider === "azure" && m.group === "Storage account access" && ["tenantId", "clientId", "clientSecret", "subscriptionId", "resourceGroup"].every((key) => has(values, key))) return false;
       if (provider !== "gcp" || m.label !== "Project ID") return true;
       try {
         const parsed = JSON.parse(values["serviceAccountJson"] ?? "") as { project_id?: string };

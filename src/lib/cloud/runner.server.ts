@@ -3,6 +3,7 @@ import { runAwsLoad } from "./aws.server";
 import { runGcpLoad } from "./gcp.server";
 import { runAzureLoad } from "./azure.server";
 import { sanitizeName, type ColumnDef, type LoadResult, type LoadTarget, type Provider } from "./types";
+import { readDatasetFile } from "@/lib/public-dataset.server";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function toJson(value: unknown): any {
@@ -95,12 +96,11 @@ export async function executeLoadRun(params: {
     await log("start", `Starting ${provider.toUpperCase()} load for "${dataset.name}"`);
 
     if (!dataset.storage_path) {
-      throw new Error("This dataset has no uploaded file. Upload the file in chat before executing a load.");
+      throw new Error("This dataset has no stored file. Upload it or import its public download link before executing a load.");
     }
     await log("source", `Fetching source file from workspace storage`);
-    const { data: blob, error: dlErr } = await admin.storage.from("datasets").download(dataset.storage_path);
-    if (dlErr || !blob) throw new Error(`Could not read the uploaded file: ${dlErr?.message ?? "missing"}`);
-    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const source = await readDatasetFile(admin, dataset.storage_path);
+    const bytes = source.bytes;
 
     const { data: profile } = await admin
       .from("dataset_profiles")
@@ -114,7 +114,7 @@ export async function executeLoadRun(params: {
     if (columns.length === 0) throw new Error("Could not determine a column schema for this dataset");
     await log("schema", `Resolved ${columns.length} columns`, { detail: columns });
 
-    const fileName = dataset.storage_path.split("/").pop() || `${sanitizeName(dataset.name)}.csv`;
+    const fileName = source.name;
     const target: LoadTarget = {
       bucket: params.target?.bucket || `delta-${params.userId.slice(0, 8)}`,
       prefix: params.target?.prefix || "bronze",

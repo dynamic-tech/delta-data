@@ -21,6 +21,7 @@ import { BigQueryJobPending, ensureBigQueryDataset, ensureGcpSchedule, gcpAccess
 import type { TenantPin } from "@/lib/cloud/tenant-pin";
 import { azureFinalizationLeaseExpired, VERIFY_WINDOW_MS } from "@/lib/deploy/verify";
 import { XMLParser } from "fast-xml-parser";
+import { readDatasetFile } from "@/lib/public-dataset.server";
 
 
 type Client = SupabaseClient<Database>;
@@ -659,8 +660,7 @@ async function landDeploymentSource(args: { sb: Client; pipelineId?: string | nu
   if (!datasetId) throw new Error("This deployment has no source dataset to land.");
   const { data: dataset } = await args.sb.from("datasets").select("storage_path").eq("id", datasetId).maybeSingle();
   if (!dataset?.storage_path) throw new Error("The deployment's uploaded source file is missing.");
-  const { data: blob, error } = await args.sb.storage.from("datasets").download(dataset.storage_path);
-  if (!blob || error) throw new Error(`Could not download the deployment source: ${error?.message ?? "missing file"}`);
+  const source = await readDatasetFile(args.sb, dataset.storage_path);
   const { runAzureLoad } = await import("@/lib/cloud/azure.server");
   const { runAwsLoad } = await import("@/lib/cloud/aws.server");
   const { runGcpLoad } = await import("@/lib/cloud/gcp.server");
@@ -675,7 +675,7 @@ async function landDeploymentSource(args: { sb: Client; pipelineId?: string | nu
     idempotencyKey: args.deploymentId,
     credentials,
     target: { bucket: spec.bucket, prefix: spec.prefix, database: spec.bronze.database, table: spec.bronze.table, region: spec.region },
-    file: { name: dataset.storage_path.split("/").pop()!, bytes: new Uint8Array(await blob.arrayBuffer()), contentType: "text/csv" },
+    file: { ...source, contentType: "text/csv" },
     columns: spec.columns.map((column) => ({ ...column, type: spec.provider === "azure" && column.type === "date" ? "string" : column.type })),
     log,
   });

@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { buildDeploymentPackage, type DeploySpec, type DeployStep } from "@/lib/deploy/package";
 import type { Col } from "@/lib/pipelines/sql";
+import { datasetSourceName } from "@/lib/public-dataset.server";
 
 function toCols(raw: unknown): Col[] {
   const arr = Array.isArray(raw) ? (raw as Array<Record<string, unknown>>) : [];
@@ -60,7 +61,7 @@ export async function buildDeployPackageFor(
       if (run.dataset_id) {
         const { data: ds } = await sb.from("datasets").select("name, storage_path").eq("id", run.dataset_id).maybeSingle();
         datasetName = ds?.name ?? datasetName;
-        sourceFile = ds?.storage_path ? ds.storage_path.split("/").pop()! : null;
+        sourceFile = ds?.storage_path ? await datasetSourceName(sb, ds.storage_path) : null;
       }
       const { data: obj } = await sb
         .from("catalog_objects")
@@ -120,7 +121,7 @@ export async function buildDeployPackageFor(
       datasetName = pipe.name;
       if (pipe.dataset_id) {
         const { data: ds } = await sb.from("datasets").select("name, storage_path").eq("id", pipe.dataset_id).maybeSingle();
-        if (ds?.storage_path) sourceFile = ds.storage_path.split("/").pop()!;
+        if (ds?.storage_path) sourceFile = await datasetSourceName(sb, ds.storage_path);
       }
     }
 

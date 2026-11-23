@@ -5,6 +5,7 @@ import { AppShell } from "@/components/AppShell";
 import { listDatasets } from "@/lib/datasets.functions";
 import { Card } from "@/components/ui/card";
 import { Table2 } from "lucide-react";
+import { PublicDatasetImport } from "@/components/PublicDatasetImport";
 
 export const Route = createFileRoute("/_authenticated/datasets/")({
   head: () => ({
@@ -49,6 +50,7 @@ function DatasetsPage() {
             </p>
           </div>
 
+          <PublicDatasetImport />
           {isLoading && <div className="text-sm text-muted-foreground">Loading datasets…</div>}
 
           {(datasets ?? []).map((d) => (
@@ -73,7 +75,7 @@ function DatasetsPage() {
 
           {!isLoading && (datasets ?? []).length === 0 && (
             <div className="text-sm text-muted-foreground">
-              No datasets yet. Upload a file in a conversation and it will appear here.
+              No datasets yet. Upload a file in a conversation or import a public dataset above.
             </div>
           )}
         </div>

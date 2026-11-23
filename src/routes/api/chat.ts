@@ -345,6 +345,14 @@ export const Route = createFileRoute("/api/chat")({
         );
 
         const tools = guardTools({
+            importPublicDataset: tool({
+              description: "Download a dataset from a public internet HTTPS file URL into this workspace without a browser upload. Supports large files in durable 4 MiB parts. Call with url to start; if status is downloading, continue with the returned importId (progress changes). Paused imports retain progress; report the error, do not retry blindly. Complete means the entire original file is saved and datasetId is usable. Profiles are initial-record samples, not full quality assessments. This tool does not deploy or allocate cloud resources.",
+              inputSchema: z.object({ url: z.string().url().optional(), name: z.string().max(180).optional(), description: z.string().max(2000).optional(), importId: z.string().uuid().optional(), downloadedBytes: z.number().nonnegative().optional() }),
+              execute: async (input) => {
+                const { importPublicDatasetFor } = await import("@/lib/public-dataset.server");
+                return importPublicDatasetFor(supabase, userId, workspaceId, { ...input, threadId });
+              },
+            }),
             profileDataset: tool({
               description:
                 "Fetch the stored profile (column stats + quality issues + cleaning proposals) for a dataset the user has uploaded or described.",

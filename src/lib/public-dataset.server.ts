@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
-import { parse } from "csv-parse/browser/esm/sync";
+import Papa from "papaparse";
 import { publicDatasetUrl, isPublicIpv4, datasetFileName, DOWNLOAD_CHUNK_BYTES, DOWNLOAD_BATCH_CHUNKS, type DownloadManifest } from "./public-dataset";
 import { requireWorkspaceWrite } from "./workspace.server";
 import { profileJsonText, type DatasetProfile } from "./profiling";
@@ -51,7 +51,7 @@ function json(value: unknown): Database["public"]["Tables"]["datasets"]["Row"]["
 /** Sampling is explicit; no full-file row counts or quality claims are inferred. */
 export function profilePublicSample(fileName: string, bytes: Uint8Array, complete: boolean): DatasetProfile | null {
   if (!/\.(csv|tsv|json)$/i.test(fileName)) return null;
-  let text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  let text = new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: !complete });
   if (/\.json$/i.test(fileName)) return complete ? profileJsonText(text) : null;
   if (!complete) {
     let quoted = false;
@@ -64,7 +64,10 @@ export function profilePublicSample(fileName: string, bytes: Uint8Array, complet
     }
     text = text.slice(0, end);
   }
-  const records = parse(text, { bom: true, delimiter: /\.tsv$/i.test(fileName) ? "\t" : ",", skip_empty_lines: true, to: 501 }) as string[][];
+  const parsed = Papa.parse<string[]>(text, { delimiter: /\.tsv$/i.test(fileName) ? "\t" : ",", skipEmptyLines: true, preview: 501, dynamicTyping: false });
+  const parseError = parsed.errors.find(error => error.code !== "UndetectableDelimiter");
+  if (parseError) throw new Error(parseError.message);
+  const records = parsed.data;
   const header = records[0];
   if (!header?.length || new Set(header).size !== header.length || header.some(h => !h)) throw new Error("Dataset headers must be nonempty and unique before profiling.");
   const rows = records.slice(1).map(cells => Object.fromEntries(header.map((h, i) => [h, cells[i] ?? ""])));
@@ -169,8 +172,14 @@ export async function importPublicDatasetFor(sb: Client, userId: string, workspa
           }
           if (manifest.totalBytes !== null && manifest.downloadedBytes === manifest.totalBytes) manifest.complete = true;
         } finally { await reader.cancel(); }
-        if (manifest.complete && manifest.downloadedBytes === 0) throw new Error("The public dataset is empty.");
-        if (manifest.complete && manifest.totalBytes !== null && manifest.downloadedBytes !== manifest.totalBytes) throw new Error("The source ended before the complete file arrived.");
+        if (manifest.complete && manifest.downloadedBytes === 0) {
+          manifest.complete = false;
+          throw new Error("The public dataset is empty.");
+        }
+        if (manifest.complete && manifest.totalBytes !== null && manifest.downloadedBytes !== manifest.totalBytes) {
+          manifest.complete = false;
+          throw new Error("The source ended before the complete file arrived.");
+        }
         await save();
       } finally { clearTimeout(timer); }
     }

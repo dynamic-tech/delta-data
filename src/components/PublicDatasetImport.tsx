@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { importPublicDataset } from "@/lib/public-dataset.functions";
 
 type Progress = Awaited<ReturnType<typeof importPublicDataset>>;
-const size = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+const size = (bytes: number) => bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 export function PublicDatasetImport() {
   const download = useServerFn(importPublicDataset);

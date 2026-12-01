@@ -128,7 +128,6 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_WIDTH);
-  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? ""));
@@ -146,7 +145,6 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
     e.preventDefault();
     const startX = e.clientX;
     const startWidth = sidebarWidth;
-    setDragging(true);
     setCollapsed(false);
     try {
       window.localStorage.setItem(COLLAPSED_KEY, "0");
@@ -159,7 +157,6 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
     const onUp = (ev: PointerEvent) => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
-      setDragging(false);
       try {
         window.localStorage.setItem(WIDTH_KEY, String(clampWidth(startWidth + (ev.clientX - startX))));
       } catch {
@@ -344,7 +341,6 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
         <aside
           className={cn(
             "relative hidden md:flex shrink-0 flex-col border-r border-border/60 bg-sidebar",
-            dragging ? "" : "transition-[width] duration-200 motion-reduce:transition-none",
             collapsed ? "w-14" : "",
           )}
           style={collapsed ? undefined : { width: `${sidebarWidth}px` }}
@@ -355,11 +351,8 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
               ? "flex flex-col items-center gap-2 px-1.5 py-2"
               : "grid h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3",
           )}>
-            {collapsed ? (
-              <img src={deltaMark} alt="Delta" className="size-9 shrink-0" />
-            ) : (
-              <img src={deltaWordmark} alt="Delta" className="h-7 w-auto min-w-0 max-w-full object-contain object-left" />
-            )}
+            <img src={deltaMark} alt="Delta" hidden={!collapsed} className="size-9 shrink-0" />
+            <img src={deltaWordmark} alt="Delta" hidden={collapsed} className="h-7 w-auto min-w-0 max-w-full object-contain object-left" />
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button

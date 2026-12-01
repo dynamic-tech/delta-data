@@ -29,7 +29,7 @@ function AdminPage() {
   const me = useQuery({ queryKey: ["admin", "me"], queryFn: () => check() });
   return (
     <AppShell>
-      <div className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
+      <div className="w-full min-w-0 space-y-4 p-4 sm:p-6">
         <h1 className="text-2xl font-semibold">Admin dashboard</h1>
         {me.isLoading ? (
           <p className="text-muted-foreground">Checking access…</p>

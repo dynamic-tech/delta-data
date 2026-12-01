@@ -113,3 +113,30 @@
     font-family: var(--font-mono);
   }
 }
+
+/* Sidebar menu scrollbar: narrow, transparent track, thumb hidden until the
+   user actually scrolls (see src/hooks/use-scroll-hint.ts). */
+.scroll-autohide {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.scroll-autohide::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.scroll-autohide::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scroll-autohide::-webkit-scrollbar-corner {
+  background: transparent;
+}
+.scroll-autohide::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 9999px;
+}
+.scroll-autohide[data-scrolling="true"] {
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 45%, transparent) transparent;
+}
+.scroll-autohide[data-scrolling="true"]::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--muted-foreground) 45%, transparent);
+}

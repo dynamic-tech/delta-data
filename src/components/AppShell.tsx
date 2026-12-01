@@ -38,6 +38,7 @@ import { WorkspaceSwitcher } from "@/components/WorkspaceSwitcher";
 import deltaMark from "@/assets/delta-mark.png";
 import deltaWordmark from "@/assets/delta-wordmark.png";
 import { cn } from "@/lib/utils";
+import { useScrollHint } from "@/hooks/use-scroll-hint";
 import { toast } from "sonner";
 
 const COLLAPSED_KEY = "delta_sidebar_collapsed";
@@ -73,6 +74,22 @@ const NAV_ITEMS = [
   { to: "/profile", label: "Your profile", icon: UserCircle },
   { to: "/admin", label: "Admin", icon: ShieldCheck },
 ] as const;
+
+/** A scroll box whose scrollbar stays hidden until the user scrolls. */
+function AutoHideScroll({
+  className,
+  children,
+}: {
+  className?: string;
+  children: ReactNode;
+}) {
+  const ref = useScrollHint<HTMLDivElement>();
+  return (
+    <div ref={ref} className={cn("scroll-autohide", className)}>
+      {children}
+    </div>
+  );
+}
 
 function SideLabel({
   collapsed,
@@ -228,7 +245,7 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
             </Button>
           </SideLabel>
         </div>
-        <ScrollArea className="flex-1 px-2">
+        <ScrollArea className="flex-1 px-2" type="scroll" scrollbarClassName="w-1.5 bg-transparent">
           {!isCollapsed && (
             <div className="text-[10px] uppercase tracking-widest text-muted-foreground px-2 pt-2 pb-1">Threads</div>
           )}
@@ -286,7 +303,7 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
             </SideLabel>
           )}
           {!navCollapsed && (
-            <div className="max-h-[45vh] overflow-y-auto space-y-0.5 pr-0.5">
+            <AutoHideScroll className="max-h-[45vh] overflow-y-auto space-y-0.5 pr-0.5">
               {navItems.map((item) => (
                 <SideLabel key={item.to} collapsed={isCollapsed} label={item.label}>
                   <Link
@@ -301,7 +318,7 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
                   </Link>
                 </SideLabel>
               ))}
-            </div>
+            </AutoHideScroll>
           )}
 
           <SideLabel collapsed={isCollapsed} label="Sign out">

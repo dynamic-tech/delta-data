@@ -1,0 +1,8 @@
+order_id,customer_id,order_date,region,quantity
+O1,C1,2026-11-01,US,1
+O1,C1,2026-11-02,US,3
+O2,C2,2026-11-01,EMEA,2
+O2,C9,2026-11-02,EMEA,5
+O3,C3,2026-11-03,APAC,4
+O3,C3,2026-11-03,APAC,4
+O4,C4,,US,2

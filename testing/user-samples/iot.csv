@@ -1,0 +1,6 @@
+reading_id,device_id,reading_ts,region,temperature_c,humidity_pct
+R1,D1,2026-11-01T00:00:00Z,US,-5.250,40
+R2,D1,2026-11-01T01:00:00Z,US,12.500,45
+R3,D2,2026-11-01T02:00:00Z,US,,50
+R4,D2,2026-11-01T03:00:00Z,US,,55
+R5,D3,2026-11-01T04:00:00Z,US,30.125,60

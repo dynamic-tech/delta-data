@@ -1,0 +1,7 @@
+order_id,customer_id,order_date,region,channel,quantity,unit_price
+O1,C1,2026-11-01,US,web,1,10.00
+O2,C2,2026-11-02,US,mobile,2,20.00
+O3,C3,2026-11-03,US,web,3,5.00
+O4,C4,2026-11-04,EMEA,web,4,2.50
+O5,C5,2026-11-05,EMEA,partner,5,3.00
+O6,C6,2026-11-06,APAC,mobile,6,4.00

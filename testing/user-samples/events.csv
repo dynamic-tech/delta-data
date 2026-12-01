@@ -1,0 +1,7 @@
+event_id,session_id,user_id,event_ts,region,page,device,duration_ms
+E1,S1,U1,2026-11-01T10:00:00Z,US,/,desktop,100
+E2,S1,U1,2026-11-01T10:01:00Z,US,/docs,desktop,200
+E2,S1,U1,2026-11-01T10:01:00Z,US,/docs,desktop,200
+E3,S2,,2026-11-01T11:00:00Z,EMEA,/pricing,mobile,300
+E4,S3,U3,2026-11-01T12:00:00Z,APAC,/,tablet,400
+E5,S4,U4,2026-11-01T13:00:00Z,US,/checkout,desktop,500

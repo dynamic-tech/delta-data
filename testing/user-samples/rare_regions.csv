@@ -1,0 +1,7 @@
+order_id,region,quantity
+A1,US,1
+A2,US,2
+A2,US,2
+A3,EMEA,3
+A4,EMEA,4
+A5,RARE,5

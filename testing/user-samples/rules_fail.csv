@@ -1,0 +1,6 @@
+order_id,order_date,region,quantity
+F1,2026-11-01,US,1
+F2,2026-11-02,US,-1
+F2,2026-11-03,EMEA,11
+,2026-11-04,APAC,4
+F5,2026-11-05,US,5

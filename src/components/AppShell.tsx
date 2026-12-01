@@ -343,28 +343,39 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
       <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
         <aside
           className={cn(
-            "relative hidden md:flex flex-col border-r border-border/60 bg-sidebar",
-            dragging ? "" : "transition-[width] duration-200",
+            "relative hidden md:flex shrink-0 flex-col border-r border-border/60 bg-sidebar",
+            dragging ? "" : "transition-[width] duration-200 motion-reduce:transition-none",
             collapsed ? "w-14" : "",
           )}
           style={collapsed ? undefined : { width: `${sidebarWidth}px` }}
         >
-          <div className={cn("p-4 flex items-center gap-2 border-b border-border/60", collapsed && "justify-center px-2")}>
+          <div className={cn(
+            "shrink-0 border-b border-border/60",
+            collapsed
+              ? "flex flex-col items-center gap-2 px-1.5 py-2"
+              : "grid h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3",
+          )}>
             {collapsed ? (
               <img src={deltaMark} alt="Delta" className="size-9 shrink-0" />
             ) : (
-              <img src={deltaWordmark} alt="Delta" className="h-7 w-auto shrink-0" />
+              <img src={deltaWordmark} alt="Delta" className="h-7 w-auto min-w-0 max-w-full object-contain object-left" />
             )}
-            <button
-              onClick={toggleCollapsed}
-              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className={cn(
-                "p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent",
-                !collapsed && "ml-auto",
-              )}
-            >
-              {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
-            </button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={toggleCollapsed}
+                  aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                  className="size-11 shrink-0 text-muted-foreground hover:text-foreground"
+                >
+                  {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side={collapsed ? "right" : "bottom"}>
+                {collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              </TooltipContent>
+            </Tooltip>
           </div>
           <Menu_ collapsed={collapsed} />
           {!collapsed && (
@@ -378,27 +389,29 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
           )}
         </aside>
 
-        <main className="flex-1 flex flex-col overflow-hidden">
+        <main className="min-w-0 flex-1 flex flex-col overflow-hidden">
           {/* Mobile top bar with a full-width slide-over menu */}
-          <div className="md:hidden flex items-center gap-2 px-3 py-2 border-b border-border/60 bg-sidebar">
+          <div className="md:hidden grid h-16 shrink-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-3 border-b border-border/60 bg-sidebar">
             <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
               <SheetTrigger asChild>
-                <button
+                <Button
+                  variant="ghost"
+                  size="icon"
                   aria-label="Open menu"
-                  className="p-2 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent"
+                  className="size-11 shrink-0 text-muted-foreground hover:text-foreground [&_svg]:size-5"
                 >
                   <Menu className="size-5" />
-                </button>
+                </Button>
               </SheetTrigger>
-              <SheetContent side="left" className="w-full sm:max-w-none p-0 flex flex-col bg-sidebar">
-                <div className="p-4 flex items-center gap-2 border-b border-border/60">
-                  <img src={deltaWordmark} alt="Delta" className="h-6 w-auto shrink-0" />
+              <SheetContent side="left" className="w-full sm:max-w-none p-0 flex flex-col gap-0 bg-sidebar [&>button]:right-3 [&>button]:top-2.5 [&>button]:size-11 [&>button]:flex [&>button]:items-center [&>button]:justify-center [&>button]:rounded-md [&>button]:hover:bg-accent [&>button]:text-muted-foreground">
+                <div className="grid h-16 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 pl-3 pr-17 border-b border-border/60">
+                  <img src={deltaWordmark} alt="Delta" className="h-7 w-auto min-w-0 max-w-full object-contain object-left" />
                   <SheetTitle className="sr-only">Delta</SheetTitle>
                 </div>
                 <Menu_ collapsed={false} onNavigate={() => setMobileOpen(false)} />
               </SheetContent>
             </Sheet>
-            <img src={deltaWordmark} alt="Delta" className="h-6 w-auto" />
+            <img src={deltaWordmark} alt="Delta" className="h-7 w-auto min-w-0 max-w-full object-contain object-left" />
           </div>
           {children}
         </main>

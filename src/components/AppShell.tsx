@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode, type PointerEvent as ReactPointerE
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
+import { amIAdmin } from "@/lib/admin.functions";
 import { listThreads, createThread, deleteThread } from "@/lib/threads.functions";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -102,6 +103,9 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
   const listFn = useServerFn(listThreads);
   const createFn = useServerFn(createThread);
   const deleteFn = useServerFn(deleteThread);
+  const adminFn = useServerFn(amIAdmin);
+  const adminQ = useQuery({ queryKey: ["admin", "me"], queryFn: () => adminFn(), staleTime: 300_000 });
+  const navItems = NAV_ITEMS.filter((i) => i.to !== "/admin" || adminQ.data?.admin === true);
   const [email, setEmail] = useState<string>("");
   const [collapsed, setCollapsed] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(false);
@@ -283,7 +287,7 @@ export function AppShell({ children, activeThreadId }: { children: ReactNode; ac
           )}
           {!navCollapsed && (
             <div className="max-h-[45vh] overflow-y-auto space-y-0.5 pr-0.5">
-              {NAV_ITEMS.map((item) => (
+              {navItems.map((item) => (
                 <SideLabel key={item.to} collapsed={isCollapsed} label={item.label}>
                   <Link
                     to={item.to}

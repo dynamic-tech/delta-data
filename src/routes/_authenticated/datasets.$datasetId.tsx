@@ -6,6 +6,8 @@ import { getDataset } from "@/lib/datasets.functions";
 import { Card } from "@/components/ui/card";
 import type { ColumnStat } from "@/lib/profiling";
 import { ArrowLeft } from "lucide-react";
+import { ColumnHeading, SectionHelp } from "@/components/HelpText";
+import { readableValue } from "@/lib/ui-guidance";
 
 export const Route = createFileRoute("/_authenticated/datasets/$datasetId")({
   head: () => ({
@@ -37,9 +39,9 @@ function inferType(values: unknown[]): string {
 }
 
 function cell(v: unknown) {
-  if (v === null || v === undefined || v === "") return <span className="text-muted-foreground">null</span>;
+  if (v === null || v === undefined || v === "") return <span className="text-muted-foreground" title="Missing value or empty text">Empty</span>;
   const s = typeof v === "object" ? JSON.stringify(v) : String(v);
-  return s.length > 60 ? `${s.slice(0, 60)}…` : s;
+  return s.length > 60 ? <span title={s}>{s.slice(0, 60)}…</span> : s;
 }
 
 function DatasetDetailPage() {
@@ -94,31 +96,32 @@ function DatasetDetailPage() {
                 <h1 className="text-2xl font-semibold">{dataset.name}</h1>
                 <p className="text-sm text-muted-foreground mt-1">
                   {dataset.row_count ?? "—"} rows · {dataset.column_count ?? columns.length} columns ·{" "}
-                  {dataset.source_type} · added {new Date(dataset.created_at).toLocaleString()}
+                  {readableValue(dataset.source_type)} · added {new Date(dataset.created_at).toLocaleString()}
                 </p>
                 {dataset.description && <p className="text-sm mt-2">{dataset.description}</p>}
               </div>
 
               <Card className="p-0 overflow-hidden">
                 <div className="px-4 py-3 border-b border-border/60">
-                  <h2 className="text-sm font-semibold">Columns & data types</h2>
+                  <h2 className="text-sm font-semibold">Columns & data types <SectionHelp title="Columns & data types" /></h2>
                   <p className="text-xs text-muted-foreground">
                     {stats.length > 0
                       ? "Types and statistics from the saved profile."
                       : "Types inferred from the stored sample rows."}
                   </p>
+                  <p className="text-xs text-muted-foreground mt-1">— means the statistic is not available.</p>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead className="bg-muted/40 text-xs text-muted-foreground">
                       <tr>
-                        <th className="text-left font-medium px-4 py-2">Column</th>
-                        <th className="text-left font-medium px-4 py-2">Type</th>
-                        <th className="text-right font-medium px-4 py-2">Null %</th>
-                        <th className="text-right font-medium px-4 py-2">Distinct</th>
-                        <th className="text-right font-medium px-4 py-2">Min</th>
-                        <th className="text-right font-medium px-4 py-2">Max</th>
-                        <th className="text-right font-medium px-4 py-2">Mean</th>
+                        <th className="text-left font-medium px-4 py-2"><ColumnHeading text="Column" /></th>
+                        <th className="text-left font-medium px-4 py-2"><ColumnHeading text="Type" /></th>
+                        <th className="text-right font-medium px-4 py-2"><ColumnHeading text="Null %" /></th>
+                        <th className="text-right font-medium px-4 py-2"><ColumnHeading text="Distinct" /></th>
+                        <th className="text-right font-medium px-4 py-2"><ColumnHeading text="Min" /></th>
+                        <th className="text-right font-medium px-4 py-2"><ColumnHeading text="Max" /></th>
+                        <th className="text-right font-medium px-4 py-2"><ColumnHeading text="Mean" /></th>
                       </tr>
                     </thead>
                     <tbody>
@@ -149,7 +152,7 @@ function DatasetDetailPage() {
 
               <Card className="p-0 overflow-hidden">
                 <div className="px-4 py-3 border-b border-border/60">
-                  <h2 className="text-sm font-semibold">Sample rows</h2>
+                  <h2 className="text-sm font-semibold">Sample rows <SectionHelp title="Sample rows" /></h2>
                   <p className="text-xs text-muted-foreground">
                     {sampleRows.length > 0
                       ? `First ${sampleRows.length} row${sampleRows.length === 1 ? "" : "s"} saved with this dataset.`
@@ -186,12 +189,12 @@ function DatasetDetailPage() {
 
               {Array.isArray(data?.profile?.quality_issues) && (data!.profile!.quality_issues as unknown[]).length > 0 && (
                 <Card className="p-4">
-                  <h2 className="text-sm font-semibold mb-2">Quality findings</h2>
+                  <h2 className="text-sm font-semibold mb-2">Quality findings <SectionHelp title="Quality findings" /></h2>
                   <ul className="text-xs text-muted-foreground space-y-1">
                     {(data!.profile!.quality_issues as Array<{ kind: string; column?: string; value?: unknown }>).map(
                       (q, i) => (
                         <li key={i} className="font-mono">
-                          {q.kind}
+                          {readableValue(q.kind)}
                           {q.column ? ` · ${q.column}` : ""}
                           {q.value !== undefined ? ` · ${String(q.value)}` : ""}
                         </li>

@@ -21,6 +21,8 @@ import { Diagram } from "@/components/Diagram";
 import { pipelineDiagram } from "@/lib/diagrams";
 import { cn } from "@/lib/utils";
 import { DeployPanel } from "@/components/DeployPanel";
+import { SectionHelp } from "@/components/HelpText";
+import { readableValue } from "@/lib/ui-guidance";
 
 export const Route = createFileRoute("/_authenticated/pipelines/$pipelineId")({
   head: () => ({
@@ -133,7 +135,7 @@ function PipelineDetail() {
         <div className="max-w-3xl mx-auto space-y-6">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <h1 className="text-2xl font-semibold">{pipeline.name}</h1>
+              <h1 className="text-2xl font-semibold">{pipeline.name} <SectionHelp title="Pipelines" /></h1>
               <p className="text-sm text-muted-foreground mt-1">
                 {pipeline.provider.toUpperCase()} · {pipeline.incremental_mode.replace("_", " ")}
                 {pipeline.watermark_column ? ` · watermark ${pipeline.watermark_column}` : ""}
@@ -159,8 +161,8 @@ function PipelineDetail() {
             <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Schedule</div>
             <div className="flex flex-wrap items-end gap-2">
               <div className="space-y-1.5 flex-1 min-w-[200px]">
-                <Label>Cron (UTC)</Label>
-                <Input value={cronValue} onChange={(e) => setCron(e.target.value)} placeholder="0 2 * * *" />
+                <Label htmlFor="detail-cron">Cron (UTC)</Label>
+                <Input id="detail-cron" value={cronValue} onChange={(e) => setCron(e.target.value)} placeholder="0 2 * * *" />
               </div>
               <Button onClick={() => saveSchedule.mutate(true)} disabled={!cronValue}>
                 Enable
@@ -235,32 +237,33 @@ function PipelineDetail() {
             ))}
             <div className="grid gap-2 sm:grid-cols-4 items-end">
               <div className="space-y-1.5">
-                <Label>Kind</Label>
+                <Label htmlFor="check-kind">Kind</Label>
                 <select
+                  id="check-kind"
                   className="w-full h-9 rounded-md bg-background border border-input px-2 text-sm"
                   value={checkKind}
                   onChange={(e) => setCheckKind(e.target.value)}
                 >
-                  <option value="not_null">not null</option>
-                  <option value="unique">unique</option>
-                  <option value="accepted_range">accepted range</option>
-                  <option value="row_count_min">row count min</option>
-                  <option value="freshness">freshness</option>
+                  <option value="not_null">No missing values</option>
+                  <option value="unique">No duplicate values</option>
+                  <option value="accepted_range">Values within a range</option>
+                  <option value="row_count_min">Minimum number of records</option>
+                  <option value="freshness">Data is recent enough</option>
                 </select>
               </div>
               <div className="space-y-1.5">
-                <Label>Column</Label>
-                <Input value={checkColumn} onChange={(e) => setCheckColumn(e.target.value)} placeholder="order_id" />
+                <Label htmlFor="check-column">Column</Label>
+                <Input id="check-column" value={checkColumn} onChange={(e) => setCheckColumn(e.target.value)} placeholder="order_id" />
               </div>
               <div className="space-y-1.5">
-                <Label>Config JSON</Label>
-                <Input value={checkConfig} onChange={(e) => setCheckConfig(e.target.value)} placeholder='{"min":1}' />
+                <Label htmlFor="check-config">Config JSON</Label>
+                <Input id="check-config" value={checkConfig} onChange={(e) => setCheckConfig(e.target.value)} placeholder={checkKind === "accepted_range" ? '{"min":0,"max":100}' : checkKind === "freshness" ? '{"maxHours":24}' : checkKind === "row_count_min" ? '{"min":100}' : "{}"} />
               </div>
               <Button onClick={() => addCheck.mutate()} disabled={addCheck.isPending}>
                 Add check
               </Button>
             </div>
-            <Input value={checkName} onChange={(e) => setCheckName(e.target.value)} placeholder="Check name (optional)" />
+            <div className="space-y-1.5"><Label htmlFor="check-name">Check name</Label><Input id="check-name" value={checkName} onChange={(e) => setCheckName(e.target.value)} placeholder="Order IDs must be present" /></div>
           </Card>
 
           <Card className="p-4 space-y-3">
@@ -278,7 +281,7 @@ function PipelineDetail() {
                         r.status === "succeeded" ? "text-primary" : r.status === "running" ? "text-amber-400" : "text-destructive",
                       )}
                     >
-                      {r.status}
+                      {readableValue(r.status)}
                     </span>
                   </div>
                   {r.error && <div className="text-xs text-destructive">{r.error}</div>}

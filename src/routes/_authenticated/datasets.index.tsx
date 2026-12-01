@@ -6,6 +6,8 @@ import { listDatasets } from "@/lib/datasets.functions";
 import { Card } from "@/components/ui/card";
 import { Table2 } from "lucide-react";
 import { PublicDatasetImport } from "@/components/PublicDatasetImport";
+import { SectionHelp } from "@/components/HelpText";
+import { readableValue } from "@/lib/ui-guidance";
 
 export const Route = createFileRoute("/_authenticated/datasets/")({
   head: () => ({
@@ -44,7 +46,7 @@ function DatasetsPage() {
       <div className="flex-1 overflow-y-auto p-6 md:p-10">
         <div className="max-w-4xl mx-auto space-y-4">
           <div>
-            <h1 className="text-2xl font-semibold">Dataset explorer</h1>
+            <h1 className="text-2xl font-semibold">Dataset explorer <SectionHelp title="Dataset explorer" /></h1>
             <p className="text-sm text-muted-foreground mt-1">
               Every dataset shared in this workspace. Open one to inspect its columns, data types, and sample rows.
             </p>
@@ -61,7 +63,7 @@ function DatasetsPage() {
                     <Table2 className="size-4 text-primary shrink-0" />
                     <span className="font-medium truncate">{d.name}</span>
                   </div>
-                  <span className="text-xs font-mono text-muted-foreground shrink-0">{d.source_type}</span>
+                  <span className="text-xs text-muted-foreground shrink-0">{readableValue(d.source_type)}</span>
                 </div>
                 <div className="text-xs text-muted-foreground mt-2 flex flex-wrap gap-x-4 gap-y-1">
                   <span>{d.row_count ?? "—"} rows</span>

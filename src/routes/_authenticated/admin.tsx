@@ -7,6 +7,9 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { adminGithubCommits, adminGithubIssues, amIAdmin, listAgentErrors, listAllUsers } from "@/lib/admin.functions";
+import { ColumnHeading, SectionHelp } from "@/components/HelpText";
+import { Label } from "@/components/ui/label";
+import { readableValue } from "@/lib/ui-guidance";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({
@@ -29,8 +32,8 @@ function AdminPage() {
   const me = useQuery({ queryKey: ["admin", "me"], queryFn: () => check() });
   return (
     <AppShell>
-      <div className="w-full min-w-0 space-y-4 p-4 sm:p-6">
-        <h1 className="text-2xl font-semibold">Admin dashboard</h1>
+      <div className="w-full min-w-0 flex-1 overflow-y-auto space-y-4 p-4 sm:p-6">
+        <h1 className="text-2xl font-semibold">Admin dashboard <SectionHelp title="Admin dashboard" /></h1>
         {me.isLoading ? (
           <p className="text-muted-foreground">Checking access…</p>
         ) : !me.data?.admin ? (
@@ -69,12 +72,12 @@ function ErrorsTab() {
   return (
     <Card className="space-y-3 p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor="err-user" className="text-sm">User</label>
+        <Label htmlFor="err-user">User</Label>
         <select id="err-user" value={userId} onChange={(e) => setUserId(e.target.value)} className="rounded-md border bg-background px-2 py-1 text-sm">
           <option value="">All users</option>
           {(users.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.email}</option>)}
         </select>
-        <span className="text-sm text-muted-foreground">{q.data?.length ?? 0} errors</span>
+        <span className="text-sm text-muted-foreground">Showing {q.data?.length ?? 0} errors · up to 500</span>
       </div>
       {q.error && <p className="text-destructive">{(q.error as Error).message}</p>}
       {q.data?.length === 0 && <p className="text-muted-foreground">No agent errors logged.</p>}
@@ -82,11 +85,11 @@ function ErrorsTab() {
         {(q.data ?? []).map((e) => (
           <details key={e.id} className="rounded-md border p-3">
             <summary className="cursor-pointer text-sm">
-              <span className="text-muted-foreground">{fmt(e.created_at)}</span> · <Badge variant="outline">{e.source}</Badge>{" "}
+              <span className="text-muted-foreground">{fmt(e.created_at)}</span> · <Badge variant="outline">{readableValue(e.source)}</Badge>{" "}
               {e.user_id ? emails.get(e.user_id) ?? e.user_id : "unknown user"} — <span className="break-words">{e.message}</span>
             </summary>
             <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-xs text-muted-foreground">
-              {`Conversation: ${e.thread_id ?? "—"}\nWorkspace: ${e.workspace_id ?? "—"}\nDetail: ${e.detail}`}
+              {`Source: ${e.source}\nConversation ID: ${e.thread_id ?? "Not recorded"}\nWorkspace ID: ${e.workspace_id ?? "Not recorded"}\nTechnical details: ${e.detail}`}
             </pre>
           </details>
         ))}
@@ -102,13 +105,13 @@ function UsersTab() {
       {q.error && <p className="text-destructive">{(q.error as Error).message}</p>}
       <table className="w-full text-sm">
         <thead className="text-left text-muted-foreground">
-          <tr><th className="p-2">User</th><th className="p-2">Login method</th><th className="p-2">Status</th><th className="p-2">Last login</th><th className="p-2">Joined</th></tr>
+          <tr>{["User", "Login method", "Status", "Last login", "Joined"].map(text => <th key={text} className="p-2"><ColumnHeading text={text} /></th>)}</tr>
         </thead>
         <tbody>
           {(q.data ?? []).map((u) => (
             <tr key={u.id} className="border-t">
-              <td className="p-2">{u.email}{u.roles.length > 0 && <Badge className="ml-2" variant="secondary">{u.roles.join(", ")}</Badge>}</td>
-              <td className="p-2">{u.methods.join(", ") || "—"}</td>
+              <td className="p-2">{u.email}{u.roles.length > 0 && <Badge className="ml-2" variant="secondary">{u.roles.map(readableValue).join(", ")}</Badge>}</td>
+              <td className="p-2">{u.methods.map(readableValue).join(", ") || "Not recorded"}</td>
               <td className="p-2"><Badge variant={u.status === "Active" ? "default" : "outline"}>{u.status}</Badge></td>
               <td className="p-2">{fmt(u.lastSignIn)}</td>
               <td className="p-2">{fmt(u.createdAt)}</td>
@@ -131,7 +134,7 @@ function GithubTab() {
       <p className="text-sm text-muted-foreground">Repository: <span className="font-medium text-foreground">{issues.data?.repo ?? "dynamic-tech/delta-data"}</span></p>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="min-w-0 space-y-2 p-4">
-          <h2 className="font-semibold">Issues</h2>
+          <h2 className="font-semibold">Issues <SectionHelp title="Issues" /></h2>
           {issues.data?.error && <p className="text-destructive text-sm">{issues.data.error}</p>}
           {(issues.data?.items ?? []).map((i) => (
             <a key={i.number} href={i.url} target="_blank" rel="noreferrer" className="block rounded-md border p-2 text-sm hover:bg-muted">
@@ -141,7 +144,7 @@ function GithubTab() {
           ))}
         </Card>
         <Card className="min-w-0 space-y-2 p-4">
-          <h2 className="font-semibold">Commit history</h2>
+          <h2 className="font-semibold">Commit history <SectionHelp title="Commit history" /></h2>
           {commits.data?.error && <p className="text-destructive text-sm">{commits.data.error}</p>}
           {(commits.data?.items ?? []).map((c) => (
             <a key={c.sha} href={c.url} target="_blank" rel="noreferrer" className="block rounded-md border p-2 text-sm hover:bg-muted">

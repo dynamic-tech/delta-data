@@ -7,6 +7,8 @@ import { RefreshCw } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ColumnHeading, SectionHelp } from "@/components/HelpText";
 import { listCatalog, createPipeline } from "@/lib/platform.functions";
 import { listAzureAccounts } from "@/lib/cloud/readiness.functions";
 import { scanSynapseCatalog } from "@/lib/synapse-catalog.functions";
@@ -64,14 +66,17 @@ export function SynapseCatalog({ allowBuild = true }: { allowBuild?: boolean }) 
     <Card className="p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="text-sm font-semibold">Synapse catalog</div>
+          <div className="text-sm font-semibold">Synapse catalog <SectionHelp title="Synapse catalog" /></div>
           <p className="text-xs text-muted-foreground">
-            Every table and view in your Synapse workspaces, read from Azure, with where it comes from.
+            Tables and views discovered in your connected Synapse workspaces, with their recorded sources.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] items-end gap-2 min-w-0 w-full sm:w-auto">
+          <div className="min-w-0 space-y-1.5">
+          <Label htmlFor="synapse-account">Azure account</Label>
           <select
-            className="h-9 rounded-md bg-background border border-input px-2 text-sm"
+            id="synapse-account"
+            className="h-9 w-full min-w-0 rounded-md bg-background border border-input px-2 text-sm"
             value={connectionId}
             onChange={(e) => setAccount(e.target.value)}
           >
@@ -82,6 +87,7 @@ export function SynapseCatalog({ allowBuild = true }: { allowBuild?: boolean }) 
               </option>
             ))}
           </select>
+          </div>
           <Button size="sm" onClick={() => scan.mutate()} disabled={!connectionId || scan.isPending}>
             <RefreshCw className={scan.isPending ? "animate-spin" : ""} />
             {scan.isPending ? "Reading Synapse…" : "Refresh from Synapse"}
@@ -93,20 +99,20 @@ export function SynapseCatalog({ allowBuild = true }: { allowBuild?: boolean }) 
           Azure runs a short read-only query in each workspace — this usually takes one to three minutes.
         </p>
       )}
-      <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter by name, source or description" />
+      <div className="space-y-1.5"><Label htmlFor="synapse-filter">Filter Synapse catalog</Label><Input id="synapse-filter" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Table name, source, or description" /></div>
       {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Nothing read from Synapse yet. Pick an Azure account and refresh.
+          No tables or views shown. Clear the search, or choose an Azure connection and refresh.
         </p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-[10px] uppercase tracking-widest text-muted-foreground text-left">
               <tr>
-                <th className="py-2 pr-3">Object</th>
-                <th className="py-2 pr-3">Type</th>
-                <th className="py-2 pr-3">Source</th>
-                <th className="py-2 pr-3">Description</th>
+                <th className="py-2 pr-3"><ColumnHeading text="Object" /></th>
+                <th className="py-2 pr-3"><ColumnHeading text="Type and data layer" help="Table or view, followed by its data layer: bronze is raw data, silver is cleaned data, and gold is reporting data." /></th>
+                <th className="py-2 pr-3"><ColumnHeading text="Source" /></th>
+                <th className="py-2 pr-3"><ColumnHeading text="Description" /></th>
                 {allowBuild && <th className="py-2" />}
               </tr>
             </thead>

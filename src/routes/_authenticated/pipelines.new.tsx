@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SectionHelp } from "@/components/HelpText";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DeployPanel } from "@/components/DeployPanel";
@@ -42,6 +43,7 @@ export const Route = createFileRoute("/_authenticated/pipelines/new")({
 
 const AGGS = ["sum", "avg", "min", "max", "count", "count_distinct"] as const;
 type Agg = (typeof AGGS)[number];
+const AGG_LABELS: Record<Agg, string> = { sum: "Total", avg: "Average", min: "Minimum", max: "Maximum", count: "Count", count_distinct: "Count unique values" };
 
 const PROVIDERS = [
   { id: "aws", label: "Amazon (S3 + Glue + Athena)" },
@@ -149,10 +151,9 @@ function NewPipelinePage() {
         <div className="mx-auto max-w-5xl space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-semibold">Build a pipeline from a dataset</h1>
+              <h1 className="text-2xl font-semibold">Build a pipeline from a dataset <SectionHelp title="Build a pipeline from a dataset" /></h1>
               <p className="text-sm text-muted-foreground">
-                Pick a dataset, shape the bronze → silver → gold layers, then deploy the generated infrastructure to your
-                own cloud account.
+                Choose a dataset, set up its raw, cleaned, and reporting layers, then deploy it to your cloud account.
               </p>
             </div>
             <Button variant="outline" asChild>
@@ -211,12 +212,13 @@ function NewPipelinePage() {
 
                 <div className="grid gap-4 md:grid-cols-2">
                   <div className="space-y-1.5">
-                    <Label>Pipeline name</Label>
-                    <Input value={name} onChange={(e) => setName(e.target.value)} />
+                    <Label htmlFor="pipeline-name">Pipeline name</Label>
+                    <Input id="pipeline-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Daily sales summary" />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Cloud provider</Label>
+                    <Label htmlFor="pipeline-provider">Cloud provider</Label>
                     <select
+                      id="pipeline-provider"
                       className="h-9 w-full rounded-md border bg-background px-2 text-sm"
                       value={provider}
                       onChange={(e) => {
@@ -232,8 +234,9 @@ function NewPipelinePage() {
                     </select>
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Cloud account</Label>
+                    <Label htmlFor="pipeline-connection">Cloud account</Label>
                     <select
+                      id="pipeline-connection"
                       className="h-9 w-full rounded-md border bg-background px-2 text-sm"
                       value={connectionId}
                       onChange={(e) => setConnectionId(e.target.value)}
@@ -256,24 +259,24 @@ function NewPipelinePage() {
                     )}
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Landing bucket / container</Label>
-                    <Input value={bucket} onChange={(e) => setBucket(e.target.value)} />
+                    <Label htmlFor="pipeline-storage">Landing bucket / container</Label>
+                    <Input id="pipeline-storage" value={bucket} onChange={(e) => setBucket(e.target.value)} placeholder="delta-sales-data" />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Bronze path prefix</Label>
-                    <Input value={prefix} onChange={(e) => setPrefix(e.target.value)} />
+                    <Label htmlFor="pipeline-folder">Bronze path prefix</Label>
+                    <Input id="pipeline-folder" value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder="bronze/sales" />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Bronze database</Label>
-                    <Input value={bronzeDb} onChange={(e) => setBronzeDb(e.target.value)} />
+                    <Label htmlFor="pipeline-bronze">Bronze database</Label>
+                    <Input id="pipeline-bronze" value={bronzeDb} onChange={(e) => setBronzeDb(e.target.value)} placeholder="delta_bronze" />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Silver database</Label>
-                    <Input value={silverDb} onChange={(e) => setSilverDb(e.target.value)} />
+                    <Label htmlFor="pipeline-silver">Silver database</Label>
+                    <Input id="pipeline-silver" value={silverDb} onChange={(e) => setSilverDb(e.target.value)} placeholder="delta_silver" />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Gold database</Label>
-                    <Input value={goldDb} onChange={(e) => setGoldDb(e.target.value)} />
+                    <Label htmlFor="pipeline-gold">Gold database</Label>
+                    <Input id="pipeline-gold" value={goldDb} onChange={(e) => setGoldDb(e.target.value)} placeholder="delta_gold" />
                   </div>
                 </div>
 
@@ -292,8 +295,9 @@ function NewPipelinePage() {
                   </div>
                   {dedupeKeys.length > 0 && (
                     <div className="space-y-1.5">
-                      <Label>Keep the row with the latest</Label>
+                      <Label htmlFor="pipeline-order">Keep the row with the latest</Label>
                       <select
+                        id="pipeline-order"
                         className="h-9 w-full rounded-md border bg-background px-2 text-sm"
                         value={orderBy}
                         onChange={(e) => setOrderBy(e.target.value)}
@@ -329,6 +333,7 @@ function NewPipelinePage() {
                   {measures.map((m, i) => (
                     <div key={`${m.column}-${i}`} className="flex flex-wrap items-center gap-2">
                       <select
+                        aria-label={`Calculation ${i + 1}`}
                         className="h-9 rounded-md border bg-background px-2 text-sm"
                         value={m.agg}
                         onChange={(e) =>
@@ -337,11 +342,12 @@ function NewPipelinePage() {
                       >
                         {AGGS.map((a) => (
                           <option key={a} value={a}>
-                            {a}
+                            {AGG_LABELS[a]}
                           </option>
                         ))}
                       </select>
                       <select
+                        aria-label={`Column for calculation ${i + 1}`}
                         className="h-9 rounded-md border bg-background px-2 text-sm"
                         value={m.column}
                         onChange={(e) =>
@@ -376,21 +382,23 @@ function NewPipelinePage() {
 
                 <div className="grid gap-4 md:grid-cols-2">
                   <div className="space-y-1.5">
-                    <Label>Load mode</Label>
+                    <Label htmlFor="pipeline-update-mode">Load mode</Label>
                     <select
+                      id="pipeline-update-mode"
                       className="h-9 w-full rounded-md border bg-background px-2 text-sm"
                       value={incrementalMode}
                       onChange={(e) => setIncrementalMode(e.target.value as "full_refresh" | "merge" | "append")}
                     >
-                      <option value="full_refresh">Full refresh each run</option>
-                      <option value="merge">Merge on the de-duplicate keys</option>
-                      <option value="append">Append new rows only</option>
+                      <option value="full_refresh">Replace all output each run (full refresh)</option>
+                      <option value="merge">Update matching records (merge)</option>
+                      <option value="append">Add new records (append)</option>
                     </select>
                   </div>
                   {incrementalMode === "append" && (
                     <div className="space-y-1.5">
-                      <Label>Watermark column</Label>
+                      <Label htmlFor="pipeline-watermark">Watermark column</Label>
                       <select
+                        id="pipeline-watermark"
                         className="h-9 w-full rounded-md border bg-background px-2 text-sm"
                         value={watermark}
                         onChange={(e) => setWatermark(e.target.value)}
@@ -405,11 +413,12 @@ function NewPipelinePage() {
                     </div>
                   )}
                   <div className="space-y-1.5">
-                    <Label>Schedule (cron, optional)</Label>
-                    <Input value={cron} onChange={(e) => setCron(e.target.value)} placeholder="0 3 * * *" />
+                    <Label htmlFor="pipeline-cron">Schedule (cron, optional)</Label>
+                    <Input id="pipeline-cron" value={cron} onChange={(e) => setCron(e.target.value)} placeholder="0 3 * * *" />
+                    <p className="text-xs text-muted-foreground">Example: 0 3 * * * runs daily at 03:00 UTC. Leave blank for manual runs.</p>
                     {cron && (
                       <p className="text-xs text-muted-foreground">
-                        {isValidCron(cron) ? describeCron(cron) : "Not a valid 5-field cron expression"}
+                        {isValidCron(cron) ? describeCron(cron) : "Enter five fields: minute, hour, day, month, weekday."}
                       </p>
                     )}
                   </div>

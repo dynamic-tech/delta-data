@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import mermaid from "mermaid";
 import { Button } from "@/components/ui/button";
 import { Copy, Download, ZoomIn, ZoomOut, Pencil, Check, X } from "lucide-react";
 import { toast } from "sonner";
 import { prepareMermaid } from "@/lib/mermaid-source";
+import { Label } from "@/components/ui/label";
 
 let initialised = false;
 function ensureInit() {
@@ -167,6 +168,7 @@ export function DiagramEditor({
   saving?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  const sourceId = useId();
   const [draft, setDraft] = useState(chart);
   useEffect(() => setDraft(chart), [chart]);
   const preview = useMemo(() => draft.trim() || chart, [draft, chart]);
@@ -203,12 +205,16 @@ export function DiagramEditor({
         )}
       </div>
       {editing ? (
+        <div className="space-y-1.5">
+        <Label htmlFor={sourceId} help="Edit the diagram in Mermaid notation. For example, A[Source data] --> B[Cleaned data] connects two steps. Changes update the preview; Save diagram stores the result in this plan.">Diagram source (Mermaid)</Label>
         <textarea
+          id={sourceId}
           className="min-h-48 w-full rounded-md border border-input bg-background p-2 font-mono text-xs"
           value={draft}
           spellCheck={false}
           onChange={(e) => setDraft(e.target.value)}
         />
+        </div>
       ) : null}
     </div>
   );

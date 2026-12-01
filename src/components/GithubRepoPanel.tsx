@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -20,6 +20,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "sonner";
 import { Github, Trash2, RefreshCw, LogOut } from "lucide-react";
 import { Link } from "@tanstack/react-router";
+import { SectionHelp } from "@/components/HelpText";
+import { readableValue } from "@/lib/ui-guidance";
 
 /**
  * Connect and manage GitHub repositories. Rendered on the GitHub page, the
@@ -35,6 +37,7 @@ export function GithubRepoPanel({
   compact?: boolean;
 }) {
   const listFn = useServerFn(listGithubRepos);
+  const formId = useId();
   const connectFn = useServerFn(connectGithubRepo);
   const deleteFn = useServerFn(deleteGithubRepo);
   const oauthFn = useServerFn(startGithubOAuth);
@@ -129,7 +132,7 @@ export function GithubRepoPanel({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold flex items-center gap-2">
-            <Github className="size-4" /> {title ?? "GitHub repositories"}
+            <Github className="size-4" /> {title ?? "GitHub repositories"} <SectionHelp title="GitHub" />
           </h2>
           <p className="text-xs text-muted-foreground mt-1">
             Delta saves the generated Terraform or YAML into the repository and reads files back out of it, so your
@@ -157,13 +160,14 @@ export function GithubRepoPanel({
         <form onSubmit={onConnect} className="grid gap-3 rounded-md border border-border/60 p-3">
           <div className="grid gap-3 md:grid-cols-2">
             <div>
-              <Label>Repository *</Label>
-              <Input value={repo} onChange={(e) => setRepo(e.target.value)} required placeholder="acme-data/warehouse" />
+              <Label htmlFor={`${formId}-repo`}>Repository *</Label>
+              <Input id={`${formId}-repo`} value={repo} onChange={(e) => setRepo(e.target.value)} required placeholder="your-team/data-pipelines" />
               <p className="text-[11px] text-muted-foreground mt-1">Owner and name, or paste the GitHub URL.</p>
             </div>
             <div>
-              <Label>Access token *</Label>
+              <Label htmlFor={`${formId}-token`}>Access token *</Label>
               <Input
+                id={`${formId}-token`}
                 type="password"
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
@@ -179,23 +183,23 @@ export function GithubRepoPanel({
           </div>
           <div className="grid gap-3 md:grid-cols-3">
             <div>
-              <Label>Name (optional)</Label>
-              <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Warehouse repo" />
+              <Label htmlFor={`${formId}-name`}>Name (optional)</Label>
+              <Input id={`${formId}-name`} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Team data pipelines" />
             </div>
             <div>
-              <Label>Branch (optional)</Label>
-              <Input value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="main" />
+              <Label htmlFor={`${formId}-branch`} help="Enter the exact GitHub branch name, such as main. Leave blank to use the repository's default branch.">Branch (optional)</Label>
+              <Input id={`${formId}-branch`} value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="Default branch" />
             </div>
             <div>
-              <Label>Folder for deployment files</Label>
-              <Input value={basePath} onChange={(e) => setBasePath(e.target.value)} placeholder="delta" />
+              <Label htmlFor={`${formId}-folder`}>Folder for deployment files</Label>
+              <Input id={`${formId}-folder`} value={basePath} onChange={(e) => setBasePath(e.target.value)} placeholder="delta" />
             </div>
           </div>
           {!fixedScope && (
             <div className="md:w-1/2">
-              <Label>Who can use it</Label>
+              <Label htmlFor={`${formId}-scope`} help="Choose whether only you or members of this workspace can use this repository connection.">Who can use it</Label>
               <Select value={scope} onValueChange={(v) => setScope(v as typeof scope)}>
-                <SelectTrigger>
+                <SelectTrigger id={`${formId}-scope`}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -220,7 +224,7 @@ export function GithubRepoPanel({
               <div>
                 <div className="text-sm font-medium">{r.label}</div>
                 <div className="text-xs text-muted-foreground font-mono">
-                  {r.repo} · {r.branch} · {r.basePath || "root"} · {r.scope === "user" ? "personal" : "shared"} ·{" "}
+                  {r.repo} · Branch: {r.branch} · Folder: {r.basePath || "root"} · Access: {r.scope === "user" ? "personal" : "workspace"} ·{" "}
                   {r.authType === "oauth" ? "GitHub sign-in" : "token"}
                   {r.hasToken ? "" : " · no token stored"}
                 </div>
@@ -273,10 +277,10 @@ function VerifyRepoButton({ id }: { id: string }) {
         <RefreshCw className={`size-3.5 mr-1.5 ${busy ? "animate-spin" : ""}`} /> Check access
       </Button>
       {steps && (
-        <ul className="mt-2 space-y-0.5 text-left text-xs font-mono">
+        <ul className="mt-2 space-y-2 text-left text-sm">
           {steps.map((s, i) => (
             <li key={i} className={s.ok ? "text-muted-foreground" : "text-destructive"}>
-              {s.ok ? "PASS" : "FAIL"} · {s.step} · {s.message}
+              <span className="font-medium">{s.ok ? "Passed" : "Needs attention"} · {readableValue(s.step)}</span><div className="mt-0.5 break-words">{s.message}</div>
             </li>
           ))}
         </ul>
@@ -303,6 +307,7 @@ function GithubAccountsSection({
 }) {
   const qc = useQueryClient();
   const accountsFn = useServerFn(listMyGithubAccounts);
+  const pickerId = useId();
   const reposFn = useServerFn(listAccountRepos);
   const linkFn = useServerFn(connectRepoFromAccount);
   const forgetFn = useServerFn(disconnectGithubAccount);
@@ -393,7 +398,7 @@ function GithubAccountsSection({
 
       {pickAccount && (
         <div className="grid gap-3 rounded border border-border/40 p-3">
-          <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search your repositories" />
+          <div className="space-y-1.5"><Label htmlFor={`${pickerId}-search`} help="Filter the repositories available through this GitHub account. Repositories marked read-only cannot receive deployment files.">Search your repositories</Label><Input id={`${pickerId}-search`} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Repository owner or name" /></div>
           <div className="max-h-64 overflow-y-auto rounded border border-border/40">
             {repoQuery.isLoading && <p className="p-3 text-xs text-muted-foreground">Loading repositories…</p>}
             {repoQuery.error && <p className="p-3 text-xs text-destructive">{(repoQuery.error as Error).message}</p>}
@@ -418,14 +423,14 @@ function GithubAccountsSection({
           </div>
           <div className="grid gap-3 md:grid-cols-2">
             <div>
-              <Label>Folder for deployment files</Label>
-              <Input value={basePath} onChange={(e) => setBasePath(e.target.value)} placeholder="delta" />
+              <Label htmlFor={`${pickerId}-folder`}>Folder for deployment files</Label>
+              <Input id={`${pickerId}-folder`} value={basePath} onChange={(e) => setBasePath(e.target.value)} placeholder="delta" />
             </div>
             {!fixedScope && (
               <div>
-                <Label>Who can use it</Label>
+                <Label htmlFor={`${pickerId}-scope`} help="Choose whether only you or this workspace can use the repository connection. Sharing requires workspace permission.">Who can use it</Label>
                 <Select value={scope} onValueChange={(v) => setScope(v as typeof scope)}>
-                  <SelectTrigger>
+                  <SelectTrigger id={`${pickerId}-scope`}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

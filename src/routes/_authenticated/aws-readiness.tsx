@@ -10,6 +10,7 @@ import { awsReadiness, listAwsAccounts } from "@/lib/cloud/readiness.functions";
 import { ReadinessItemRow, readinessStatusStyle } from "@/components/ReadinessItemRow";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { SectionHelp } from "@/components/HelpText";
 
 export const Route = createFileRoute("/_authenticated/aws-readiness")({
   head: () => ({
@@ -51,7 +52,7 @@ function AwsReadinessPage() {
     <AppShell>
       <div className="mx-auto w-full max-w-4xl space-y-4 p-4">
         <div>
-          <h1 className="text-xl font-semibold">AWS readiness</h1>
+          <h1 className="text-xl font-semibold">AWS readiness <SectionHelp title="AWS readiness" /></h1>
           <p className="text-sm text-muted-foreground">
             Delta asks AWS directly whether each prerequisite is in place. Items marked “Delta creates this” are made
             for you during a deployment; the rest need a policy change on the key you saved.

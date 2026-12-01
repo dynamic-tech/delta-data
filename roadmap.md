@@ -4,3 +4,9 @@
 - [x] Document actual Azure, AWS and GCP pipeline build/deploy flows and current limitations.
 - [x] Produce real-user manual tests covering datasets, provider paths, edge cases and failures.
 - [x] Create editable Word documents and PDF reading copies; validate every page and group in Files (PDF collection entries pending upload at creation).
+
+# User-friendly UI language
+- [x] Clarify form labels, required values, units, and examples across Delta.
+- [x] Add accessible explanations to fields, page headings, and result tables.
+- [x] Make results easier to read without changing rules or saved data.
+- [x] Verify representative forms, results, and help on desktop and mobile.

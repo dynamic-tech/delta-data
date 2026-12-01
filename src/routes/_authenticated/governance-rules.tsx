@@ -20,6 +20,7 @@ import { formatUsd } from "@/lib/governance";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { CheckCircle2, XCircle } from "lucide-react";
+import { SectionHelp } from "@/components/HelpText";
 
 export const Route = createFileRoute("/_authenticated/governance-rules")({
   head: () => ({
@@ -139,9 +140,10 @@ function GovernanceRulesPage() {
 
   const numberField = (label: string, key: keyof Form, suffix: string, step = 1) => (
     <div className="space-y-1.5">
-      <Label className="text-xs">{label}</Label>
+      <Label htmlFor={`governance-${key}`} className="text-xs">{label}</Label>
       <div className="flex items-center gap-2">
         <Input
+          id={`governance-${key}`}
           type="number"
           step={step}
           disabled={!canEdit || !form}
@@ -158,7 +160,7 @@ function GovernanceRulesPage() {
       <div className="flex-1 overflow-y-auto p-6 md:p-10">
         <div className="max-w-3xl mx-auto space-y-6">
           <div>
-            <h1 className="text-2xl font-semibold">Governance rules</h1>
+            <h1 className="text-2xl font-semibold">Governance rules <SectionHelp title="Governance rules" /></h1>
             <p className="text-sm text-muted-foreground mt-1">
               Thresholds for {data?.workspaceName || "this workspace"} only. Every dataset and deployment is graded
               against these numbers.
@@ -187,12 +189,13 @@ function GovernanceRulesPage() {
             <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Deployment policy</div>
             <div className="flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm">Verify cloud sign-in before every load</div>
+                <Label htmlFor="governance-preflight" help="Check whether the selected cloud account can write and read a temporary object before loading real data.">Verify cloud sign-in before every load</Label>
                 <div className="text-xs text-muted-foreground">
                   Delta checks the account can write and read before moving real data.
                 </div>
               </div>
               <Switch
+                id="governance-preflight"
                 checked={form?.requirePreflight ?? true}
                 disabled={!canEdit || !form}
                 onCheckedChange={(v) => set("requirePreflight", v)}
@@ -200,20 +203,22 @@ function GovernanceRulesPage() {
             </div>
             <div className="flex items-center justify-between gap-4">
               <div>
-                <div className="text-sm">Block deployments when rules fail</div>
+                <Label htmlFor="governance-block" help="When enabled, a failed governance check prevents deployment. When disabled, Delta warns you but can continue.">Block deployments when rules fail</Label>
                 <div className="text-xs text-muted-foreground">
                   Off means Delta warns you but still lets the deployment run.
                 </div>
               </div>
               <Switch
+                id="governance-block"
                 checked={form?.blockOnFail ?? false}
                 disabled={!canEdit || !form}
                 onCheckedChange={(v) => set("blockOnFail", v)}
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">Notes for your team</Label>
+              <Label htmlFor="governance-notes" className="text-xs">Notes for your team</Label>
               <Textarea
+                id="governance-notes"
                 rows={3}
                 disabled={!canEdit || !form}
                 value={form?.notes ?? ""}
@@ -301,8 +306,8 @@ function GovernanceRulesPage() {
 
             {evaluation && (
               <div className="text-xs text-muted-foreground">
-                Tracked spend {formatUsd(evaluation.cost.totalSpend)} against a {formatUsd(evaluation.cost.ceiling)}{" "}
-                ceiling (tolerance {formatUsd(evaluation.cost.tolerance)}) —{" "}
+                Recorded costs: {formatUsd(evaluation.cost.totalSpend)} · limit: {formatUsd(evaluation.cost.ceiling)}{" "}
+                (allowed overrun: {formatUsd(evaluation.cost.tolerance)}) —{" "}
                 {evaluation.cost.withinCeiling
                   ? "within ceiling"
                   : evaluation.cost.withinTolerance
@@ -323,7 +328,7 @@ function GovernanceRulesPage() {
                     )}
                     <span className="truncate">{f.name}</span>
                     <span className="text-xs text-muted-foreground ml-auto font-mono">
-                      {f.rowCount.toLocaleString()} rows · max null {f.maxNullPct.toFixed(1)}% · dup{" "}
+                      {f.rowCount.toLocaleString()} records · most missing values: {f.maxNullPct.toFixed(1)}% · duplicates:{" "}
                       {f.duplicatePct.toFixed(1)}%
                     </span>
                   </div>

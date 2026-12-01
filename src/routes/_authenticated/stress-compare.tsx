@@ -23,6 +23,8 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { listStressRuns, runTotals, type StressRun } from "@/lib/stress/history";
 import type { StressResult } from "@/lib/stress/harness";
 import { cn } from "@/lib/utils";
+import { SectionHelp } from "@/components/HelpText";
+import { Label } from "@/components/ui/label";
 
 export const Route = createFileRoute("/_authenticated/stress-compare")({
   head: () => ({
@@ -109,9 +111,9 @@ function ComparePage() {
         <div className="max-w-6xl mx-auto space-y-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-semibold">Compare stress runs</h1>
+              <h1 className="text-2xl font-semibold">Compare stress runs <SectionHelp title="Compare stress runs" /></h1>
               <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
-                Diff two recorded runs across quality metrics, cross-cloud cost deltas and profiler runtime.
+                Compare data quality, estimated costs, and processing time between two saved test runs. Values read baseline (A) → comparison (B); signed percentages show relative change, not percentage-point change.
               </p>
             </div>
             <Button asChild variant="outline">
@@ -127,9 +129,9 @@ function ComparePage() {
             <>
               <Card className="p-4 grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
-                  <div className="text-xs text-muted-foreground">Baseline run</div>
+                  <Label htmlFor="compare-baseline">Baseline run</Label>
                   <Select value={aId} onValueChange={setAId}>
-                    <SelectTrigger aria-label="Baseline run">
+                    <SelectTrigger id="compare-baseline">
                       <SelectValue placeholder="Select a run" />
                     </SelectTrigger>
                     <SelectContent>
@@ -142,9 +144,9 @@ function ComparePage() {
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <div className="text-xs text-muted-foreground">Candidate run</div>
+                  <Label htmlFor="compare-candidate">Candidate run</Label>
                   <Select value={bId} onValueChange={setBId}>
-                    <SelectTrigger aria-label="Candidate run">
+                    <SelectTrigger id="compare-candidate">
                       <SelectValue placeholder="Select a run" />
                     </SelectTrigger>
                     <SelectContent>
@@ -161,7 +163,7 @@ function ComparePage() {
               {ta && tb && (
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   <SummaryCard
-                    label="Fixtures passing"
+                    label="Test datasets passing"
                     a={`${ta.passing}/${ta.fixtures}`}
                     b={`${tb.passing}/${tb.fixtures}`}
                     delta={<Delta value={pct(ta.passing, tb.passing)} />}
@@ -261,9 +263,9 @@ function ComparePage() {
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="flex justify-end gap-1">
-                              <Badge variant={ra.passed ? "secondary" : "destructive"}>{ra.passed ? "PASS" : "FAIL"}</Badge>
+                              <Badge variant={ra.passed ? "secondary" : "destructive"}>{ra.passed ? "Passed" : "Failed"}</Badge>
                               <span className="text-muted-foreground text-xs">→</span>
-                              <Badge variant={rb.passed ? "secondary" : "destructive"}>{rb.passed ? "PASS" : "FAIL"}</Badge>
+                              <Badge variant={rb.passed ? "secondary" : "destructive"}>{rb.passed ? "Passed" : "Failed"}</Badge>
                             </div>
                           </TableCell>
                         </TableRow>

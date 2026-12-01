@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { Paperclip, Send, Loader2, Wrench, ChevronDown, ChevronRight, Copy, Printer, Sparkles, GitBranch, Brain } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { profileText, proposeCleaning } from "@/lib/profiling";
+import { readableValue } from "@/lib/ui-guidance";
 
 export function ChatWindow({
   threadId,
@@ -459,9 +460,9 @@ function ToolCard({ part }: { part: ToolPart }) {
       >
         {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
         <Wrench className="size-3 text-primary" />
-        <span className="font-mono">{name}</span>
+        <span className="font-medium" title={name}>{readableValue(name)}</span>
         <span className="text-muted-foreground">
-          {done ? "· done" : `· ${part.state ?? "running"}`}
+          {done ? "· Finished" : part.state === "output-error" ? "· Could not complete" : "· Working"}
         </span>
         {name === "recommendArchitecture" && (part.output as { planId?: string })?.planId && (
           <Link
@@ -481,13 +482,13 @@ function ToolCard({ part }: { part: ToolPart }) {
         <div className="border-t border-border/60 p-3 space-y-2">
           {part.input !== undefined && (
             <div>
-              <div className="text-muted-foreground mb-1">input</div>
+              <div className="text-muted-foreground mb-1">Request details (JSON)</div>
               <pre className="overflow-x-auto text-[11px]">{JSON.stringify(part.input, null, 2)}</pre>
             </div>
           )}
           {part.output !== undefined && (
             <div>
-              <div className="text-muted-foreground mb-1">output</div>
+              <div className="text-muted-foreground mb-1">Result details (JSON)</div>
               <pre className="overflow-x-auto text-[11px]">{JSON.stringify(part.output, null, 2)}</pre>
             </div>
           )}

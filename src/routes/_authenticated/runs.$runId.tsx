@@ -7,6 +7,8 @@ import { Card } from "@/components/ui/card";
 import { DeployPanel } from "@/components/DeployPanel";
 import { Diagram } from "@/components/Diagram";
 import { loadDiagram } from "@/lib/diagrams";
+import { Explained, SectionHelp } from "@/components/HelpText";
+import { readableValue } from "@/lib/ui-guidance";
 
 export const Route = createFileRoute("/_authenticated/runs/$runId")({
   head: () => ({
@@ -40,20 +42,21 @@ function RunDetail() {
         <div className="max-w-3xl mx-auto space-y-5">
           <div>
             <h1 className="text-2xl font-semibold">
-              {run ? `${run.provider.toUpperCase()} load` : "Load run"}
+              {run ? `${run.provider.toUpperCase()} load` : "Load run"} <SectionHelp title="Load runs" />
             </h1>
             <p className="text-sm text-muted-foreground mt-1 font-mono">
-              {run ? `${run.status}${run.error ? ` · ${run.error}` : ""}` : "Loading…"}
+              {run ? `${readableValue(run.status)}${run.error ? ` · ${run.error}` : ""}` : "Loading…"}
             </p>
           </div>
 
           {run && (
-            <Card className="p-4 text-sm space-y-1 font-mono">
-              {typeof target.location === "string" && <div>location: {target.location}</div>}
-              {typeof target.warehouse === "string" && <div>warehouse: {target.warehouse}</div>}
-              {typeof target.bucket === "string" && <div>bucket: {target.bucket}</div>}
-              {typeof target.database === "string" && <div>database: {target.database}</div>}
-              {typeof target.table === "string" && <div>table: {target.table}</div>}
+            <Card className="p-4 text-sm space-y-2">
+              <h2 className="font-semibold">Load destination</h2>
+              {typeof target.location === "string" && <div>Storage location: <span className="font-mono break-all">{target.location}</span></div>}
+              {typeof target.warehouse === "string" && <div>Warehouse: <span className="font-mono break-all">{target.warehouse}</span></div>}
+              {typeof target.bucket === "string" && <div>Storage bucket: <span className="font-mono break-all">{target.bucket}</span></div>}
+              {typeof target.database === "string" && <div>Database: <span className="font-mono break-all">{target.database}</span></div>}
+              {typeof target.table === "string" && <div>Table: <span className="font-mono break-all">{target.table}</span></div>}
             </Card>
           )}
 
@@ -69,7 +72,7 @@ function RunDetail() {
                       : null,
                   status: run.status,
                 })}
-                title="What this run created"
+                title="Load destination and status"
               />
             </Card>
           )}
@@ -78,20 +81,20 @@ function RunDetail() {
 
           {typeof target.ddl === "string" && (
             <Card className="p-4">
-              <div className="text-xs uppercase tracking-widest text-muted-foreground mb-2">DDL</div>
+              <div className="text-xs text-muted-foreground mb-2"><Explained label="Table definition SQL" help="SQL that defines the destination table's columns and types. Having this definition does not by itself prove the table was created.">Table definition SQL</Explained></div>
               <pre className="text-xs overflow-x-auto font-mono whitespace-pre-wrap">{target.ddl}</pre>
             </Card>
           )}
 
           <Card className="p-4">
-            <div className="text-xs uppercase tracking-widest text-muted-foreground mb-2">Event log</div>
+            <div className="text-xs text-muted-foreground mb-2"><Explained label="Load activity" help="Recorded steps for this load, with local timestamps and the original diagnostic messages. Review failed steps before retrying.">Load activity</Explained></div>
             <div className="space-y-1.5">
               {(data?.events ?? []).map((e) => (
                 <div key={e.id} className="text-xs font-mono flex gap-3">
                   <span className="text-muted-foreground shrink-0">
                     {new Date(e.created_at).toLocaleTimeString()}
                   </span>
-                  <span className="text-primary shrink-0">{e.step}</span>
+                  <span className="text-primary shrink-0" title={e.step}>{readableValue(e.step)}</span>
                   <span className={e.level === "error" ? "text-destructive" : e.level === "warn" ? "text-amber-400" : ""}>
                     {e.message}
                   </span>

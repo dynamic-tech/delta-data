@@ -8,6 +8,8 @@ import { claimAdminRole, governanceOverview } from "@/lib/platform.functions";
 import { formatUsd } from "@/lib/governance";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { SectionHelp, Explained } from "@/components/HelpText";
+import { readableValue } from "@/lib/ui-guidance";
 
 export const Route = createFileRoute("/_authenticated/governance")({
   head: () => ({
@@ -43,15 +45,15 @@ function GovernancePage() {
       <div className="flex-1 overflow-y-auto p-6 md:p-10">
         <div className="max-w-3xl mx-auto space-y-6">
           <div>
-            <h1 className="text-2xl font-semibold">Cost & governance</h1>
+            <h1 className="text-2xl font-semibold">Cost & governance <SectionHelp title="Cost & governance" /></h1>
             <p className="text-sm text-muted-foreground mt-1">
-              Directional spend tied to the loads and pipelines Delta actually ran, plus optimization advice and an audit trail.
+              Estimated costs recorded for Delta loads and pipelines, with recommendations and recent activity. These records are not your cloud provider's bill.
             </p>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-3">
             <Card className="p-4">
-              <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Tracked spend</div>
+              <div className="text-xs text-muted-foreground"><Explained label="Recorded cost estimate" help="The sum of costs recorded by Delta. This is not a live cloud invoice or a monthly date-filtered total.">Recorded cost estimate</Explained></div>
               <div className="text-2xl font-semibold mt-1">{formatUsd(data?.total ?? 0)}</div>
             </Card>
             {Object.entries(data?.byProvider ?? {}).map(([p, v]) => (
@@ -95,7 +97,7 @@ function GovernancePage() {
           </Card>
 
           <Card className="p-4 space-y-2">
-            <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Roles</div>
+            <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Your assigned roles</div>
             <div className="text-sm">
               {(data?.roles ?? []).length ? (data?.roles ?? []).join(", ") : "No role assigned"}
             </div>
@@ -117,7 +119,7 @@ function GovernancePage() {
             <div className="text-[10px] uppercase tracking-widest text-muted-foreground mb-2">Audit trail</div>
             {(data?.audit ?? []).map((a) => (
               <div key={a.id} className="flex justify-between gap-3 text-xs border-b border-border/40 py-1.5">
-                <span className="font-mono">{a.action}</span>
+                <span title={a.action}>{readableValue(a.action)}</span>
                 <span className="text-muted-foreground">{new Date(a.created_at).toLocaleString()}</span>
               </div>
             ))}

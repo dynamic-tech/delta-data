@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -16,6 +16,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { Download, Rocket, Copy, CloudUpload, Github, GitPullRequestArrow } from "lucide-react";
 import { listGithubRepos, pushDeploymentToGithub, pullDeploymentFromGithub } from "@/lib/github.functions";
+import { Explained, SectionHelp } from "@/components/HelpText";
+import { readableValue } from "@/lib/ui-guidance";
 
 type DeployFile = { filename: string; content: string };
 
@@ -83,11 +85,10 @@ export function DeployPanel(props: { loadRunId?: string; pipelineId?: string; ti
       <div className="flex items-center justify-between gap-3 mb-3">
         <div>
           <h2 className="text-sm font-semibold flex items-center gap-2">
-            <Rocket className="size-4 text-primary" /> {props.title ?? "Deploy this pipeline"}
+            <Rocket className="size-4 text-primary" /> {props.title ?? "Deploy this pipeline"} <SectionHelp title="Deploy this pipeline" />
           </h2>
           <p className="text-xs text-muted-foreground">
-            Ready-to-run deployment code filled in with this run's real values — Terraform, cloud YAML templates with a
-            GitHub Actions workflow, or both.
+            Generate files for review or download. Creating these files does not deploy resources; choose a cloud connection below when you are ready to deploy.
           </p>
         </div>
         <div className="flex gap-2">
@@ -103,7 +104,7 @@ export function DeployPanel(props: { loadRunId?: string; pipelineId?: string; ti
       </div>
 
       <div className="flex flex-wrap items-center gap-2 mb-3">
-        <span className="text-xs text-muted-foreground">Format</span>
+        <span className="text-xs text-muted-foreground"><Explained label="Deployment file format" help="Terraform produces infrastructure configuration. YAML + GitHub Actions produces cloud templates and an automated workflow. Both includes both sets. Regenerate after changing the format.">Deployment file format</Explained></span>
         {(
           [
             ["terraform", "Terraform"],
@@ -111,23 +112,26 @@ export function DeployPanel(props: { loadRunId?: string; pipelineId?: string; ti
             ["both", "Both"],
           ] as Array<[DeployFormat, string]>
         ).map(([value, label]) => (
-          <button
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
             key={value}
             onClick={() => setFormat(value)}
             className={
-              "rounded-full border px-3 py-1 text-xs " +
+              "border px-3 py-1 text-xs " +
               (format === value
                 ? "border-primary bg-primary/10 text-foreground"
                 : "border-border/60 text-muted-foreground hover:text-foreground")
             }
           >
             {label}
-          </button>
+          </Button>
         ))}
       </div>
 
       {pkg && (
-        <Tabs key={tabs.map((t) => t.key).join("+")} defaultValue={tabs[0]!.key}>
+        <Tabs key={tabs.map((t) => t.key).join("+")} defaultValue={tabs[0]?.key ?? "readme"}>
           <TabsList>
             {tabs.map((t) => (
               <TabsTrigger key={t.key} value={t.key}>
@@ -191,6 +195,7 @@ export function DeployPanel(props: { loadRunId?: string; pipelineId?: string; ti
 /** Saves the generated files to a connected GitHub repository, and reads them back. */
 function GithubSync(props: { loadRunId?: string; pipelineId?: string; format: DeployFormat }) {
   const reposFn = useServerFn(listGithubRepos);
+  const repoId = useId();
   const pushFn = useServerFn(pushDeploymentToGithub);
   const pullFn = useServerFn(pullDeploymentFromGithub);
   const { data } = useQuery({ queryKey: ["github-repos"], queryFn: () => reposFn() });
@@ -257,9 +262,9 @@ function GithubSync(props: { loadRunId?: string; pipelineId?: string; format: De
           </p>
           <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto] items-end mt-3">
             <div>
-              <Label className="text-xs">Repository</Label>
+              <Label htmlFor={repoId} className="text-xs">Repository</Label>
               <Select value={target?.id ?? ""} onValueChange={setConnectionId}>
-                <SelectTrigger className="h-9">
+                <SelectTrigger id={repoId} className="h-9">
                   <SelectValue placeholder="Pick a repository" />
                 </SelectTrigger>
                 <SelectContent>
@@ -275,7 +280,7 @@ function GithubSync(props: { loadRunId?: string; pipelineId?: string; format: De
               <CloudUpload className="size-3.5 mr-1" /> {busy === "push" ? "Saving…" : "Save to GitHub"}
             </Button>
             <Button size="sm" variant="outline" onClick={onPull} disabled={busy !== null}>
-              <GitPullRequestArrow className="size-3.5 mr-1" /> {busy === "pull" ? "Reading…" : "Pull from GitHub"}
+              <GitPullRequestArrow className="size-3.5 mr-1" /> {busy === "pull" ? "Reading…" : "Read files from GitHub"}
             </Button>
           </div>
           {pushed && (
@@ -312,6 +317,7 @@ function GithubSync(props: { loadRunId?: string; pipelineId?: string; format: De
 
 /** Applies the generated infrastructure directly to the user's cloud account. */
 function DirectDeploy(props: { loadRunId?: string; pipelineId?: string; provider: string | null }) {
+  const accountId = useId();
   const listFn = useServerFn(listConnections);
   const deployFn = useServerFn(deployToProvider);
   const detailFn = useServerFn(getDeployment);
@@ -373,7 +379,7 @@ function DirectDeploy(props: { loadRunId?: string; pipelineId?: string; provider
     <div className="space-y-3">
       <div>
         <h3 className="text-sm font-semibold flex items-center gap-2">
-          <CloudUpload className="size-4 text-primary" /> Deploy directly to your cloud
+          <CloudUpload className="size-4 text-primary" /> Deploy directly to your cloud <SectionHelp title="Deploy this pipeline" />
         </h3>
         <p className="text-xs text-muted-foreground">
           Delta applies this infrastructure to the account you pick, using the sign-in details you stored (AWS via a
@@ -382,9 +388,9 @@ function DirectDeploy(props: { loadRunId?: string; pipelineId?: string; provider
       </div>
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-56">
-          <Label className="text-xs">Cloud account</Label>
+          <Label htmlFor={accountId} className="text-xs">Cloud account</Label>
           <Select value={connectionId} onValueChange={setConnectionId}>
-            <SelectTrigger>
+            <SelectTrigger id={accountId}>
               <SelectValue placeholder={options.length ? "Select an account" : "No matching accounts"} />
             </SelectTrigger>
             <SelectContent>
@@ -411,7 +417,7 @@ function DirectDeploy(props: { loadRunId?: string; pipelineId?: string; provider
               status === "succeeded" ? "text-primary" : status === "failed" ? "text-destructive" : "text-muted-foreground"
             }`}
           >
-            {status}
+            {readableValue(status)}
           </span>
         )}
       </div>
@@ -427,10 +433,10 @@ function DirectDeploy(props: { loadRunId?: string; pipelineId?: string; provider
       )}
 
       {events.length > 0 && (
-        <ul className="space-y-1 text-xs font-mono max-h-56 overflow-y-auto">
+        <ul className="space-y-2 text-sm max-h-56 overflow-y-auto">
           {events.map((e) => (
             <li key={e.id} className={e.level === "error" ? "text-destructive" : e.level === "warn" ? "text-amber-500" : "text-muted-foreground"}>
-              {e.step} · {e.message}
+              <span className="font-medium" title={e.step}>{readableValue(e.step)}</span><div className="mt-0.5 break-words">{e.message}</div>
             </li>
           ))}
         </ul>

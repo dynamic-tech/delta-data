@@ -1,30 +1,32 @@
 import { Card } from "@/components/ui/card";
 import type { ColumnSummary, Row } from "@/lib/dataset-columns";
+import { ColumnHeading, SectionHelp } from "@/components/HelpText";
 
 export function cell(v: unknown) {
-  if (v === null || v === undefined || v === "") return <span className="text-muted-foreground">null</span>;
+  if (v === null || v === undefined || v === "") return <span className="text-muted-foreground" title="Missing value or empty text">Empty</span>;
   const s = typeof v === "object" ? JSON.stringify(v) : String(v);
-  return s.length > 60 ? `${s.slice(0, 60)}…` : s;
+  return s.length > 60 ? <span title={s}>{s.slice(0, 60)}…</span> : s;
 }
 
 export function ColumnTable({ columns, note }: { columns: ColumnSummary[]; note?: string }) {
   return (
     <Card className="p-0 overflow-hidden">
       <div className="px-4 py-3 border-b border-border/60">
-        <h2 className="text-sm font-semibold">Columns &amp; data types</h2>
+        <h2 className="text-sm font-semibold">Columns &amp; data types <SectionHelp title="Columns & data types" /></h2>
         {note && <p className="text-xs text-muted-foreground">{note}</p>}
+        <p className="text-xs text-muted-foreground mt-1">— means the statistic is not available.</p>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-muted/40 text-xs text-muted-foreground">
             <tr>
-              <th className="text-left font-medium px-4 py-2">Column</th>
-              <th className="text-left font-medium px-4 py-2">Type</th>
-              <th className="text-right font-medium px-4 py-2">Null %</th>
-              <th className="text-right font-medium px-4 py-2">Distinct</th>
-              <th className="text-right font-medium px-4 py-2">Min</th>
-              <th className="text-right font-medium px-4 py-2">Max</th>
-              <th className="text-right font-medium px-4 py-2">Mean</th>
+              <th className="text-left font-medium px-4 py-2"><ColumnHeading text="Column" /></th>
+              <th className="text-left font-medium px-4 py-2"><ColumnHeading text="Type" /></th>
+              <th className="text-right font-medium px-4 py-2"><ColumnHeading text="Null %" /></th>
+              <th className="text-right font-medium px-4 py-2"><ColumnHeading text="Distinct" /></th>
+              <th className="text-right font-medium px-4 py-2"><ColumnHeading text="Min" /></th>
+              <th className="text-right font-medium px-4 py-2"><ColumnHeading text="Max" /></th>
+              <th className="text-right font-medium px-4 py-2"><ColumnHeading text="Mean" /></th>
             </tr>
           </thead>
           <tbody>
@@ -69,7 +71,7 @@ export function SampleRowsTable({
   return (
     <Card className="p-0 overflow-hidden">
       <div className="px-4 py-3 border-b border-border/60">
-        <h2 className="text-sm font-semibold">{title}</h2>
+        <h2 className="text-sm font-semibold">{title} <SectionHelp title="Sample rows" /></h2>
         <p className="text-xs text-muted-foreground">
           {note ??
             (rows.length > 0

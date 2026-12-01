@@ -18,6 +18,8 @@ import {
   workspaceTeam,
 } from "@/lib/workspaces.functions";
 import { Users, Mail, Trash2, Copy } from "lucide-react";
+import { SectionHelp } from "@/components/HelpText";
+import { readableValue } from "@/lib/ui-guidance";
 
 export const Route = createFileRoute("/_authenticated/team")({
   head: () => ({
@@ -95,7 +97,7 @@ function TeamPage() {
         <div className="max-w-3xl mx-auto space-y-5">
           <div>
             <h1 className="text-2xl font-semibold flex items-center gap-2">
-              <Users className="size-5 text-primary" /> Team & workspace
+              <Users className="size-5 text-primary" /> Team & workspace <SectionHelp title="Team & workspace" />
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
               Everyone in <span className="font-medium text-foreground">{data?.workspace.name ?? "this workspace"}</span>{" "}
@@ -114,7 +116,7 @@ function TeamPage() {
                   onChange={(e) => setName(e.target.value)}
                 />
                 <Button onClick={() => rename.mutate()} disabled={!name.trim() || rename.isPending}>
-                  Save
+                  Save workspace name
                 </Button>
               </div>
             </Card>
@@ -123,29 +125,36 @@ function TeamPage() {
           {canAdmin && (
             <Card className="p-4 space-y-3">
               <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Invite a teammate</div>
-              <div className="flex flex-col sm:flex-row gap-2">
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] items-end">
+                <div className="min-w-0 space-y-1.5"><Label htmlFor="invite-email">Teammate’s email</Label>
                 <Input
+                  id="invite-email"
                   type="email"
                   placeholder="teammate@company.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />
+                </div>
+                <div className="space-y-1.5"><Label htmlFor="invite-role">Workspace role</Label>
                 <select
+                  id="invite-role"
                   className="h-9 rounded-md border border-input bg-background px-2 text-sm"
                   value={role}
                   onChange={(e) => setRole(e.target.value as Role)}
                 >
                   {ROLES.filter((r) => r !== "owner").map((r) => (
                     <option key={r} value={r}>
-                      {r}
+                      {readableValue(r)}
                     </option>
                   ))}
                 </select>
+                </div>
                 <Button onClick={() => invite.mutate()} disabled={!email.includes("@") || invite.isPending}>
                   <Mail className="size-3.5 mr-1" /> Invite
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">{ROLE_HELP[role]}</p>
+              <p className="text-xs text-muted-foreground">Existing Delta users may be added immediately. Otherwise, copy and share the invite link below.</p>
             </Card>
           )}
 
@@ -165,6 +174,8 @@ function TeamPage() {
                   <div className="flex items-center gap-2">
                     {canAdmin ? (
                       <select
+                        aria-label={`Workspace role for ${m.displayName ?? "teammate"}`}
+                        title={`${ROLE_HELP[m.role as Role]} Changes take effect immediately.`}
                         className="h-8 rounded-md border border-input bg-background px-2 text-xs"
                         value={m.role}
                         onChange={async (e) => {
@@ -179,7 +190,7 @@ function TeamPage() {
                       >
                         {ROLES.filter((r) => r !== "owner" || isOwner).map((r) => (
                           <option key={r} value={r}>
-                            {r}
+                            {readableValue(r)}
                           </option>
                         ))}
                       </select>

@@ -5,8 +5,17 @@ import { AppShell } from "@/components/AppShell";
 import { listPlans } from "@/lib/plans.functions";
 import { Card } from "@/components/ui/card";
 import { formatDistanceToNow } from "date-fns";
+import { SectionHelp } from "@/components/HelpText";
 
 export const Route = createFileRoute("/_authenticated/plans/")({
+  head: () => ({ meta: [
+    { title: "Architecture plans · Delta" },
+    { name: "description", content: "Review saved Delta data architecture plans, recommendations, and cloud cost estimates." },
+    { property: "og:title", content: "Architecture plans · Delta" },
+    { property: "og:description", content: "Review saved data architecture plans, recommendations, and cloud cost estimates." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
   component: PlansListPage,
 });
 
@@ -17,7 +26,7 @@ function PlansListPage() {
     <AppShell>
       <div className="flex-1 overflow-y-auto p-6 md:p-10">
         <div className="max-w-4xl mx-auto">
-          <h1 className="text-2xl font-semibold mb-1">Architecture plans</h1>
+          <h1 className="text-2xl font-semibold mb-1">Architecture plans <SectionHelp title="Architecture plans" /></h1>
           <p className="text-sm text-muted-foreground mb-6">
             Every plan Delta has saved during your conversations.
           </p>

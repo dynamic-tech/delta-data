@@ -27,6 +27,9 @@ import { DEFAULT_ALERT_CONFIG, evaluateStressAlerts, type AlertConfig, type Stre
 import { AlertTriangle, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { Explained, SectionHelp } from "@/components/HelpText";
+import { Label } from "@/components/ui/label";
+import { fieldGuides, findGuide } from "@/lib/ui-guidance";
 
 
 export const Route = createFileRoute("/_authenticated/stress")({
@@ -195,11 +198,9 @@ function StressPage() {
         <div className="max-w-6xl mx-auto space-y-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-semibold">Stress lab</h1>
+              <h1 className="text-2xl font-semibold">Stress lab <SectionHelp title="Stress lab" /></h1>
               <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
-                Runs every synthetic fixture through the same profiling, cleaning, cost and artifact pipeline the agent
-                uses, grades each measurement against explicit thresholds, and records runtime alongside cost and
-                quality.
+                Test generated datasets through Delta's profiling, cleaning, cost estimation, and code generation steps. Review each test's checks and processing time.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -234,9 +235,9 @@ function StressPage() {
           <Card className="p-4 space-y-4">
             <div className="flex flex-wrap items-end gap-4 justify-between">
               <div className="min-w-56 flex-1 space-y-2">
-                <div className="text-sm font-medium">Alert baseline</div>
+                <Label htmlFor="stress-baseline">Alert baseline</Label>
                 <Select value={baselineId} onValueChange={setBaselineId}>
-                  <SelectTrigger aria-label="Alert baseline run">
+                  <SelectTrigger id="stress-baseline">
                     <SelectValue placeholder={runs.length ? "Select a baseline run" : "No previous runs recorded"} />
                   </SelectTrigger>
                   <SelectContent>
@@ -307,13 +308,13 @@ function StressPage() {
           <Card className="p-4 space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <div className="text-sm font-medium">Generator parameters</div>
+                <div className="text-sm font-medium">Test data settings</div>
                 <div className="text-xs text-muted-foreground">
-                  Override the seeded fixtures with your own cardinality, skew, null and duplicate settings.
+                  Adjust the size, missing values, duplicates, and value distribution of the generated test datasets.
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground">Tuned</span>
+                <span className="text-xs text-muted-foreground">Use custom settings</span>
                 <Switch checked={tuned} onCheckedChange={setTuned} aria-label="Use tuned parameters" />
               </div>
             </div>
@@ -332,19 +333,17 @@ function StressPage() {
                 onChange={(v) => setO({ ...o, costScaleFactor: v })} />
             </div>
             {tuned && (
-              <Button variant="ghost" size="sm" onClick={() => setO(DEFAULTS)}>
-                Reset parameters
-              </Button>
+              <div className="space-y-2"><p className="text-xs text-muted-foreground">Custom runs use relaxed test thresholds. A passing result does not confirm compliance with your workspace governance rules.</p><Button variant="ghost" size="sm" onClick={() => setO(DEFAULTS)}>Reset test settings</Button></div>
             )}
           </Card>
 
           {summary && (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Stat label="Fixtures passing" value={`${summary.passing}/${summary.fixtures}`} tone={summary.passing === summary.fixtures ? "good" : "bad"} />
+              <Stat label="Test datasets passing" value={`${summary.passing}/${summary.fixtures}`} tone={summary.passing === summary.fixtures ? "good" : "bad"} />
               <Stat label="Threshold checks" value={`${summary.checksPassing}/${summary.checks}`} tone={summary.checksPassing === summary.checks ? "good" : "bad"} />
               <Stat label="Suite runtime" value={`${summary.runtimeMs} ms`} sub={`${summary.cells.toLocaleString()} cells profiled`} />
               <Stat
-                label="Cost delta (cheapest → dearest)"
+                label="Monthly estimate range (USD)"
                 value={`$${summary.cheapestTotal.toFixed(0)} → $${summary.dearestTotal.toFixed(0)}`}
                 sub={`+${(((summary.dearestTotal - summary.cheapestTotal) / Math.max(summary.cheapestTotal, 1)) * 100).toFixed(0)}% worst-case`}
               />
@@ -425,7 +424,7 @@ function StressPage() {
                           </TableCell>
                           <TableCell className="text-right tabular-nums">+{r.spreadPct}%</TableCell>
                           <TableCell className="text-right">
-                            <Badge variant={r.passed ? "secondary" : "destructive"}>{r.passed ? "PASS" : "FAIL"}</Badge>
+                            <Badge variant={r.passed ? "secondary" : "destructive"}>{r.passed ? "Passed" : "Failed"}</Badge>
                           </TableCell>
                         </TableRow>
                         {openFixture === r.fileName && (
@@ -472,7 +471,7 @@ function StressPage() {
                                   </div>
                                   <div className="mt-3 space-y-1 text-[11px] text-muted-foreground">
                                     <div className="text-[10px] uppercase tracking-widest mb-1">Profiling signals</div>
-                                    <div>avg null {r.quality.avgNullPct}% · worst column {r.quality.maxNullPct}%</div>
+                                    <div>Average missing values: {r.quality.avgNullPct}% · most incomplete column: {r.quality.maxNullPct}%</div>
                                     <div>
                                       {r.quality.constantColumns} constant · {r.quality.numericColumns} numeric ·{" "}
                                       {r.quality.issueCount} issue(s)
@@ -567,13 +566,14 @@ function Knob({
   format: (v: number) => string;
   onChange: (v: number) => void;
 }) {
+  const guide = findGuide(label, fieldGuides);
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between text-xs">
-        <span className="text-muted-foreground">{label}</span>
-        <span className="tabular-nums">{format(value)}</span>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-xs">
+        <span className="min-w-0 text-muted-foreground">{guide ? <Explained label={guide.label} help={guide.help}>{guide.label}</Explained> : label}</span>
+        <span className="shrink-0 tabular-nums">{format(value)}</span>
       </div>
-      <Slider value={[value]} min={min} max={max} step={step} onValueChange={(v) => onChange(v[0])} aria-label={label} />
+      <Slider value={[value]} min={min} max={max} step={step} onValueChange={(v) => { if (v[0] !== undefined) onChange(v[0]); }} aria-label={guide?.label ?? label} />
     </div>
   );
 }

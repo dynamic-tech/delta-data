@@ -13,6 +13,8 @@ import { ColumnTable, SampleRowsTable } from "@/components/DatasetSchema";
 import { columnNamesFrom, summarizeColumns, type Row } from "@/lib/dataset-columns";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { SectionHelp } from "@/components/HelpText";
+import { readableValue } from "@/lib/ui-guidance";
 
 export const Route = createFileRoute("/_authenticated/catalog")({
   head: () => ({
@@ -76,9 +78,9 @@ function CatalogPage() {
       <div className="flex-1 overflow-y-auto p-6 md:p-10">
         <div className="max-w-5xl mx-auto space-y-6">
           <div>
-            <h1 className="text-2xl font-semibold">Data catalog & lineage</h1>
+            <h1 className="text-2xl font-semibold">Data catalog & lineage <SectionHelp title="Data catalog & lineage" /></h1>
             <p className="text-sm text-muted-foreground mt-1">
-              Every object Delta created in your clouds, from raw landing to gold aggregates.
+              Browse cloud tables and source datasets, and see how data moves between them. Bronze is raw data, silver is cleaned data, and gold is reporting data.
             </p>
           </div>
 
@@ -86,13 +88,13 @@ function CatalogPage() {
 
           {objects.length === 0 && (
             <Card className="p-6 text-sm text-muted-foreground">
-              Nothing catalogued yet. Run a load from chat and the bronze object will appear here.
+              No cloud tables catalogued yet. Load a dataset from a conversation to add your first table.
             </Card>
           )}
 
           {diagram && (
             <Card className="p-4 overflow-x-auto">
-              <Diagram chart={diagram} title="Lineage" />
+              <Diagram chart={diagram} title="How your data flows" />
             </Card>
           )}
 
@@ -133,7 +135,7 @@ function CatalogPage() {
           {active && (
             <Card className="p-4">
               <div className="text-[10px] uppercase tracking-widest text-muted-foreground mb-2">
-                Schema · {active.database_name}.{active.table_name}
+                Columns · {active.database_name}.{active.table_name}
               </div>
               {active.location && (
                 <div className="font-mono text-xs text-muted-foreground mb-3 break-all">{active.location}</div>
@@ -183,7 +185,7 @@ function CatalogPage() {
                       </div>
                       <div className="text-xs text-muted-foreground mt-1">
                         {(d.row_count ?? 0).toLocaleString()} rows · {d.column_count ?? columns.length} columns ·{" "}
-                        {formatBytes(d.size_bytes)} · {d.source_type}
+                        {formatBytes(d.size_bytes)} · {readableValue(d.source_type)}
                       </div>
                       <div className="text-xs text-muted-foreground mt-1">
                         {d.pipelines.length
@@ -192,7 +194,7 @@ function CatalogPage() {
                       </div>
                       {d.objects.length > 0 && (
                         <div className="text-xs text-muted-foreground mt-1">
-                          Objects: {d.objects.map((o) => `${o.layer}/${o.database_name}.${o.table_name}`).join(", ")}
+                          Related tables and views: {d.objects.map((o) => `${o.layer}/${o.database_name}.${o.table_name}`).join(", ")}
                         </div>
                       )}
                     </button>

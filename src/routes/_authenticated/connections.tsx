@@ -16,6 +16,8 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SectionHelp } from "@/components/HelpText";
+import { readableValue } from "@/lib/ui-guidance";
 import {
   Select,
   SelectContent,
@@ -32,6 +34,14 @@ import {
 } from "@/lib/cloud/credential-spec";
 
 export const Route = createFileRoute("/_authenticated/connections")({
+  head: () => ({ meta: [
+    { title: "Cloud connections · Delta" },
+    { name: "description", content: "Manage cloud accounts, credentials, and connection checks for Delta pipelines." },
+    { property: "og:title", content: "Cloud connections · Delta" },
+    { property: "og:description", content: "Manage cloud accounts, credentials, and connection checks for Delta pipelines." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
   component: ConnectionsPage,
 });
 
@@ -86,11 +96,9 @@ function ConnectionsPage() {
       <div className="flex-1 overflow-y-auto p-6 md:p-10">
         <div className="max-w-3xl mx-auto space-y-6">
           <div>
-            <h1 className="text-2xl font-semibold">Cloud connections</h1>
+            <h1 className="text-2xl font-semibold">Cloud connections <SectionHelp title="Cloud connections" /></h1>
             <p className="text-sm text-muted-foreground mt-1">
-              Register the AWS, GCP, and Azure accounts you want Delta to target, then add credentials so Delta can
-              actually provision storage and load your data. Credentials are stored server-side only and are never
-              returned to the browser.
+              Save a cloud account, then add its sign-in details to load data or deploy pipelines. Secret values stay encrypted and are not displayed again.
             </p>
           </div>
 
@@ -102,11 +110,11 @@ function ConnectionsPage() {
                 : "Up to 10 shared and 10 personal cloud accounts."}
             </p>
             <form onSubmit={onCreate} className="grid gap-3">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <Label>Provider</Label>
+                  <Label htmlFor="connection-provider">Provider</Label>
                   <Select value={provider} onValueChange={(v) => setProvider(v as typeof provider)}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectTrigger id="connection-provider"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="aws">AWS</SelectItem>
                       <SelectItem value="gcp">Google Cloud</SelectItem>
@@ -115,25 +123,26 @@ function ConnectionsPage() {
                   </Select>
                 </div>
                 <div>
-                  <Label>Label</Label>
-                  <Input value={label} onChange={(e) => setLabel(e.target.value)} required placeholder="prod-analytics" />
+                  <Label htmlFor="connection-name">Label</Label>
+                  <Input id="connection-name" value={label} onChange={(e) => setLabel(e.target.value)} required placeholder="Production analytics" />
+                  <p className="text-xs text-muted-foreground mt-1">Required · a recognizable name for this account.</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <Label htmlFor="connection-region">Region</Label>
+                  <Input id="connection-region" value={region} onChange={(e) => setRegion(e.target.value)} placeholder={provider === "aws" ? "us-east-1" : provider === "gcp" ? "europe-west4" : "eastus"} />
+                </div>
+                <div>
+                  <Label htmlFor="connection-reference">Credential hint</Label>
+                  <Input id="connection-reference" value={hint} onChange={(e) => setHint(e.target.value)} placeholder="Analytics access key — no secrets" />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <Label>Region</Label>
-                  <Input value={region} onChange={(e) => setRegion(e.target.value)} placeholder="us-east-1" />
-                </div>
-                <div>
-                  <Label>Credential hint</Label>
-                  <Input value={hint} onChange={(e) => setHint(e.target.value)} placeholder="secret name / role ARN" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label>Who can use it</Label>
+                  <Label htmlFor="connection-access">Who can use it</Label>
                   <Select value={scope} onValueChange={(v) => setScope(v as typeof scope)}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectTrigger id="connection-access"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="workspace">Shared with the workspace</SelectItem>
                       <SelectItem value="user">Only me (personal)</SelectItem>
@@ -188,7 +197,7 @@ function ConnectionsPage() {
                       </div>
                     )}
                   </div>
-                  <Button size="sm" variant="ghost" onClick={() => onDelete(c.id)}>
+                  <Button size="sm" variant="ghost" aria-label={`Delete ${c.label}`} title={`Delete ${c.label}`} onClick={() => onDelete(c.id)}>
                     <Trash2 className="size-4" />
                   </Button>
                 </div>
@@ -218,7 +227,7 @@ function ConnectionsPage() {
 function CapabilityChips({ assessment }: { assessment: CredentialAssessment }) {
   const label: Record<"load" | "deploy", string> = {
     load: "Load data",
-    deploy: "Provision & deploy",
+    deploy: "Create cloud resources",
   };
   return (
     <div className="flex flex-wrap gap-2">
@@ -232,7 +241,7 @@ function CapabilityChips({ assessment }: { assessment: CredentialAssessment }) {
           }`}
           title={c.ready ? "All required values present" : `Still needed: ${c.missing.map((m) => m.label).join(", ")}`}
         >
-          {c.ready ? "READY" : "INCOMPLETE"} · {label[c.capability]}
+          {c.ready ? "Values provided" : "Values missing"} · {label[c.capability]}
         </span>
       ))}
     </div>
@@ -354,7 +363,7 @@ function CredentialForm({
             const storedSecret = savedField?.secret ?? false;
             return (
               <div key={f.key}>
-                <Label className="flex flex-wrap items-center gap-2">
+                <Label htmlFor={`credential-${connectionId}-${f.key}`} helpLabel={f.label} help={[f.help, f.patternHint, f.placeholder ? `Example format: ${f.placeholder}.` : "", `Where to find it: ${group.where}.`, f.computed ? "Delta fills this in; do not type another ID." : storedSecret ? "Leave this blank to keep the saved secret." : ""].filter(Boolean).join(" ")} className="flex flex-wrap items-center gap-2">
                   <span>
                     {f.label}
                     {f.required ? <span className="text-primary"> *</span> : <span className="text-muted-foreground"> (optional)</span>}
@@ -372,6 +381,7 @@ function CredentialForm({
                 </Label>
                 {f.computed ? (
                   <Input
+                    id={`credential-${connectionId}-${f.key}`}
                     readOnly
                     disabled
                     className="font-mono text-xs"
@@ -380,6 +390,7 @@ function CredentialForm({
                   />
                 ) : f.textarea ? (
                   <Textarea
+                    id={`credential-${connectionId}-${f.key}`}
                     rows={6}
                     className="font-mono text-xs"
                     placeholder={storedSecret ? "Saved — leave empty to keep it" : f.placeholder}
@@ -388,6 +399,7 @@ function CredentialForm({
                   />
                 ) : (
                   <Input
+                    id={`credential-${connectionId}-${f.key}`}
                     type={f.secret ? "password" : "text"}
                     placeholder={storedSecret ? "Saved — leave empty to keep it" : f.placeholder}
                     value={values[f.key] ?? effective[f.key] ?? ""}
@@ -475,10 +487,10 @@ function VerifyButton({ connectionId, disabled }: { connectionId: string; disabl
         {busy ? "Verifying…" : "Verify credentials"}
       </Button>
       {steps && (
-        <ul className="mt-2 space-y-1 text-xs font-mono">
+        <ul className="mt-2 space-y-2 text-sm">
           {steps.map((s, i) => (
             <li key={i} className={s.ok ? "text-muted-foreground" : "text-destructive"}>
-              {s.ok ? "PASS" : "FAIL"} · {s.step} · {s.message}
+              <span className="font-medium">{s.ok ? "Passed" : "Needs attention"} · {readableValue(s.step)}</span><div className="mt-0.5 break-words">{s.message}</div>
             </li>
           ))}
         </ul>

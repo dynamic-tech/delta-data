@@ -21,6 +21,8 @@ import type { LiveResource } from "@/lib/deploy/live";
 import { Diagram } from "@/components/Diagram";
 import { deploymentDiagram } from "@/lib/diagrams";
 import type { ValidationReport } from "@/lib/deploy/validate";
+import { SectionHelp } from "@/components/HelpText";
+import { readableValue } from "@/lib/ui-guidance";
 
 
 type LiveState = LiveResource["state"];
@@ -245,7 +247,7 @@ function ConsolePage() {
       <div className="flex-1 overflow-y-auto p-6 md:p-10">
         <div className="max-w-5xl mx-auto space-y-6">
           <div>
-            <h1 className="text-2xl font-semibold">Provider console</h1>
+            <h1 className="text-2xl font-semibold">Provider console <SectionHelp title="Provider console" /></h1>
             <p className="text-sm text-muted-foreground mt-1">
               Everything Delta deployed into your cloud accounts — status, step logs, created resources and timings.
             </p>
@@ -296,7 +298,7 @@ function ConsolePage() {
                       statusStyle[d.status] ?? statusStyle["pending"],
                     )}
                   >
-                    {d.status === "running" ? "verifying" : d.status}
+                    {d.status === "running" ? "Verifying resources" : readableValue(d.status)}
                   </span>
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => onRefresh(d.id)}>
                     <RefreshCw className="size-3.5 mr-1" /> Refresh
@@ -433,7 +435,7 @@ function ConsolePage() {
                                 )}
                                 title={r.detail ?? undefined}
                               >
-                                {r.state}
+                                {readableValue(r.state)}
                               </span>
                               {r.url && (
                                 <a

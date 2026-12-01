@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { listCatalog, listPipelines, createPipeline } from "@/lib/platform.functions";
 import { describeCron } from "@/lib/pipelines/cron";
+import { SectionHelp } from "@/components/HelpText";
 
 export const Route = createFileRoute("/_authenticated/pipelines/")({
   head: () => ({
@@ -91,9 +92,9 @@ function PipelinesPage() {
         <div className="max-w-3xl mx-auto space-y-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-semibold">Medallion pipelines</h1>
+              <h1 className="text-2xl font-semibold">Medallion pipelines <SectionHelp title="Pipelines" /></h1>
               <p className="text-sm text-muted-foreground mt-1">
-                Generated bronze → silver → gold SQL, run on demand or on a schedule against your warehouse.
+                Move raw data through cleaning and reporting steps. Run your saved pipelines manually or on a schedule.
               </p>
             </div>
             <Button asChild>
@@ -105,8 +106,9 @@ function PipelinesPage() {
           <Card className="p-4 space-y-3">
             <div className="text-[10px] uppercase tracking-widest text-muted-foreground">New pipeline</div>
             <div className="space-y-1.5">
-              <Label>Bronze source</Label>
+              <Label htmlFor="quick-source" help="Choose an existing raw-data (bronze) table from the catalog. Required before generating this pipeline.">Raw-data source table (required)</Label>
               <select
+                id="quick-source"
                 className="w-full h-9 rounded-md bg-background border border-input px-2 text-sm"
                 value={source}
                 onChange={(e) => setSource(e.target.value)}
@@ -126,24 +128,25 @@ function PipelinesPage() {
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label>Name</Label>
-                <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="orders medallion" />
+                <Label htmlFor="quick-name" help="Enter a recognizable pipeline name, such as Daily order summary. Leave empty to use the generated name.">Pipeline name (optional)</Label>
+                <Input id="quick-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Daily order summary" />
               </div>
               <div className="space-y-1.5">
-                <Label>Silver de-dupe keys</Label>
-                <Input value={dedupeKeys} onChange={(e) => setDedupeKeys(e.target.value)} placeholder="order_id" />
+                <Label htmlFor="quick-keys" help="Enter exact column names separated by commas. Together, these values identify duplicate records. Leave blank to skip duplicate removal.">Duplicate-record columns (optional)</Label>
+                <Input id="quick-keys" value={dedupeKeys} onChange={(e) => setDedupeKeys(e.target.value)} placeholder="order_id, customer_id" />
               </div>
               <div className="space-y-1.5">
-                <Label>Gold dimensions</Label>
-                <Input value={dimensions} onChange={(e) => setDimensions(e.target.value)} placeholder="region, month" />
+                <Label htmlFor="quick-groups" help="Enter exact category column names separated by commas, such as region, month. Reporting calculations are grouped by these columns.">Reporting group columns (optional)</Label>
+                <Input id="quick-groups" value={dimensions} onChange={(e) => setDimensions(e.target.value)} placeholder="region, month" />
               </div>
               <div className="space-y-1.5">
-                <Label>Gold measures (agg:column)</Label>
-                <Input value={measures} onChange={(e) => setMeasures(e.target.value)} placeholder="sum:amount, avg:qty" />
+                <Label htmlFor="quick-calculations" help="Enter calculation:column pairs separated by commas. Supported calculations are sum, avg, min, max, count, and count_distinct. For example, sum:amount, avg:quantity.">Reporting calculations (optional)</Label>
+                <Input id="quick-calculations" value={measures} onChange={(e) => setMeasures(e.target.value)} placeholder="sum:amount, avg:quantity" />
+                <p className="text-xs text-muted-foreground">Format: calculation:column, separated by commas.</p>
               </div>
               <div className="space-y-1.5 sm:col-span-2">
-                <Label>Schedule (cron, UTC — optional)</Label>
-                <Input value={cron} onChange={(e) => setCron(e.target.value)} placeholder="0 2 * * *" />
+                <Label htmlFor="quick-cron" help="Enter five cron fields: minute, hour, day, month, weekday. 0 2 * * * runs daily at 02:00 UTC. Leave blank for manual runs.">Run schedule (UTC, optional)</Label>
+                <Input id="quick-cron" value={cron} onChange={(e) => setCron(e.target.value)} placeholder="0 2 * * *" />
               </div>
             </div>
             <Button onClick={() => create.mutate()} disabled={create.isPending || !source}>

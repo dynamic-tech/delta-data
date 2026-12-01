@@ -7,6 +7,14 @@ import { loadThreadMessages } from "@/lib/threads.functions";
 import type { UIMessage } from "ai";
 
 export const Route = createFileRoute("/_authenticated/chat/$threadId")({
+  head: () => ({ meta: [
+    { title: "Conversation · Delta" },
+    { name: "description", content: "Your saved Delta conversation about datasets, cloud architecture, and data pipelines." },
+    { property: "og:title", content: "Conversation · Delta" },
+    { property: "og:description", content: "A saved conversation about datasets, cloud architecture, and data pipelines." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
   component: ChatThreadPage,
 });
 

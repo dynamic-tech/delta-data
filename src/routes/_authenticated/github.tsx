@@ -4,6 +4,7 @@ import { AppShell } from "@/components/AppShell";
 import { GithubRepoPanel } from "@/components/GithubRepoPanel";
 import { Card } from "@/components/ui/card";
 import { toast } from "sonner";
+import { SectionHelp } from "@/components/HelpText";
 
 export const Route = createFileRoute("/_authenticated/github")({
   head: () => ({
@@ -41,7 +42,7 @@ function GithubPage() {
       <div className="flex-1 overflow-y-auto p-6 md:p-10">
         <div className="max-w-3xl mx-auto space-y-6">
           <div>
-            <h1 className="text-2xl font-semibold">GitHub</h1>
+            <h1 className="text-2xl font-semibold">GitHub <SectionHelp title="GitHub" /></h1>
             <p className="text-sm text-muted-foreground mt-1">
               Keep your generated deployment code in your own repository. Delta commits the Terraform or YAML it
               generates, and reads files back out when you or the agent needs them during a conversation.
@@ -52,7 +53,7 @@ function GithubPage() {
 
           <Card className="p-5 space-y-4 text-sm">
             <div>
-              <h2 className="text-sm font-semibold">1. Create an access token (works for everyone)</h2>
+              <h2 className="text-sm font-semibold">1. Connect with a personal access token</h2>
               <ol className="mt-2 space-y-1.5 text-sm text-muted-foreground list-decimal ml-5">
                 <li>
                   On GitHub open <span className="font-mono">Settings → Developer settings → Personal access tokens →
@@ -76,7 +77,7 @@ function GithubPage() {
             </div>
 
             <div className="border-t border-border/60 pt-4">
-              <h2 className="text-sm font-semibold">2. Or use one-click GitHub sign-in</h2>
+              <h2 className="text-sm font-semibold">2. Alternative: connect with GitHub sign-in</h2>
               <p className="text-sm text-muted-foreground mt-1">
                 Instead of pasting tokens, your workspace can register one GitHub OAuth app and everyone signs in with a
                 consent screen. An owner creates it under{" "}
@@ -128,7 +129,7 @@ function GithubPage() {
             </div>
 
             <div className="border-t border-border/60 pt-4">
-              <h2 className="text-sm font-semibold">4. Working both ways</h2>
+              <h2 className="text-sm font-semibold">4. Save files to GitHub and read them back</h2>
               <ul className="mt-2 space-y-1.5 text-sm text-muted-foreground list-disc ml-5">
                 <li>
                   <span className="text-foreground">Save:</span> on any run or pipeline choose Terraform or YAML, then

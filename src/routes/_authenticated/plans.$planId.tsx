@@ -9,8 +9,17 @@ import { DiagramEditor } from "@/components/Diagram";
 import { Button } from "@/components/ui/button";
 import { Download } from "lucide-react";
 import { toast } from "sonner";
+import { Explained, SectionHelp } from "@/components/HelpText";
 
 export const Route = createFileRoute("/_authenticated/plans/$planId")({
+  head: () => ({ meta: [
+    { title: "Architecture plan details · Delta" },
+    { name: "description", content: "Review a Delta plan's architecture diagram, recommendations, estimated costs, and generated files." },
+    { property: "og:title", content: "Architecture plan details · Delta" },
+    { property: "og:description", content: "Review an architecture diagram, recommendations, estimated costs, and generated files." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
   component: PlanDetailPage,
 });
 
@@ -77,7 +86,7 @@ function PlanDetailPage() {
       <div className="flex-1 overflow-y-auto p-6 md:p-10">
         <div className="max-w-4xl mx-auto space-y-6">
           <div>
-            <h1 className="text-2xl font-semibold">{plan.title}</h1>
+            <h1 className="text-2xl font-semibold">{plan.title} <SectionHelp title="Architecture plans" /></h1>
             <div className="mt-1 flex flex-wrap gap-2 text-xs font-mono">
               <span className="px-2 py-0.5 rounded bg-primary/20 text-primary">{plan.cloud.toUpperCase()}</span>
               <span className="px-2 py-0.5 rounded bg-secondary text-secondary-foreground">{plan.pattern}</span>
@@ -104,14 +113,14 @@ function PlanDetailPage() {
 
           {plan.rationale && (
             <Card className="p-4">
-              <h2 className="text-sm font-semibold text-muted-foreground mb-2">Rationale</h2>
+              <h2 className="text-sm font-semibold text-muted-foreground mb-2"><Explained label="Why this architecture" help="The reasoning and trade-offs behind Delta's recommendation, based on the requirements in your conversation.">Why this architecture</Explained></h2>
               <Markdown>{plan.rationale}</Markdown>
             </Card>
           )}
 
           {cost && (
             <Card className="p-4">
-              <h2 className="text-sm font-semibold text-muted-foreground mb-3">Monthly cost estimate (directional)</h2>
+              <h2 className="text-sm font-semibold text-muted-foreground mb-3"><Explained label="Estimated monthly cost (USD)" help="A planning estimate based on the assumptions recorded in this plan. Actual cloud charges depend on usage, region, and provider pricing.">Estimated monthly cost (USD)</Explained></h2>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
                 {["storage", "query", "compute", "etl", "egress", "overhead"].map((k) => (
                   <div key={k} className="rounded border border-border/60 p-2">
@@ -135,7 +144,7 @@ function PlanDetailPage() {
           )}
 
           <Card className="p-4">
-            <h2 className="text-sm font-semibold text-muted-foreground mb-3">Generated artifacts</h2>
+            <h2 className="text-sm font-semibold text-muted-foreground mb-3"><Explained label="Generated files" help="Files prepared for this plan. Review them before use; generating or downloading a file does not execute it or deploy resources.">Generated files</Explained></h2>
             {data.artifacts.length === 0 ? (
               <div className="text-sm text-muted-foreground">
                 No artifacts yet. Ask Delta in chat to generate SQL DDL, Terraform, Bicep, dbt, or an Airflow DAG for this plan.

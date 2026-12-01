@@ -15,6 +15,8 @@ export const Route = createFileRoute("/")({
           "Chat with a senior data engineer. Profile datasets, design star / snowflake / medallion / lakehouse architectures across AWS, GCP, and Azure, and get directional cost estimates plus generated SQL, Terraform, and Bicep.",
       },
       { property: "og:title", content: "Delta — data engineering agent" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       {
         property: "og:description",
         content:

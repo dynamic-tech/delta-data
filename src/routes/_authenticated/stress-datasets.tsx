@@ -16,6 +16,8 @@ import { runStressFixture } from "@/lib/stress/harness";
 import { gradeFixture, scoreTone, type FixtureGrade, type GovernanceRuleValues } from "@/lib/stress/governance";
 import type { ColumnStat } from "@/lib/profiling";
 import { cn } from "@/lib/utils";
+import { ColumnHeading, Explained, SectionHelp } from "@/components/HelpText";
+import { Label } from "@/components/ui/label";
 
 export const Route = createFileRoute("/_authenticated/stress-datasets")({
   head: () => ({
@@ -93,17 +95,17 @@ function FixtureExplorerPage() {
       <div className="flex-1 overflow-y-auto p-6 md:p-10">
         <div className="max-w-5xl mx-auto space-y-5">
           <div>
-            <h1 className="text-2xl font-semibold">Fixture explorer</h1>
+            <h1 className="text-2xl font-semibold">Fixture explorer <SectionHelp title="Fixture explorer" /></h1>
             <p className="text-sm text-muted-foreground mt-1">
-              The exact columns and rows each stress fixture generates, so you can check they still look like your real data.
+              Explore generated test datasets and compare their columns, samples, and quality with your own data.
             </p>
           </div>
 
           <Card className="p-4 grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Stress fixture</div>
+              <Label htmlFor="fixture-choice" help="Choose a generated example dataset to inspect. Scores show how it compares with your workspace governance rules.">Generated test dataset</Label>
               <Select value={fixtureName} onValueChange={setFixtureName}>
-                <SelectTrigger>
+                <SelectTrigger id="fixture-choice">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -120,9 +122,9 @@ function FixtureExplorerPage() {
               </Select>
             </div>
             <div className="space-y-1.5">
-              <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Compare with a real dataset</div>
+              <Label htmlFor="fixture-compare" help="Choose a dataset saved in this workspace to compare columns by name. None shows only the generated test data.">Compare with your dataset (optional)</Label>
               <Select value={compareId} onValueChange={setCompareId}>
-                <SelectTrigger>
+                <SelectTrigger id="fixture-compare">
                   <SelectValue placeholder="None" />
                 </SelectTrigger>
                 <SelectContent>
@@ -138,7 +140,7 @@ function FixtureExplorerPage() {
           </Card>
 
           <Card className="p-4">
-            <div className="text-[10px] uppercase tracking-widest text-muted-foreground mb-2">Fixture profile</div>
+            <div className="text-[10px] uppercase tracking-widest text-muted-foreground mb-2">Test dataset summary</div>
             <div className="grid gap-3 sm:grid-cols-4 text-sm">
               <Stat label="Rows" value={fixture.profile.rowCount.toLocaleString()} />
               <Stat label="Columns" value={String(fixture.profile.columnCount)} />
@@ -195,10 +197,10 @@ function FixtureExplorerPage() {
               <table className="w-full text-sm">
                 <thead className="bg-muted/40 text-xs text-muted-foreground">
                   <tr>
-                    <th className="text-left font-medium px-3 py-2">Fixture</th>
-                    <th className="text-right font-medium px-3 py-2">Score</th>
-                    <th className="text-left font-medium px-3 py-2">Grade</th>
-                    <th className="text-left font-medium px-3 py-2">Rules not met</th>
+                    <th className="text-left font-medium px-3 py-2"><ColumnHeading text="Fixture" /></th>
+                    <th className="text-right font-medium px-3 py-2"><ColumnHeading text="Score" help="The test dataset's governance score out of 100. A score is not confirmation of a real cloud deployment." /></th>
+                    <th className="text-left font-medium px-3 py-2"><ColumnHeading text="Grade" help="The grade derived from the governance score. Review individual rules to understand the result." /></th>
+                    <th className="text-left font-medium px-3 py-2"><ColumnHeading text="Rules not met" help="The workspace rules this test dataset did not satisfy. All rules met means no checked rule failed." /></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -246,18 +248,18 @@ function FixtureExplorerPage() {
               <div className="px-4 py-3 border-b border-border/60">
                 <h2 className="text-sm font-semibold">Fixture vs {real?.dataset?.name ?? "dataset"}</h2>
                 <p className="text-xs text-muted-foreground">
-                  Columns aligned by name. Rows highlighted in amber exist in only one of the two, or have different types.
+                  Columns are matched by name. Highlighted columns are missing from one dataset or have different data types.
                 </p>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="bg-muted/40 text-xs text-muted-foreground">
                     <tr>
-                      <th className="text-left font-medium px-4 py-2">Column</th>
-                      <th className="text-left font-medium px-4 py-2">Fixture type</th>
-                      <th className="text-left font-medium px-4 py-2">Dataset type</th>
-                      <th className="text-right font-medium px-4 py-2">Fixture null %</th>
-                      <th className="text-right font-medium px-4 py-2">Dataset null %</th>
+                      <th className="text-left font-medium px-4 py-2"><ColumnHeading text="Column" /></th>
+                      <th className="text-left font-medium px-4 py-2"><ColumnHeading text="Test data type" help="The type detected for this column in the generated test dataset." /></th>
+                      <th className="text-left font-medium px-4 py-2"><ColumnHeading text="Your data type" help="The recorded or sample-inferred type for this column in your saved dataset." /></th>
+                      <th className="text-right font-medium px-4 py-2"><ColumnHeading text="Test missing values (%)" help="The percentage of missing values in the generated test column." /></th>
+                      <th className="text-right font-medium px-4 py-2"><ColumnHeading text="Your missing values (%)" help="The percentage of missing values recorded or inferred from the saved sample for your column." /></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -298,7 +300,7 @@ function FixtureExplorerPage() {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div className="text-[10px] uppercase tracking-widest text-muted-foreground">{label}</div>
+      <div className="text-xs text-muted-foreground">{label === "Quality findings" ? <Explained label={label} help="The number of issues detected in this generated dataset's profile. Review column statistics and governance checks for details.">{label}</Explained> : label}</div>
       <div className="text-lg font-semibold">{value}</div>
     </div>
   );

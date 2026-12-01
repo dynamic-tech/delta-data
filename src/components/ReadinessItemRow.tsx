@@ -3,6 +3,7 @@ import type { ReadinessItem, ReadinessStatus } from "@/lib/cloud/readiness.serve
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { CheckCircle2, XCircle, ShieldAlert, HelpCircle, Copy } from "lucide-react";
+import { Explained } from "@/components/HelpText";
 
 export const readinessStatusStyle: Record<ReadinessStatus, string> = {
   present: "text-emerald-400 border-emerald-400/40",
@@ -34,7 +35,7 @@ export function ReadinessItemRow({ item }: { item: ReadinessItem }) {
         <StatusIcon status={item.status} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium">{item.title}</span>
+            <span className="font-medium"><Explained label={item.title} help={item.why}>{item.title}</Explained></span>
             <span className={cn("rounded border px-1.5 py-0.5 text-[11px]", readinessStatusStyle[item.status])}>
               {statusLabel[item.status]}
             </span>
@@ -52,6 +53,7 @@ export function ReadinessItemRow({ item }: { item: ReadinessItem }) {
               <Button
                 variant="ghost"
                 size="sm"
+                aria-label={`Copy suggested command for ${item.title}`}
                 onClick={() => {
                   navigator.clipboard.writeText(item.fix!);
                   toast.success("Command copied");

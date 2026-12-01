@@ -14,6 +14,10 @@ export const Route = createFileRoute("/auth")({
     meta: [
       { title: "Sign in — Delta" },
       { name: "description", content: "Sign in to Delta, your data engineering agent." },
+      { property: "og:title", content: "Sign in · Delta" },
+      { property: "og:description", content: "Sign in to your Delta workspace to work with datasets and cloud pipelines." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: AuthPage,
@@ -95,11 +99,11 @@ function AuthPage() {
 
         <form onSubmit={onSubmit} className="space-y-4">
           <div>
-            <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Label htmlFor="email" help="Enter the email address for your Delta account. Use Continue with Google if that is how you normally sign in.">Email address</Label>
+            <Input id="email" type="email" placeholder="you@company.com" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
           </div>
           <div>
-            <Label htmlFor="password">Password</Label>
+            <Label htmlFor="password" help={mode === "signup" ? "Choose a password with at least six characters. Do not reuse the password for your cloud accounts." : "Enter the password for this Delta account, not a cloud account password. If you use Google sign-in, select Continue with Google instead."}>Password</Label>
             <Input id="password" type="password" autoComplete={mode === "signin" ? "current-password" : "new-password"} required value={password} onChange={(e) => setPassword(e.target.value)} minLength={6} />
           </div>
           <Button type="submit" className="w-full" disabled={busy}>

@@ -4,6 +4,7 @@ import { AppShell } from "@/components/AppShell";
 import { GithubRepoPanel } from "@/components/GithubRepoPanel";
 import { Card } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
+import { SectionHelp } from "@/components/HelpText";
 
 export const Route = createFileRoute("/_authenticated/profile")({
   head: () => ({
@@ -34,15 +35,14 @@ function ProfilePage() {
       <div className="flex-1 overflow-y-auto p-6 md:p-10">
         <div className="max-w-3xl mx-auto space-y-6">
           <div>
-            <h1 className="text-2xl font-semibold">Your profile</h1>
+            <h1 className="text-2xl font-semibold">Your profile <SectionHelp title="Your profile" /></h1>
             <p className="text-sm text-muted-foreground mt-1">
-              Repositories and cloud accounts you add here are yours alone — nobody else in the workspace can see or use
-              them.
+              Manage your personal GitHub repository connections here. For cloud accounts, open Cloud connections.
             </p>
           </div>
 
           <Card className="p-5">
-            <div className="text-sm font-semibold">Account</div>
+            <div className="text-sm font-semibold">Signed-in email</div>
             <div className="text-sm text-muted-foreground mt-1">{email ?? "…"}</div>
             <div className="text-xs text-muted-foreground mt-3">
               Shared repositories and members live on the{" "}

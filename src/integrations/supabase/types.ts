@@ -14,6 +14,39 @@ export type Database = {
   }
   public: {
     Tables: {
+      agent_errors: {
+        Row: {
+          created_at: string
+          detail: Json
+          id: string
+          message: string
+          source: string
+          thread_id: string | null
+          user_id: string | null
+          workspace_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          detail?: Json
+          id?: string
+          message: string
+          source?: string
+          thread_id?: string | null
+          user_id?: string | null
+          workspace_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          detail?: Json
+          id?: string
+          message?: string
+          source?: string
+          thread_id?: string | null
+          user_id?: string | null
+          workspace_id?: string | null
+        }
+        Relationships: []
+      }
       architecture_plans: {
         Row: {
           cloud: string

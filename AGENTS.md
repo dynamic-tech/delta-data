@@ -14,3 +14,4 @@
 - Azure identity/ID semantics, built-in role GUIDs and ARM error parsing live in src/lib/cloud/azure-model.ts; ARM calls with retry/LRO/paging use azure-http.server.ts — one source of truth avoids mixing client IDs with object IDs.
 - Synapse linked service/pipeline/trigger JSON comes only from src/lib/cloud/synapse-defs.ts, used by direct REST deploys and generated Terraform/YAML — keeps every deploy path producing the same Synapse Studio objects.
 - Public dataset imports use private resumable part manifests and the shared source reader; original bytes and source provenance survive large downloads without whole-file acquisition buffers. Cloud byte-based loaders retain their existing memory constraints.
+- Agent failures are recorded via logAgentError (src/lib/agent-errors.server.ts) into admin-only agent_errors; admin server functions re-check the admin role server-side — the page guard alone protects nothing.

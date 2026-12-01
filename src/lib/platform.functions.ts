@@ -289,6 +289,12 @@ export const claimAdminRole = createServerFn({ method: "POST" })
       .select("id", { count: "exact", head: true })
       .eq("user_id", context.userId);
     if ((count ?? 0) > 0) return { ok: true, note: "Roles already assigned" };
+    // Only the very first admin can be claimed; later admins are granted by an admin.
+    const { count: admins } = await supabaseAdmin
+      .from("user_roles")
+      .select("id", { count: "exact", head: true })
+      .eq("role", "admin");
+    if ((admins ?? 0) > 0) throw new Error("An admin already exists — ask them to grant you access.");
     const { error } = await supabaseAdmin
       .from("user_roles")
       .insert({ user_id: context.userId, role: "admin" });

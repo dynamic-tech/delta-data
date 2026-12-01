@@ -36,6 +36,13 @@
       "when": 1791161263887,
       "tag": "0004_catalog_description_source",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796101668485,
+      "tag": "0005_agent_errors",
+      "breakpoints": true
     }
   ]
 }

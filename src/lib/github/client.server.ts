@@ -172,3 +172,8 @@ export async function exchangeOAuthCode(code: string, redirectUri: string) {
   if (!body.access_token) throw new Error(body.error_description ?? body.error ?? "GitHub did not return an access token.");
   return { token: body.access_token, scopes: body.scope ?? "" };
 }
+
+/** Read-only GET against the GitHub REST API (admin views). */
+export async function ghGet(token: string, path: string) {
+  return gh(token, path);
+}

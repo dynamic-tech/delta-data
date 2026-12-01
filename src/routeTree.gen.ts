@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as AuthenticatedAwsReadinessRouteImport } from './routes/_authenticated/aws-readiness'
 import { Route as AuthenticatedAzureReadinessRouteImport } from './routes/_authenticated/azure-readiness'
 import { Route as AuthenticatedCatalogRouteImport } from './routes/_authenticated/catalog'
@@ -54,6 +55,11 @@ const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedAdminRoute = AuthenticatedAdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedAwsReadinessRoute =
   AuthenticatedAwsReadinessRouteImport.update({
@@ -212,6 +218,7 @@ const ApiPublicGithubCallbackRoute = ApiPublicGithubCallbackRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/admin': typeof AuthenticatedAdminRoute
   '/aws-readiness': typeof AuthenticatedAwsReadinessRoute
   '/azure-readiness': typeof AuthenticatedAzureReadinessRoute
   '/catalog': typeof AuthenticatedCatalogRoute
@@ -244,6 +251,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/admin': typeof AuthenticatedAdminRoute
   '/aws-readiness': typeof AuthenticatedAwsReadinessRoute
   '/azure-readiness': typeof AuthenticatedAzureReadinessRoute
   '/catalog': typeof AuthenticatedCatalogRoute
@@ -278,6 +286,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
+  '/_authenticated/admin': typeof AuthenticatedAdminRoute
   '/_authenticated/aws-readiness': typeof AuthenticatedAwsReadinessRoute
   '/_authenticated/azure-readiness': typeof AuthenticatedAzureReadinessRoute
   '/_authenticated/catalog': typeof AuthenticatedCatalogRoute
@@ -312,6 +321,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/auth'
+    | '/admin'
     | '/aws-readiness'
     | '/azure-readiness'
     | '/catalog'
@@ -344,6 +354,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
+    | '/admin'
     | '/aws-readiness'
     | '/azure-readiness'
     | '/catalog'
@@ -377,6 +388,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/auth'
+    | '/_authenticated/admin'
     | '/_authenticated/aws-readiness'
     | '/_authenticated/azure-readiness'
     | '/_authenticated/catalog'
@@ -438,6 +450,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/auth'
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/admin': {
+      id: '/_authenticated/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AuthenticatedAdminRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/aws-readiness': {
       id: '/_authenticated/aws-readiness'
@@ -639,6 +658,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedAdminRoute: typeof AuthenticatedAdminRoute
   AuthenticatedAwsReadinessRoute: typeof AuthenticatedAwsReadinessRoute
   AuthenticatedAzureReadinessRoute: typeof AuthenticatedAzureReadinessRoute
   AuthenticatedCatalogRoute: typeof AuthenticatedCatalogRoute
@@ -667,6 +687,7 @@ interface AuthenticatedRouteRouteChildren {
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedAdminRoute: AuthenticatedAdminRoute,
   AuthenticatedAwsReadinessRoute: AuthenticatedAwsReadinessRoute,
   AuthenticatedAzureReadinessRoute: AuthenticatedAzureReadinessRoute,
   AuthenticatedCatalogRoute: AuthenticatedCatalogRoute,

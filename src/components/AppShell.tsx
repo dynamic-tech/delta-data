@@ -70,6 +70,7 @@ const NAV_ITEMS = [
   { to: "/team", label: "Team & workspace", icon: Users },
   { to: "/github", label: "GitHub repositories", icon: Github },
   { to: "/profile", label: "Your profile", icon: UserCircle },
+  { to: "/admin", label: "Admin", icon: ShieldCheck },
 ] as const;
 
 function SideLabel({

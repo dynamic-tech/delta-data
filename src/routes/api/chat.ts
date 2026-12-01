@@ -1,3 +1,4 @@
+import { logAgentError } from "@/lib/agent-errors.server";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   convertToModelMessages,
@@ -192,7 +193,10 @@ export const Route = createFileRoute("/api/chat")({
             },
             { onConflict: "ai_message_id", ignoreDuplicates: true },
           );
-          if (userMsgErr) console.error("[chat] failed to persist user message", userMsgErr.message);
+          if (userMsgErr) {
+            console.error("[chat] failed to persist user message", userMsgErr.message);
+            void logAgentError({ userId, threadId, workspaceId, source: "chat.save_prompt", message: userMsgErr.message });
+          }
         }
 
         // Auto-title from first user message
@@ -263,7 +267,10 @@ export const Route = createFileRoute("/api/chat")({
               },
               { onConflict: "ai_message_id", ignoreDuplicates: true },
             );
-            if (asstErr) console.error("[chat] failed to persist assistant message", asstErr.message);
+            if (asstErr) {
+              console.error("[chat] failed to persist assistant message", asstErr.message);
+              void logAgentError({ userId, threadId, workspaceId, source: "chat.save_reply", message: asstErr.message });
+            }
             const { archiveThread } = await import("@/lib/conversation-archive.server");
             await archiveThread(tid);
             await refreshSummary();
@@ -876,6 +883,7 @@ export const Route = createFileRoute("/api/chat")({
             onError: ({ error }) => {
               const info = classifyError(error);
               console.error(`[chat] stream error${info.status ? ` (${info.status})` : ""}: ${info.message}`);
+              void logAgentError({ userId, threadId, workspaceId, source: "chat.stream", message: info.message, detail: { status: info.status ?? null } });
             },
             tools,
           });

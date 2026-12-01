@@ -4,7 +4,6 @@ import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { adminGithubCommits, adminGithubIssues, amIAdmin, listAgentErrors, listAllUsers } from "@/lib/admin.functions";
@@ -123,17 +122,13 @@ function UsersTab() {
 }
 
 function GithubTab() {
-  const [repo, setRepo] = useState("dynamic-tech/delta-data");
   const issuesFn = useServerFn(adminGithubIssues);
   const commitsFn = useServerFn(adminGithubCommits);
-  const issues = useQuery({ queryKey: ["admin", "issues", repo], queryFn: () => issuesFn({ data: { repo } }), enabled: repo.includes("/") });
-  const commits = useQuery({ queryKey: ["admin", "commits", repo], queryFn: () => commitsFn({ data: { repo } }), enabled: repo.includes("/") });
+  const issues = useQuery({ queryKey: ["admin", "issues"], queryFn: () => issuesFn({ data: {} }) });
+  const commits = useQuery({ queryKey: ["admin", "commits"], queryFn: () => commitsFn({ data: {} }) });
   return (
     <div className="space-y-4">
-      <Card className="flex flex-wrap items-center gap-2 p-4">
-        <label htmlFor="repo" className="text-sm">Repository</label>
-        <Input id="repo" className="max-w-sm" defaultValue={repo} onBlur={(e) => setRepo(e.target.value.trim())} onKeyDown={(e) => e.key === "Enter" && setRepo(e.currentTarget.value.trim())} />
-      </Card>
+      <p className="text-sm text-muted-foreground">Repository: <span className="font-medium text-foreground">{issues.data?.repo ?? "dynamic-tech/delta-data"}</span></p>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="min-w-0 space-y-2 p-4">
           <h2 className="font-semibold">Issues</h2>

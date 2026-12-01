@@ -72,29 +72,37 @@ export const listAllUsers = createServerFn({ method: "GET" })
     return out;
   });
 
-const repoInput = z.object({ repo: z.string().min(3).max(200), page: z.number().int().optional() });
+/** The only repository the admin dashboard reads. */
+const PRIMARY_REPO = { owner: "dynamic-tech", repo: "delta-data" };
+const pageInput = z.object({ page: z.number().int().optional() });
 
-async function adminGithub(userId: string, repoText: string) {
-  await assertAdmin(userId);
-  const { listGithubAccounts, loadAccountToken } = await import("@/lib/github/token.server");
-  const { parseRepo } = await import("@/lib/github/client.server");
-  const accounts = await listGithubAccounts(userId);
-  const first = accounts[0];
-  if (!first) return { error: "Sign in to GitHub from the GitHub repositories page first." as const };
-  const token = await loadAccountToken(first.id, userId);
-  if (!token) return { error: "Your GitHub sign-in has expired — sign in again." as const };
-  return { token, login: first.login, ...parseRepo(repoText) };
+async function appGithub(path: string): Promise<unknown> {
+  const lovableKey = process.env["LOVABLE_API_KEY"];
+  const ghKey = process.env["GITHUB_API_KEY"];
+  if (!lovableKey || !ghKey) throw new Error("The app's GitHub connection is not configured.");
+  const res = await fetch(`https://connector-gateway.lovable.dev/github${path}`, {
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${lovableKey}`,
+      "X-Connection-Api-Key": ghKey,
+    },
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    console.error(`[admin] GitHub request failed [${res.status}]: ${body}`);
+    throw new Error(`GitHub request failed [${res.status}]`);
+  }
+  return res.json();
 }
 
 export const adminGithubIssues = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => repoInput.parse(d))
+  .inputValidator((d: unknown) => pageInput.parse(d ?? {}))
   .handler(async ({ data, context }) => {
-    const gh = await adminGithub(context.userId, data.repo);
-    if ("error" in gh) return { error: gh.error, items: [] };
-    const { ghGet } = await import("@/lib/github/client.server");
+    await assertAdmin(context.userId);
+    const repo = `${PRIMARY_REPO.owner}/${PRIMARY_REPO.repo}`;
     try {
-      const raw = (await ghGet(gh.token, `/repos/${gh.owner}/${gh.repo}/issues?state=all&per_page=100&page=${data.page ?? 1}`)) as Array<Record<string, unknown>>;
+      const raw = (await appGithub(`/repos/${repo}/issues?state=all&per_page=100&page=${data.page ?? 1}`)) as Array<Record<string, unknown>>;
       const items = raw
         .filter((i) => !i["pull_request"])
         .map((i) => ({
@@ -107,21 +115,20 @@ export const adminGithubIssues = createServerFn({ method: "GET" })
           labels: ((i["labels"] as Array<{ name?: string }>) ?? []).map((l) => l.name ?? ""),
           updatedAt: i["updated_at"] as string,
         }));
-      return { error: null, items };
+      return { repo, error: null, items };
     } catch (e) {
-      return { error: e instanceof Error ? e.message : "GitHub request failed", items: [] };
+      return { repo, error: e instanceof Error ? e.message : "GitHub request failed", items: [] };
     }
   });
 
 export const adminGithubCommits = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => repoInput.parse(d))
+  .inputValidator((d: unknown) => pageInput.parse(d ?? {}))
   .handler(async ({ data, context }) => {
-    const gh = await adminGithub(context.userId, data.repo);
-    if ("error" in gh) return { error: gh.error, items: [] };
-    const { ghGet } = await import("@/lib/github/client.server");
+    await assertAdmin(context.userId);
+    const repo = `${PRIMARY_REPO.owner}/${PRIMARY_REPO.repo}`;
     try {
-      const raw = (await ghGet(gh.token, `/repos/${gh.owner}/${gh.repo}/commits?per_page=100&page=${data.page ?? 1}`)) as Array<Record<string, unknown>>;
+      const raw = (await appGithub(`/repos/${repo}/commits?per_page=100&page=${data.page ?? 1}`)) as Array<Record<string, unknown>>;
       const items = raw.map((c) => {
         const commit = c["commit"] as { message?: string; author?: { name?: string; date?: string } };
         return {
@@ -132,8 +139,8 @@ export const adminGithubCommits = createServerFn({ method: "GET" })
           url: c["html_url"] as string,
         };
       });
-      return { error: null, items };
+      return { repo, error: null, items };
     } catch (e) {
-      return { error: e instanceof Error ? e.message : "GitHub request failed", items: [] };
+      return { repo, error: e instanceof Error ? e.message : "GitHub request failed", items: [] };
     }
   });

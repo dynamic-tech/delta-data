@@ -155,7 +155,7 @@ export function runStressFixture(spec: SyntheticSpec): StressResult {
   for (const provider of ["aws", "gcp", "azure"] as const) {
     const artifactSpec = {
       provider,
-      bucket: `delta-${table}`,
+      bucket: `delta${table}`,
       database: "delta_bronze",
       table,
       region: provider === "gcp" ? "us" : "us-east-1",
@@ -166,7 +166,7 @@ export function runStressFixture(spec: SyntheticSpec): StressResult {
   }
   artifactChars += buildBicep({
     provider: "azure",
-    bucket: `delta-${table}`,
+    bucket: `delta${table}`,
     database: "delta_bronze",
     table,
     region: "eastus",
@@ -174,7 +174,7 @@ export function runStressFixture(spec: SyntheticSpec): StressResult {
   }).length;
   artifactChars += buildAirflowDag({
     provider: "gcp",
-    bucket: `delta-${table}`,
+    bucket: `delta${table}`,
     database: "delta_bronze",
     table,
     region: "us",

@@ -137,7 +137,7 @@ describe.each(SYNTHETIC_DATASETS)("full flow: $name", (spec: SyntheticSpec) => {
       for (const provider of ["aws", "gcp", "azure"] as const) {
         const ddl = buildBronzeDdl(dialectForProvider(provider), {
           provider,
-          bucket: `delta-${table}`,
+          bucket: `delta${table}`,
           database: "delta_bronze",
           table,
           region: "us-east-1",
@@ -204,7 +204,7 @@ describe.each(SYNTHETIC_DATASETS)("full flow: $name", (spec: SyntheticSpec) => {
       for (const provider of ["aws", "gcp", "azure"] as const) {
         const tf = buildTerraform({
           provider,
-          bucket: `delta-${table}`,
+          bucket: `delta${table}`,
           database: "delta_bronze",
           table,
           region: provider === "gcp" ? "us" : "us-east-1",
@@ -215,7 +215,7 @@ describe.each(SYNTHETIC_DATASETS)("full flow: $name", (spec: SyntheticSpec) => {
       }
       const bicep = buildBicep({
         provider: "azure",
-        bucket: `delta-${table}`,
+        bucket: `delta${table}`,
         database: "delta_bronze",
         table,
         region: "eastus",
@@ -224,7 +224,7 @@ describe.each(SYNTHETIC_DATASETS)("full flow: $name", (spec: SyntheticSpec) => {
       expect(bicep).toContain("Microsoft.Storage");
       const dag = buildAirflowDag({
         provider: "gcp",
-        bucket: `delta-${table}`,
+        bucket: `delta${table}`,
         database: "delta_bronze",
         table,
         region: "us",

@@ -1,3 +1,4 @@
+import { resourceStem } from "./naming";
 /**
  * Synapse artifact definitions (linked service, pipeline, trigger) as plain JSON.
  * Shared by the direct REST deploy and by the generated Terraform/YAML packages,
@@ -11,11 +12,11 @@ export const SERVERLESS_LINKED_SERVICE = "DeltaServerlessSql";
 export type SynapseScript = { name: string; sql: string; type?: "Query" | "NonQuery" };
 
 function slug(v: string) {
-  return v.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return resourceStem(v);
 }
 
 export function defaultSynapseWorkspace(spec: DeploySpec) {
-  return spec.azureSynapseWorkspace || `${slug(spec.projectName)}-syn`.slice(0, 50);
+  return spec.azureSynapseWorkspace || `${slug(spec.projectName)}syn`.slice(0, 50);
 }
 
 export function synapsePipelineName(spec: DeploySpec) {

@@ -75,7 +75,7 @@ describe.each(SYNTHETIC_DATASETS.map((_, i) => i))("regression · dataset %i", (
     expect({
       bronze: buildBronzeDdl(dialect, {
         provider,
-        bucket: `delta-${table}`,
+        bucket: `delta${table}`,
         database: "delta_bronze",
         table,
         region: "us-east-1",
@@ -107,7 +107,7 @@ describe.each(SYNTHETIC_DATASETS.map((_, i) => i))("regression · dataset %i", (
   it.each(PROVIDERS)("IaC artifacts are stable · %s", (provider) => {
     const spec2 = {
       provider,
-      bucket: `delta-${table}`,
+      bucket: `delta${table}`,
       database: "delta_bronze",
       table,
       region: provider === "gcp" ? "us" : provider === "azure" ? "eastus" : "us-east-1",

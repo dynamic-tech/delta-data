@@ -6,6 +6,8 @@
  * a runnable provider CLI script. Pure so the regression suite can diff output
  * byte-for-byte.
  */
+import { resourceStem } from "@/lib/cloud/naming";
+import { assertDeployResourceNames } from "./resource-names";
 import type { Col } from "@/lib/pipelines/sql";
 import { buildYamlProject as buildYamlFiles } from "./yaml";
 import { defaultSynapseWorkspace, synapseArtifactFiles, synapsePipelineName, synapsePublishCommands } from "@/lib/cloud/synapse-defs";
@@ -73,7 +75,7 @@ const TSQL_TYPE: Record<string, string> = {
 };
 
 function slug(v: string) {
-  return v.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return resourceStem(v);
 }
 
 function cronToGcpSchedule(cron: string) {
@@ -161,7 +163,7 @@ ${cols}
 }
 
 resource "aws_athena_workgroup" "delta" {
-  name = "${name}-wg"
+  name = "${name}wg"
   configuration {
     result_configuration { output_location = "s3://\${local.lake_bucket}/athena-results/" }
   }
@@ -183,7 +185,7 @@ resource "terraform_data" "initial_pipeline" {
       set -euo pipefail
       REGION="\${var.region}"
       BUCKET="\${var.bucket_name}"
-      WORKGROUP="${name}-wg"
+      WORKGROUP="${name}wg"
       ${athenaCliRunner()}
       ${spec.steps.map((step) => `athena_query "$(cat \${path.module}/sql/${step.id}_${step.target.table}.sql)" "${step.target.database}"`).join("\n      ")}
       athena_query 'SELECT * FROM "${spec.bronze.database}"."${spec.bronze.table}" LIMIT 1' "${spec.bronze.database}"
@@ -192,7 +194,7 @@ resource "terraform_data" "initial_pipeline" {
 }
 
 resource "aws_iam_role" "pipeline" {
-  name = "${name}-pipeline"
+  name = "${name}pipeline"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -204,6 +206,7 @@ resource "aws_iam_role" "pipeline" {
 }
 
 resource "aws_iam_role_policy" "pipeline" {
+  name = "${name}pipelinepolicy"
   role = aws_iam_role.pipeline.id
   policy = jsonencode({
     Version = "2012-10-17"
@@ -230,7 +233,7 @@ ${
   schedule
     ? `
 resource "aws_scheduler_schedule" "pipeline" {
-  name                = "${name}-schedule"
+  name                = "${name}schedule"
   schedule_expression = "${schedule}"
   flexible_time_window { mode = "OFF" }
 
@@ -243,13 +246,14 @@ resource "aws_scheduler_schedule" "pipeline" {
 }
 
 resource "aws_sfn_state_machine" "pipeline" {
-  name       = "${name}-pipeline"
+  name       = "${name}pipeline"
   role_arn   = aws_iam_role.pipeline.arn
   definition = file("\${path.module}/state-machine.json")
   depends_on = [aws_iam_role_policy.pipeline, aws_athena_workgroup.delta, aws_glue_catalog_table.bronze]
 }
 
 resource "aws_iam_role" "scheduler" {
+  name = "${name}scheduler"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{ Effect = "Allow", Principal = { Service = "scheduler.amazonaws.com" }, Action = "sts:AssumeRole" }]
@@ -257,6 +261,7 @@ resource "aws_iam_role" "scheduler" {
 }
 
 resource "aws_iam_role_policy" "scheduler" {
+  name = "${name}schedulerpolicy"
   role = aws_iam_role.scheduler.id
   policy = jsonencode({
     Version = "2012-10-17"
@@ -268,7 +273,7 @@ resource "aws_iam_role_policy" "scheduler" {
 }`;
 
   return [
-    ...(schedule ? [{ filename: "state-machine.json", content: `${JSON.stringify(awsPipelineDefinition(spec, `${name}-wg`), null, 2)}\n` }] : []),
+    ...(schedule ? [{ filename: "state-machine.json", content: `${JSON.stringify(awsPipelineDefinition(spec, `${name}wg`), null, 2)}\n` }] : []),
     {
       filename: "versions.tf",
       content: `terraform {
@@ -372,7 +377,7 @@ resource "google_storage_bucket_object" "source" {
 }
 
 resource "google_bigquery_job" "bronze_load" {
-  job_id   = "${name}-bronze-\${terraform_data.job_revision.id}"
+  job_id   = "${name}bronze\${replace(terraform_data.job_revision.id, "-", "")}"
   location = upper(var.region)
   load {
     source_uris = ["gs://\${google_storage_bucket.lake.name}/\${google_storage_bucket_object.source.name}"]
@@ -393,7 +398,7 @@ resource "terraform_data" "job_revision" {
 }
 
 resource "google_service_account" "pipeline" {
-  account_id   = "${name.slice(0, 21)}-pipeline"
+  account_id   = "${name.slice(0, 21)}pipeline"
   display_name = "Delta pipeline runner"
 }
 
@@ -418,7 +423,7 @@ ${spec.steps
   .map(
     (s, i) => `
 resource "google_bigquery_job" "${s.id}" {
-  job_id   = "${name}-${s.id}-\${terraform_data.job_revision.id}"
+  job_id   = "${name}${resourceStem(s.id)}\${replace(terraform_data.job_revision.id, "-", "")}"
   location = upper(var.region)
 
   query {
@@ -434,7 +439,7 @@ resource "google_bigquery_job" "${s.id}" {
     spec.scheduleCron
       ? `
 resource "google_bigquery_data_transfer_config" "scheduled" {
-  display_name           = "${name}-scheduled"
+  display_name           = "${name}scheduled"
   location               = upper(var.region)
   data_source_id         = "scheduled_query"
   schedule               = "${cronToGcpSchedule(spec.scheduleCron)}"
@@ -654,7 +659,7 @@ provider "azurerm" {
 
 variable "resource_group" {
   type    = string
-  default = "${spec.azureResourceGroup ?? `${name}-rg`}"
+  default = "${spec.azureResourceGroup ?? `${name}rg`}"
 }
 
 variable "storage_account" {
@@ -695,6 +700,7 @@ output "synapse_workspace" { value = azurerm_synapse_workspace.ws.name }
 }
 
 export function buildTerraformProject(spec: DeploySpec): DeployFile[] {
+  assertDeployResourceNames(spec);
   const base =
     spec.provider === "aws" ? awsTerraform(spec) : spec.provider === "gcp" ? gcpTerraform(spec) : azureTerraform(spec);
   return [...base, ...stepSqlFiles(spec), ...(spec.provider === "gcp" ? [{ filename: "sql/pipeline.sql", content: `${gcpPipelineSql(spec)}\n` }] : [])];
@@ -708,6 +714,7 @@ function azureSynapseFiles(spec: DeploySpec): DeployFile[] {
 /* ------------------------------- CLI commands ------------------------------- */
 
 export function buildCliScript(spec: DeploySpec): string {
+  assertDeployResourceNames(spec);
   const file = spec.sourceFile ?? `${spec.bronze.table}.csv`;
   const header = `#!/usr/bin/env bash
 # Delta — ${spec.provider.toUpperCase()} deployment commands for "${spec.projectName}"
@@ -722,7 +729,7 @@ REGION="${spec.region}"
 BUCKET="${spec.bucket}"
 PREFIX="${spec.prefix}"
 TABLE="${spec.bronze.table}"
-WORKGROUP="${deploymentName(spec)}-wg"
+WORKGROUP="${deploymentName(spec)}wg"
 LOCAL_FILE="\${SOURCE_FILE:-${file}}"
 
 if bucket_error=$(aws s3api head-bucket --bucket "$BUCKET" --region "$REGION" 2>&1); then
@@ -772,7 +779,7 @@ ${spec.scheduleCron ? `if current_template=$(aws cloudformation get-template --r
   jq -s '.[0].Resources += .[1].Resources | .[0].Outputs += (.[1].Outputs // {}) | .[0]' current-stack.json aws-schedule.json > merged-stack.json
   aws cloudformation deploy --region "$REGION" --stack-name "${deploymentName(spec)}" --template-file merged-stack.json --capabilities CAPABILITY_IAM
 elif grep -qi 'does not exist' stack-error.log; then
-  aws cloudformation deploy --region "$REGION" --stack-name "${deploymentName(spec)}-automation" --template-file aws-schedule.json --capabilities CAPABILITY_IAM
+  aws cloudformation deploy --region "$REGION" --stack-name "${deploymentName(spec)}automation" --template-file aws-schedule.json --capabilities CAPABILITY_IAM
 else
   cat stack-error.log >&2; exit 1
 fi` : ""}
@@ -858,7 +865,7 @@ fi`
 
   const account = spec.azureAccount ?? slug(spec.projectName).replace(/-/g, "").slice(0, 24);
   return `${header}
-RG="${spec.azureResourceGroup ?? `${slug(spec.projectName)}-rg`}"
+RG="${spec.azureResourceGroup ?? `${slug(spec.projectName)}rg`}"
 REGION="${spec.region || "eastus"}"
 ACCOUNT="${account}"
 CONTAINER="${spec.bucket}"
@@ -983,6 +990,7 @@ Set the repository secrets the workflow expects under **Settings → Secrets and
 }
 
 export function buildDeploymentPackage(spec: DeploySpec, format: DeployFormat = "terraform"): DeployFile[] {
+  assertDeployResourceNames(spec);
   const readme = format === "terraform" ? buildDeployReadme(spec) : `${buildDeployReadme(spec)}${yamlReadmeSection(spec)}`;
   const files: DeployFile[] = [{ filename: "README.md", content: readme }];
   if (format !== "yaml") {

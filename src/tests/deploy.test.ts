@@ -10,7 +10,7 @@ const spec = (provider: DeploySpec["provider"]): DeploySpec => ({
   provider,
   projectName: "Orders medallion",
   region: provider === "gcp" ? "us" : provider === "azure" ? "eastus" : "us-east-1",
-  bucket: "delta-orders",
+  bucket: "deltaorders",
   prefix: "bronze",
   bronze: { database: "delta_bronze", table: "orders" },
   silver: { database: "delta_silver", table: "orders" },
@@ -44,7 +44,7 @@ const spec = (provider: DeploySpec["provider"]): DeploySpec => ({
   sourceFile: "orders.csv",
   gcpProjectId: "delta-demo",
   azureAccount: "deltaorders",
-  azureResourceGroup: "delta-orders-rg",
+  azureResourceGroup: "deltaordersrg",
 });
 
 const providers: DeploySpec["provider"][] = ["aws", "gcp", "azure"];
@@ -105,19 +105,19 @@ describe("deployment package", () => {
     expect(mainGcp).not.toContain("external_data_configuration");
     expect(mainGcp).not.toContain("timestamp()");
     expect(mainGcp).toContain('resource "terraform_data" "job_revision"');
-    expect(mainGcp).toContain('job_id   = "orders-medallion-gold-${terraform_data.job_revision.id}"');
+    expect(mainGcp).toContain('job_id   = "ordersmedalliongold${replace(terraform_data.job_revision.id, "-", "")}"');
     expect(mainGcp).toContain('schedule               = "every day 06:00"');
     expect(gcp.find((file) => file.filename === "sql/pipeline.sql")!.content).toContain("delta_gold.orders_agg");
   });
 
   it("orders Synapse after its filesystem and emits whole ARM role-name expressions", () => {
-    const template = buildArmTemplate(spec("azure"), { storageAccount: "deltaorders", keyVault: "delta-orders-kv", synapseWorkspace: "delta-orders-syn" });
+    const template = buildArmTemplate(spec("azure"), { storageAccount: "deltaorders", keyVault: "deltaorderskv", synapseWorkspace: "deltaorderssyn" });
     const resources = template.resources as Array<{ type: string; name: string; scope?: string; dependsOn?: string[]; properties: Record<string, unknown> }>;
     const workspace = resources.find((resource) => resource.type === "Microsoft.Synapse/workspaces")!;
     expect(workspace.properties.sqlAdministratorLoginPassword).toBe("[parameters('sqlAdministratorLoginPassword')]");
     expect(template.parameters).toHaveProperty("sqlAdministratorLoginPassword.type", "securestring");
     expect(resources.find((resource) => resource.type === "Microsoft.Synapse/workspaces/administrators")!.properties.sid).toContain("identity.principalId");
-    expect(workspace.dependsOn).toContain("[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', 'deltaorders', 'default', 'delta-orders')]");
+    expect(workspace.dependsOn).toContain("[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', 'deltaorders', 'default', 'deltaorders')]");
     const roles = resources.filter((resource) => resource.type.endsWith("roleAssignments"));
     expect(roles).toHaveLength(2);
     for (const role of roles) {

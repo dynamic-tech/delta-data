@@ -1,3 +1,5 @@
+import { resourceStem, assertResourceNames } from "@/lib/cloud/naming";
+import { assertDeployResourceNames } from "./resource-names";
 /**
  * Provider-native infrastructure templates derived from the same DeploySpec that
  * produces the Terraform project. These are what Delta submits when the user
@@ -22,21 +24,12 @@ const GLUE_TYPE: Record<string, string> = {
   date: "date",
 };
 
-function stackSlug(v: string) {
-  return (
-    v
-      .toLowerCase()
-      .replace(/[^a-z0-9-]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 48) || "delta"
-  );
-}
-
 export function deploymentName(spec: DeploySpec) {
-  return `delta-${stackSlug(spec.projectName)}`;
+  return `delta${resourceStem(spec.projectName).slice(0, 48)}`;
 }
 
 export function buildCloudFormationTemplate(spec: DeploySpec, reuse: { bucket?: boolean; databases?: string[]; bronzeTable?: boolean; workgroup?: boolean } = {}): Record<string, unknown> {
+  assertDeployResourceNames(spec);
   const databases = Array.from(
     new Set([spec.bronze.database, spec.silver?.database, spec.gold?.database, ...spec.steps.map((step) => step.target.database)].filter(Boolean) as string[]),
   );
@@ -65,7 +58,7 @@ export function buildCloudFormationTemplate(spec: DeploySpec, reuse: { bucket?: 
     AthenaWorkgroup: {
       Type: "AWS::Athena::WorkGroup",
       Properties: {
-        Name: `${deploymentName(spec)}-wg`,
+        Name: `${deploymentName(spec)}wg`,
         State: "ENABLED",
         WorkGroupConfiguration: {
           ResultConfiguration: {
@@ -116,12 +109,13 @@ export function buildCloudFormationTemplate(spec: DeploySpec, reuse: { bucket?: 
   if (reuse.bronzeTable) delete resources.BronzeTable;
   if (reuse.workgroup) delete resources.AthenaWorkgroup;
   if (spec.scheduleCron) {
-    const workgroup = `${deploymentName(spec)}-wg`;
+    const workgroup = `${deploymentName(spec)}wg`;
     resources.PipelineRole = {
       Type: "AWS::IAM::Role",
       Properties: {
+        RoleName: `${deploymentName(spec)}pipelinerole`,
         AssumeRolePolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: "Allow", Principal: { Service: "states.amazonaws.com" }, Action: "sts:AssumeRole" }] },
-        Policies: [{ PolicyName: "athena-pipeline", PolicyDocument: { Version: "2012-10-17", Statement: [
+        Policies: [{ PolicyName: "athenapipeline", PolicyDocument: { Version: "2012-10-17", Statement: [
           { Effect: "Allow", Action: ["athena:StartQueryExecution", "athena:GetQueryExecution", "athena:BatchGetQueryExecution", "athena:GetQueryResults", "athena:StopQueryExecution", "athena:GetWorkGroup"], Resource: { "Fn::Sub": `arn:\${AWS::Partition}:athena:\${AWS::Region}:\${AWS::AccountId}:workgroup/${workgroup}` } },
           { Effect: "Allow", Action: ["athena:GetDataCatalog"], Resource: { "Fn::Sub": "arn:${AWS::Partition}:athena:${AWS::Region}:${AWS::AccountId}:datacatalog/AwsDataCatalog" } },
           { Effect: "Allow", Action: ["glue:GetDatabase", "glue:GetDatabases", "glue:GetTable", "glue:GetTables", "glue:GetPartitions", "glue:GetPartition", "glue:CreateTable", "glue:UpdateTable", "glue:DeleteTable"], Resource: [{ "Fn::Sub": "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:catalog" }, ...databases.flatMap((database) => [{ "Fn::Sub": `arn:\${AWS::Partition}:glue:\${AWS::Region}:\${AWS::AccountId}:database/${database}` }, { "Fn::Sub": `arn:\${AWS::Partition}:glue:\${AWS::Region}:\${AWS::AccountId}:table/${database}/*` }])] },
@@ -130,9 +124,9 @@ export function buildCloudFormationTemplate(spec: DeploySpec, reuse: { bucket?: 
         ] } }],
       },
     };
-    resources.PipelineStateMachine = { Type: "AWS::StepFunctions::StateMachine", DependsOn: !reuse.workgroup ? ["AthenaWorkgroup"] : [], Properties: { StateMachineType: "STANDARD", RoleArn: { "Fn::GetAtt": ["PipelineRole", "Arn"] }, Definition: awsPipelineDefinition(spec, workgroup) } };
-    resources.SchedulerRole = { Type: "AWS::IAM::Role", Properties: { AssumeRolePolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: "Allow", Principal: { Service: "scheduler.amazonaws.com" }, Action: "sts:AssumeRole" }] }, Policies: [{ PolicyName: "start-pipeline", PolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: "Allow", Action: "states:StartExecution", Resource: { Ref: "PipelineStateMachine" } }] } }] } };
-    resources.PipelineSchedule = { Type: "AWS::Scheduler::Schedule", Properties: { Name: `${deploymentName(spec)}-schedule`, ScheduleExpression: awsSchedule(spec.scheduleCron), ScheduleExpressionTimezone: "UTC", State: "ENABLED", FlexibleTimeWindow: { Mode: "OFF" }, Target: { Arn: { Ref: "PipelineStateMachine" }, RoleArn: { "Fn::GetAtt": ["SchedulerRole", "Arn"] }, Input: "{}" } } };
+    resources.PipelineStateMachine = { Type: "AWS::StepFunctions::StateMachine", DependsOn: !reuse.workgroup ? ["AthenaWorkgroup"] : [], Properties: { StateMachineName: `${deploymentName(spec)}pipeline`, StateMachineType: "STANDARD", RoleArn: { "Fn::GetAtt": ["PipelineRole", "Arn"] }, Definition: awsPipelineDefinition(spec, workgroup) } };
+    resources.SchedulerRole = { Type: "AWS::IAM::Role", Properties: { RoleName: `${deploymentName(spec)}schedulerrole`, AssumeRolePolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: "Allow", Principal: { Service: "scheduler.amazonaws.com" }, Action: "sts:AssumeRole" }] }, Policies: [{ PolicyName: "startpipeline", PolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: "Allow", Action: "states:StartExecution", Resource: { Ref: "PipelineStateMachine" } }] } }] } };
+    resources.PipelineSchedule = { Type: "AWS::Scheduler::Schedule", Properties: { Name: `${deploymentName(spec)}schedule`, ScheduleExpression: awsSchedule(spec.scheduleCron), ScheduleExpressionTimezone: "UTC", State: "ENABLED", FlexibleTimeWindow: { Mode: "OFF" }, Target: { Arn: { Ref: "PipelineStateMachine" }, RoleArn: { "Fn::GetAtt": ["SchedulerRole", "Arn"] }, Input: "{}" } } };
   }
 
   return {
@@ -142,7 +136,7 @@ export function buildCloudFormationTemplate(spec: DeploySpec, reuse: { bucket?: 
     Outputs: {
       BucketName: { Value: reuse.bucket ? spec.bucket : { Ref: "DataLakeBucket" } },
       BronzeTable: { Value: `${spec.bronze.database}.${spec.bronze.table}` },
-      AthenaWorkgroup: { Value: reuse.workgroup ? `${deploymentName(spec)}-wg` : { Ref: "AthenaWorkgroup" } },
+      AthenaWorkgroup: { Value: reuse.workgroup ? `${deploymentName(spec)}wg` : { Ref: "AthenaWorkgroup" } },
     },
   };
 }
@@ -160,7 +154,9 @@ export type AzureResourceNames = {
  * read and write the lake and the vault.
  */
 export function buildArmTemplate(spec: DeploySpec, names: AzureResourceNames | string): Record<string, unknown> {
+  assertDeployResourceNames(spec);
   const resolved: AzureResourceNames = typeof names === "string" ? { storageAccount: names } : names;
+  assertResourceNames(resolved, ["storageAccount", "keyVault", "synapseWorkspace"]);
   const storageAccount = resolved.storageAccount;
   const keyVault = resolved.keyVault ?? null;
   const workspace = resolved.synapseWorkspace ?? null;

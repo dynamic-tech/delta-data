@@ -28,10 +28,10 @@ export type NameRule = {
 
 export const NAME_RULES: Record<ResourceKind, NameRule> = {
   "azure-storage-account": { label: "Azure storage account", min: 3, max: 24, lower: true, dashes: false, global: true },
-  "azure-key-vault": { label: "Azure Key Vault", min: 3, max: 24, lower: true, dashes: true, global: true },
-  "azure-synapse-workspace": { label: "Synapse workspace", min: 3, max: 45, lower: true, dashes: true, global: true },
-  "s3-bucket": { label: "S3 bucket", min: 3, max: 63, lower: true, dashes: true, global: true },
-  "gcs-bucket": { label: "Cloud Storage bucket", min: 3, max: 63, lower: true, dashes: true, global: true },
+  "azure-key-vault": { label: "Azure Key Vault", min: 3, max: 24, lower: true, dashes: false, global: true },
+  "azure-synapse-workspace": { label: "Synapse workspace", min: 3, max: 45, lower: true, dashes: false, global: true },
+  "s3-bucket": { label: "S3 bucket", min: 3, max: 63, lower: true, dashes: false, global: true },
+  "gcs-bucket": { label: "Cloud Storage bucket", min: 3, max: 63, lower: true, dashes: false, global: true },
 };
 
 /** FNV-1a — small, stable, dependency-free. */
@@ -59,6 +59,7 @@ function normalise(kind: ResourceKind, value: string): string {
 
 export function validateName(kind: ResourceKind, name: string): { ok: boolean; message?: string } {
   const rule = NAME_RULES[kind];
+  if (name.includes("-")) return { ok: false, message: `${rule.label} names cannot contain hyphens. Use letters and numbers instead.` };
   if (name.length < rule.min || name.length > rule.max) {
     return { ok: false, message: `${rule.label} names must be ${rule.min}-${rule.max} characters (got ${name.length}).` };
   }
@@ -103,9 +104,31 @@ export type AzureNames = {
 };
 
 export function azureNamePlan(projectName: string, seed: string): AzureNames {
-  return {
-    storageAccount: candidateNames("azure-storage-account", `delta${projectName}`, seed, 1)[0]!,
-    keyVault: candidateNames("azure-key-vault", `delta-${projectName}-kv`, seed, 1)[0]!,
-    synapseWorkspace: candidateNames("azure-synapse-workspace", `delta-${projectName}-syn`, seed, 1)[0]!,
+  const first = (kind: ResourceKind, base: string) => {
+    const name = candidateNames(kind, base, seed, 1)[0];
+    if (!name) throw new Error(`Could not generate a name for ${NAME_RULES[kind].label}.`);
+    return name;
   };
+  return {
+    storageAccount: first("azure-storage-account", `delta${projectName}`),
+    keyVault: first("azure-key-vault", `delta${projectName}kv`),
+    synapseWorkspace: first("azure-synapse-workspace", `delta${projectName}syn`),
+  };
+}
+
+/** Only explicit name fields: never rewrite IDs, regions, URLs, paths, or secrets. */
+export function assertResourceNames(values: Record<string, unknown>, keys: readonly string[]) {
+  for (const key of keys) {
+    const value = values[key];
+    if (typeof value === "string" && value.includes("-")) {
+      throw new Error(`${key}: resource names cannot contain hyphens. Choose a name without hyphens; existing cloud resources are not renamed automatically.`);
+    }
+  }
+}
+
+export const CLOUD_RESOURCE_FIELDS = ["bucket", "container", "storageAccount", "resourceGroup", "keyVault", "synapseWorkspace", "database", "table", "workgroup", "athenaWorkgroup"] as const;
+
+/** Compact generated infrastructure names, retaining provider-compatible letters/numbers. */
+export function resourceStem(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, "") || "delta";
 }

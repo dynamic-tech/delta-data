@@ -12,7 +12,7 @@ export const fieldGuides: Record<string, UiGuide> = {
   "AWS account": { label: "AWS connection", help: "Select the saved AWS account whose sign-in and permissions you want to check. This does not deploy a pipeline." },
   "Azure account": { label: "Azure connection", help: "Select the saved Azure account whose directory, subscription, sign-in, and permissions you want to check." },
   "Pipeline name": { label: "Pipeline name", help: "Give this pipeline a recognizable name, such as Daily sales summary. It is the name shown in Delta's pipeline list." },
-  "Landing bucket / container": { label: "Raw-data storage name", help: "Enter the S3 bucket, Google Cloud Storage bucket, or Azure container name for the original data. Cloud naming rules apply; deployment may add a unique suffix." },
+  "Landing bucket / container": { label: "Raw-data storage name", help: "Enter the S3 bucket, Google Cloud Storage bucket, or Azure container name for the original data. Hyphens are not allowed in resource names. Deployment may add a unique suffix." },
   "Bronze path prefix": { label: "Raw-data folder (bronze)", help: "Enter the folder prefix inside cloud storage, such as bronze or sales/raw. Use a folder path, not a full website address." },
   "Bronze database": { label: "Raw-data database (bronze)", help: "Enter the database name for original, uncleaned data, such as delta_bronze. Keep it distinct from your cleaned and reporting databases." },
   "Silver database": { label: "Cleaned-data database (silver)", help: "Enter the database name for cleaned and de-duplicated records, such as delta_silver." },

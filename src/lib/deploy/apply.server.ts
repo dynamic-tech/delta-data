@@ -1,3 +1,5 @@
+import { assertResourceNames, CLOUD_RESOURCE_FIELDS } from "@/lib/cloud/naming";
+import { assertDeployResourceNames } from "./resource-names";
 /**
  * Direct deployment: takes the generated infrastructure for a finished live load
  * or a medallion pipeline and applies it to the user's own cloud account using
@@ -123,7 +125,7 @@ async function applyAthenaSteps(
     const label = `${step.target.database}.${step.target.table}`;
     await log("athena:run", `Running ${step.layer} step ${label} in Athena`);
     const result = await executeWarehouseSql(
-      { provider: "aws", credentials: cred, region, workBucket: spec.bucket, athenaWorkgroup: `${deploymentName(spec)}-wg` },
+      { provider: "aws", credentials: cred, region, workBucket: spec.bucket, athenaWorkgroup: `${deploymentName(spec)}wg` },
       step.sql,
       { database: step.target.database, stepName: `${step.layer}_${step.target.table}` },
     );
@@ -137,7 +139,7 @@ async function applyAws(spec: DeploySpec, cred: Cred, log: Log, hooks: { landSou
   const region = spec.region || String(cred["region"] ?? "us-east-1");
   spec.region = region;
   const creds = awsCreds(cred, region);
-  const names = { ...await resolveAwsNames(spec, cred, creds, `${creds.accessKeyId}:${spec.projectName}`, log), workgroup: `${deploymentName(spec)}-wg` };
+  const names = { ...await resolveAwsNames(spec, cred, creds, `${creds.accessKeyId}:${spec.projectName}`, log), workgroup: `${deploymentName(spec)}wg` };
   const stackName = deploymentName(spec);
   const url = `https://cloudformation.${region}.amazonaws.com/`;
 
@@ -158,14 +160,14 @@ async function applyAws(spec: DeploySpec, cred: Cred, log: Log, hooks: { landSou
   const managed = existingTemplate.ok ? (JSON.parse(xml("TemplateBody", existingText) ?? "{}") as { Resources?: Record<string, unknown> }).Resources ?? {} : {};
   const { verifyAwsObjects } = await import("@/lib/cloud/aws-verify.server");
   const databases = [...new Set([spec.bronze.database, spec.silver?.database, spec.gold?.database, ...spec.steps.map((step) => step.target.database)].filter(Boolean) as string[])];
-  const existing = await verifyAwsObjects(creds, { bucket: spec.bucket, workgroup: `${stackName}-wg`, databases, tables: [{ database: spec.bronze.database, table: spec.bronze.table }] });
+  const existing = await verifyAwsObjects(creds, { bucket: spec.bucket, workgroup: `${stackName}wg`, databases, tables: [{ database: spec.bronze.database, table: spec.bronze.table }] });
   if (existing.some((resource) => resource.status === "no-permission")) throw new Error("AWS resource ownership could not be checked with these credentials. Grant S3, Glue and Athena read permissions before deploying.");
   const present = (kind: string, id: string) => existing.some((resource) => resource.kind === kind && resource.id === id && resource.status === "created");
   const definition = buildCloudFormationTemplate(spec, {
     bucket: present("s3-bucket", spec.bucket) && !managed.DataLakeBucket,
     databases: databases.filter((database, index) => present("glue-database", database) && !managed[`GlueDatabase${index}`]),
     bronzeTable: present("glue-table", `${spec.bronze.database}.${spec.bronze.table}`) && !managed.BronzeTable,
-    workgroup: present("athena-workgroup", `${stackName}-wg`) && !managed.AthenaWorkgroup,
+    workgroup: present("athena-workgroup", `${stackName}wg`) && !managed.AthenaWorkgroup,
   });
   if (Object.keys(definition.Resources as object).length === 0) {
     await hooks.submitted(null, spec, "aws-native-finishing");
@@ -260,7 +262,7 @@ async function finishAws(
   await log("aws:verify", "Asking AWS which objects actually exist");
   const verified = await verifyAwsObjects(creds, {
     bucket: spec.bucket,
-    workgroup: `${stackName}-wg`,
+    workgroup: `${stackName}wg`,
     databases: Array.from(
       new Set([spec.bronze.database, spec.silver?.database, spec.gold?.database, ...spec.steps.map((step) => step.target.database)].filter(Boolean) as string[]),
     ),
@@ -284,7 +286,7 @@ async function finishAws(
   const { executeWarehouseSql } = await import("@/lib/cloud/query.server");
   const { qualified } = await import("@/lib/pipelines/sql");
   for (const object of [spec.bronze, ...spec.steps.map((step) => step.target)]) {
-    await executeWarehouseSql({ provider: "aws", credentials: cred, region, workBucket: spec.bucket, athenaWorkgroup: `${stackName}-wg` }, `SELECT * FROM ${qualified("athena", object.database, object.table)} LIMIT 1`, { database: object.database });
+    await executeWarehouseSql({ provider: "aws", credentials: cred, region, workBucket: spec.bucket, athenaWorkgroup: `${stackName}wg` }, `SELECT * FROM ${qualified("athena", object.database, object.table)} LIMIT 1`, { database: object.database });
   }
   return resources;
 }
@@ -714,6 +716,8 @@ export async function executeDeployment(args: {
   const { loadCredentials } = await import("@/lib/crypto/credentials.server");
   const cred = await loadCredentials(args.connectionId, { workspaceId: args.workspaceId, userId: args.userId });
   if (!cred) throw new Error("No credentials are stored for that provider yet. Add them on the Connections page.");
+  assertResourceNames(cred, CLOUD_RESOURCE_FIELDS);
+  assertDeployResourceNames(spec);
 
   // The generated Terraform / YAML / ARM is validated before it can reach a cloud account.
   const { validateDeployFiles, validationSummary } = await import("@/lib/deploy/validate");

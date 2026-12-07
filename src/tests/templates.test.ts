@@ -6,7 +6,7 @@ const spec: DeploySpec = {
   provider: "aws",
   projectName: "Orders 2026",
   region: "us-east-1",
-  bucket: "delta-orders",
+  bucket: "deltaorders",
   prefix: "bronze",
   bronze: { database: "delta_bronze", table: "orders" },
   silver: { database: "delta_silver", table: "orders" },
@@ -42,7 +42,7 @@ describe("provider-native deployment templates", () => {
   });
 
   it("names deployments deterministically", () => {
-    expect(deploymentName(spec)).toBe("delta-orders-2026");
+    expect(deploymentName(spec)).toBe("deltaorders2026");
   });
 
   it("builds a CloudFormation template with bucket, catalog and workgroup", () => {
@@ -69,7 +69,7 @@ describe("provider-native deployment templates", () => {
     ]);
     expect(t.resources.map((r) => r.name)).toEqual([
       "deltaorders",
-      "deltaorders/default/delta-orders",
+      "deltaorders/default/deltaorders",
       "deltaorders/default/silver",
       "deltaorders/default/gold",
     ]);
@@ -79,7 +79,7 @@ describe("provider-native deployment templates", () => {
   it("adds the Key Vault, Synapse workspace and role assignments when names are given", () => {
     const t = buildArmTemplate(
       { ...spec, provider: "azure", region: "eastus" },
-      { storageAccount: "deltaorders", keyVault: "delta-orders-kv", synapseWorkspace: "delta-orders-syn" },
+      { storageAccount: "deltaorders", keyVault: "deltaorderskv", synapseWorkspace: "deltaorderssyn" },
     ) as { resources: Array<{ type: string; name: string }>; outputs: Record<string, unknown> };
     const types = t.resources.map((r) => r.type);
     expect(types).toContain("Microsoft.KeyVault/vaults");
@@ -88,7 +88,7 @@ describe("provider-native deployment templates", () => {
     expect(types.filter((x) => x.includes("roleAssignments"))).toHaveLength(2);
     expect(t.outputs["serverlessSqlEndpoint"]).toEqual({
       type: "string",
-      value: "delta-orders-syn-ondemand.sql.azuresynapse.net",
+      value: "deltaorderssyn-ondemand.sql.azuresynapse.net",
     });
     expect(JSON.stringify(t)).toMatchSnapshot();
   });

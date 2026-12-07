@@ -1,3 +1,4 @@
+import { assertResourceNames, CLOUD_RESOURCE_FIELDS } from "./naming";
 import { signedFetch, type AwsCreds } from "./sigv4.server";
 import { gcpAccessToken } from "./gcp.server";
 import { azureBlobFetch, prepareAzureStorageCredentials } from "./azure.server";
@@ -209,6 +210,8 @@ export async function preflightConnection(params: {
   const steps: PreflightStep[] = [];
   const target = params.target ?? {};
   try {
+    assertResourceNames(params.credentials, CLOUD_RESOURCE_FIELDS);
+    assertResourceNames(target, CLOUD_RESOURCE_FIELDS);
     let out: { probeObject: string; cleanedUp: boolean };
     if (params.provider === "aws") out = await awsPreflight(params.credentials as Record<string, string>, target, steps);
     else if (params.provider === "gcp") out = await gcpPreflight(params.credentials, target, steps);

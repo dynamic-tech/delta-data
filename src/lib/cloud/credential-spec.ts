@@ -1,3 +1,4 @@
+import { CLOUD_RESOURCE_FIELDS } from "./naming";
 /**
  * The exact credentials each cloud provider needs, split into what a data load
  * requires versus what direct provisioning (CloudFormation / ARM / BigQuery jobs)
@@ -254,7 +255,7 @@ export const CREDENTIAL_SPECS: Record<Provider, ProviderSpec> = {
             key: "resourceGroup",
             label: "Resource group",
             required: true,
-            placeholder: "rg-delta-analytics",
+            placeholder: "rgdeltaanalytics",
             help: "The resource group the service principal has Contributor on. Delta deploys into it.",
           },
           {
@@ -304,6 +305,9 @@ export function assessCredentials(provider: Provider, values: Record<string, str
     for (const field of group.fields) {
       if (!has(values, field.key)) continue;
       const value = values[field.key].trim();
+      if (CLOUD_RESOURCE_FIELDS.some((key) => key === field.key) && value.includes("-")) {
+        warnings.push({ key: field.key, label: field.label, message: "Resource names cannot contain hyphens. Use a name without hyphens." });
+      }
       if (field.pattern && !field.pattern.test(value)) {
         warnings.push({
           key: field.key,

@@ -18,8 +18,8 @@ vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: { from:
 import { executeDeployment, refreshDeploymentStatus } from "@/lib/deploy/apply.server";
 import { BigQueryJobPending } from "@/lib/cloud/gcp.server";
 
-const baseSpec: DeploySpec = { provider: "aws", projectName: "orders", region: "us-east-1", bucket: "delta-orders", prefix: "bronze", bronze: { database: "bronze", table: "orders" }, silver: { database: "silver", table: "orders" }, gold: null, columns: [{ name: "id", type: "integer" }], steps: [{ id: "silver", name: "Silver", layer: "silver", sql: 'CREATE OR REPLACE VIEW "silver"."orders" AS SELECT * FROM "bronze"."orders"', target: { database: "silver", table: "orders" } }], scheduleCron: null };
-const resources = [{ kind: "s3-bucket", id: "delta-orders", status: "created" }, { kind: "athena-workgroup", id: "delta-orders-wg", status: "created" }, { kind: "glue-database", id: "bronze", status: "created" }, { kind: "glue-database", id: "silver", status: "created" }, { kind: "glue-table", id: "bronze.orders", status: "created" }];
+const baseSpec: DeploySpec = { provider: "aws", projectName: "orders", region: "us-east-1", bucket: "deltaorders", prefix: "bronze", bronze: { database: "bronze", table: "orders" }, silver: { database: "silver", table: "orders" }, gold: null, columns: [{ name: "id", type: "integer" }], steps: [{ id: "silver", name: "Silver", layer: "silver", sql: 'CREATE OR REPLACE VIEW "silver"."orders" AS SELECT * FROM "bronze"."orders"', target: { database: "silver", table: "orders" } }], scheduleCron: null };
+const resources = [{ kind: "s3-bucket", id: "deltaorders", status: "created" }, { kind: "athena-workgroup", id: "deltaorderswg", status: "created" }, { kind: "glue-database", id: "bronze", status: "created" }, { kind: "glue-database", id: "silver", status: "created" }, { kind: "glue-table", id: "bronze.orders", status: "created" }];
 
 function database(provider: "aws" | "gcp", initial: Record<string, unknown> = {}) {
   const row: Record<string, unknown> = { id: "deployment-1", workspace_id: "workspace", status: "running", provider, connection_id: "connection", pipeline_id: "pipeline", load_run_id: null, mode: "cloudformation", ...initial };
@@ -41,11 +41,11 @@ function database(provider: "aws" | "gcp", initial: Record<string, unknown> = {}
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.credentials.mockResolvedValue({ accessKeyId: "key", secretAccessKey: "secret", serviceAccountJson: { client_email: "runner@example.com", private_key: "mock-key", project_id: "project" } });
-  mocks.build.mockImplementation(async () => ({ spec: structuredClone(baseSpec), files: [{ filename: "terraform/main.tf", content: 'provider "aws" {}\nresource "aws_s3_bucket" "lake" { bucket = "delta-orders" }\n' }] }));
+  mocks.build.mockImplementation(async () => ({ spec: structuredClone(baseSpec), files: [{ filename: "terraform/main.tf", content: 'provider "aws" {}\nresource "aws_s3_bucket" "lake" { bucket = "deltaorders" }\n' }] }));
   mocks.verifyAws.mockResolvedValue(resources).mockResolvedValueOnce(resources.map((resource) => resource.kind === "athena-workgroup" ? { ...resource, status: "missing" } : resource));
   mocks.query.mockResolvedValue({ executed: true, rows: [], externalRef: "query" });
-  mocks.awsLoad.mockResolvedValue({ location: "s3://delta-orders/bronze/orders/orders.csv" });
-  mocks.gcpLoad.mockResolvedValue({ location: "gs://delta-orders/bronze/orders/orders.csv" });
+  mocks.awsLoad.mockResolvedValue({ location: "s3://deltaorders/bronze/orders/orders.csv" });
+  mocks.gcpLoad.mockResolvedValue({ location: "gs://deltaorders/bronze/orders/orders.csv" });
   mocks.job.mockResolvedValue({ status: { state: "DONE" } });
   mocks.dataset.mockResolvedValue(undefined);
   mocks.events.mockResolvedValue({ error: null });
@@ -55,7 +55,7 @@ beforeEach(() => {
     const action = new URLSearchParams(input.body).get("Action");
     if (action === "GetTemplate") return new Response("<Error><Message>Stack does not exist</Message></Error>", { status: 400 });
     if (action === "DescribeStacks") return new Response("<DescribeStacksResponse><StackStatus>CREATE_COMPLETE</StackStatus></DescribeStacksResponse>");
-    return new Response("<CreateStackResponse><StackId>arn:aws:cloudformation:us-east-1:123:stack/delta-orders/id</StackId></CreateStackResponse>");
+    return new Response("<CreateStackResponse><StackId>arn:aws:cloudformation:us-east-1:123:stack/deltaorders/id</StackId></CreateStackResponse>");
   });
 });
 afterEach(() => vi.useRealTimers());
@@ -63,7 +63,7 @@ afterEach(() => vi.useRealTimers());
 describe("cloud deployment source and finalization", () => {
   it("keeps a running BigQuery job pending and resumes the same deployment job IDs", async () => {
     const spec = { ...baseSpec, provider: "gcp" as const, region: "US", gcpProjectId: "project" };
-    mocks.build.mockResolvedValue({ spec, files: [{ filename: "terraform/main.tf", content: 'provider "google" {}\nresource "google_storage_bucket" "lake" { name = "delta-orders" }\n' }] });
+    mocks.build.mockResolvedValue({ spec, files: [{ filename: "terraform/main.tf", content: 'provider "google" {}\nresource "google_storage_bucket" "lake" { name = "deltaorders" }\n' }] });
     mocks.job.mockRejectedValueOnce(new BigQueryJobPending({ projectId: "project", jobId: "delta_deployment1_step_0", location: "US" }));
     const db = database("gcp");
     expect(await executeDeployment({ sb: db.sb, userId: "user", workspaceId: "workspace", connectionId: "connection", pipelineId: "pipeline" })).toMatchObject({ status: "running", mode: "native-provisioning" });
@@ -81,17 +81,17 @@ describe("cloud deployment source and finalization", () => {
     await vi.runAllTimersAsync();
     expect(await pending).toMatchObject({ status: "succeeded" });
     expect(db.download).toHaveBeenCalledWith("workspace/orders.csv");
-    expect(mocks.awsLoad.mock.calls[0][0]).toMatchObject({ target: { bucket: "delta-orders", database: "bronze", table: "orders" } });
+    expect(mocks.awsLoad.mock.calls[0][0]).toMatchObject({ target: { bucket: "deltaorders", database: "bronze", table: "orders" } });
     expect(mocks.awsLoad.mock.invocationCallOrder[0]).toBeLessThan(mocks.query.mock.invocationCallOrder[0]);
     expect(mocks.query).toHaveBeenCalledTimes(3);
-    expect(mocks.query.mock.calls[0][0].athenaWorkgroup).toBe("delta-orders-wg");
+    expect(mocks.query.mock.calls[0][0].athenaWorkgroup).toBe("deltaorderswg");
     const create = mocks.signed.mock.calls.find((call) => new URLSearchParams(call[2].body).get("Action") === "CreateStack")!;
     expect(JSON.parse(new URLSearchParams(create[2].body).get("TemplateBody")!).Resources).not.toHaveProperty("DataLakeBucket");
   });
 
   it("does not execute Athena SQL when AWS dependencies cannot be confirmed", async () => {
     vi.useFakeTimers();
-    mocks.verifyAws.mockResolvedValueOnce([{ kind: "s3-bucket", id: "delta-orders", status: "missing" }]);
+    mocks.verifyAws.mockResolvedValueOnce([{ kind: "s3-bucket", id: "deltaorders", status: "missing" }]);
     const db = database("aws");
     const pending = executeDeployment({ sb: db.sb, userId: "user", workspaceId: "workspace", connectionId: "connection", pipelineId: "pipeline" });
     await vi.runAllTimersAsync();
@@ -102,7 +102,7 @@ describe("cloud deployment source and finalization", () => {
 
   it("lands BigQuery bronze before transformations and uses deployment-scoped job IDs", async () => {
     const spec = { ...baseSpec, provider: "gcp" as const, region: "US", gcpProjectId: "project" };
-    mocks.build.mockResolvedValue({ spec, files: [{ filename: "terraform/main.tf", content: 'provider "google" {}\nresource "google_storage_bucket" "lake" { name = "delta-orders" }\n' }] });
+    mocks.build.mockResolvedValue({ spec, files: [{ filename: "terraform/main.tf", content: 'provider "google" {}\nresource "google_storage_bucket" "lake" { name = "deltaorders" }\n' }] });
     const db = database("gcp");
     expect(await executeDeployment({ sb: db.sb, userId: "user", workspaceId: "workspace", connectionId: "connection", pipelineId: "pipeline" })).toMatchObject({ status: "succeeded" });
     expect(mocks.gcpLoad.mock.calls[0][0].idempotencyKey).toBe("deployment-1");
@@ -113,7 +113,7 @@ describe("cloud deployment source and finalization", () => {
   });
 
   it("resumes AWS data setup after a pending CloudFormation stack completes", async () => {
-    const db = database("aws", { mode: "cloudformation-provisioning", external_ref: "arn:aws:cloudformation:us-east-1:123:stack/delta-orders/id", validation: { awsSpec: baseSpec, awsFinalizationStartedAt: new Date().toISOString() } });
+    const db = database("aws", { mode: "cloudformation-provisioning", external_ref: "arn:aws:cloudformation:us-east-1:123:stack/deltaorders/id", validation: { awsSpec: baseSpec, awsFinalizationStartedAt: new Date().toISOString() } });
     mocks.verifyAws.mockReset().mockResolvedValue(resources);
     expect(await refreshDeploymentStatus({ sb: db.sb, userId: "user", workspaceId: "workspace", deploymentId: "deployment-1" })).toMatchObject({ status: "succeeded" });
     expect(mocks.awsLoad).toHaveBeenCalledOnce();

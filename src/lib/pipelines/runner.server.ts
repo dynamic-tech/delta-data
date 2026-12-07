@@ -1,3 +1,4 @@
+import { assertResourceNames, CLOUD_RESOURCE_FIELDS } from "@/lib/cloud/naming";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { executeWarehouseSql } from "@/lib/cloud/query.server";
 import { addLineage, recordCost, scanCost, upsertCatalogObject, writeAudit } from "@/lib/catalog.server";
@@ -88,6 +89,8 @@ export async function generatePipeline(params: {
     .eq("id", params.bronzeObjectId)
     .maybeSingle();
   if (!bronze) throw new Error("Bronze catalog object not found");
+  assertResourceNames(params, ["silverDatabase", "goldDatabase"]);
+  assertResourceNames(bronze, ["database_name", "table_name"]);
   const workspaceId = params.workspaceId ?? (bronze.workspace_id as string | null);
   if (params.workspaceId && bronze.workspace_id && bronze.workspace_id !== params.workspaceId) {
     throw new Error("Bronze catalog object belongs to another workspace");
@@ -239,6 +242,7 @@ export async function generatePipelineFromDataset(params: {
     .eq("id", params.datasetId)
     .maybeSingle();
   if (!ds) throw new Error("Dataset not found");
+  assertResourceNames(params, ["bucket", "bronzeDatabase", "bronzeTable", "silverDatabase", "goldDatabase"]);
   if (params.workspaceId && ds.workspace_id && ds.workspace_id !== params.workspaceId) {
     throw new Error("That dataset belongs to another workspace.");
   }
@@ -276,7 +280,7 @@ export async function generatePipelineFromDataset(params: {
   const table =
     (params.bronzeTable || ds.name).toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_|_$/g, "") || "dataset";
   const bronzeDb = params.bronzeDatabase || "delta_bronze";
-  const bucket = params.bucket || `delta-${table.replace(/_/g, "-")}`;
+  const bucket = params.bucket || `delta${table.replace(/_/g, "")}`;
   const prefix = params.prefix || "bronze";
   const connectionId = params.connectionId ?? (await resolveConnectionId(workspaceId, params.userId, params.provider));
 
@@ -403,7 +407,14 @@ export async function runPipeline(params: {
         ((cred as Record<string, string>)["synapseWorkspace"] ?? null),
     };
 
+    assertResourceNames(cred, CLOUD_RESOURCE_FIELDS);
+    for (const values of [config, azureCfg, awsCfg]) assertResourceNames(values, CLOUD_RESOURCE_FIELDS);
+    for (const layer of ["bronze", "silver", "gold"]) {
+      const target = config[layer];
+      if (target && typeof target === "object") assertResourceNames(target as Dict, ["database", "table"]);
+    }
     const steps = (pipeline.steps ?? []) as unknown as PipelineStep[];
+    for (const step of steps) assertResourceNames(step.target, ["database", "table"]);
     const bronze = config["bronze"] as { database: string; table: string } | undefined;
     const silver = config["silver"] as { database: string; table: string } | undefined;
 

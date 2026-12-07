@@ -1,3 +1,4 @@
+import { assertResourceNames, CLOUD_RESOURCE_FIELDS } from "./naming";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { runAwsLoad } from "./aws.server";
 import { runGcpLoad } from "./gcp.server";
@@ -58,6 +59,8 @@ export async function executeLoadRun(params: {
   if (!cred) throw new Error("No credentials stored for this connection. Add them on the Cloud connections page.");
 
   const provider = connection.provider as Provider;
+  assertResourceNames(cred, CLOUD_RESOURCE_FIELDS);
+  assertResourceNames(params.target ?? {}, CLOUD_RESOURCE_FIELDS);
 
   const { data: run, error: runErr } = await admin
     .from("load_runs")
@@ -116,7 +119,7 @@ export async function executeLoadRun(params: {
 
     const fileName = source.name;
     const target: LoadTarget = {
-      bucket: params.target?.bucket || `delta-${params.userId.slice(0, 8)}`,
+      bucket: params.target?.bucket || `delta${params.userId.replace(/-/g, "").slice(0, 8)}`,
       prefix: params.target?.prefix || "bronze",
       database: params.target?.database || "delta_bronze",
       table: params.target?.table || sanitizeName(dataset.name),

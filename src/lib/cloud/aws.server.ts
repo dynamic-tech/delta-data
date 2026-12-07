@@ -1,3 +1,4 @@
+import { assertResourceNames, CLOUD_RESOURCE_FIELDS } from "./naming";
 import { s3BucketUrl, signedFetch, type AwsCreds } from "./sigv4.server";
 import { sanitizeName, type LoadInput, type LoadResult } from "./types";
 import { validateName } from "./naming";
@@ -12,6 +13,8 @@ async function text(res: Response) {
 }
 
 export async function runAwsLoad(input: LoadInput): Promise<LoadResult> {
+  assertResourceNames(input.credentials, CLOUD_RESOURCE_FIELDS);
+  assertResourceNames(input.target, CLOUD_RESOURCE_FIELDS);
   validateCloudCsv(input, false);
   const c = input.credentials as Record<string, string>;
   if (!c.accessKeyId || !c.secretAccessKey) throw new Error("AWS connection is missing accessKeyId/secretAccessKey");

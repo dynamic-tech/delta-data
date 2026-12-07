@@ -44,11 +44,11 @@ export function sanitizeName(input: string, fallback = "delta") {
   return s || fallback;
 }
 
-export function sanitizeBucket(input: string, fallback = "delta-data") {
+export function sanitizeBucket(input: string, fallback = "deltadata") {
   const s = input
     .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replace(/[^a-z0-9]+/g, "")
     .slice(0, 60);
-  return s.length >= 3 ? s : fallback;
+  const safeFallback = fallback.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  return s.length >= 3 ? s : safeFallback.length >= 3 ? safeFallback.slice(0, 60) : "deltadata";
 }

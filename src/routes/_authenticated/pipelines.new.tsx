@@ -1,3 +1,4 @@
+import { assertResourceNames } from "@/lib/cloud/naming";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -99,7 +100,7 @@ function NewPipelinePage() {
     const ds = (datasets ?? []).find((d) => d.id === id);
     if (ds) {
       setName(`${ds.name} medallion`);
-      setBucket(`delta-${slug(ds.name).replace(/_/g, "-")}`);
+      setBucket(`delta${slug(ds.name).replace(/_/g, "")}`);
       setDedupeKeys([]);
       setDimensions([]);
       setMeasures([]);
@@ -114,6 +115,7 @@ function NewPipelinePage() {
   const create = useMutation({
     mutationFn: async () => {
       if (!datasetId) throw new Error("Pick a dataset first.");
+      assertResourceNames({ bucket, bronzeDb, silverDb, goldDb }, ["bucket", "bronzeDb", "silverDb", "goldDb"]);
       if (cron && !isValidCron(cron)) throw new Error("That schedule isn't a valid 5-field cron expression.");
       return createFn({
         data: {
@@ -260,7 +262,7 @@ function NewPipelinePage() {
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="pipeline-storage">Landing bucket / container</Label>
-                    <Input id="pipeline-storage" value={bucket} onChange={(e) => setBucket(e.target.value)} placeholder="delta-sales-data" />
+                    <Input id="pipeline-storage" value={bucket} onChange={(e) => setBucket(e.target.value)} placeholder="deltasalesdata" />
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="pipeline-folder">Bronze path prefix</Label>

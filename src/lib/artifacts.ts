@@ -1,3 +1,4 @@
+import { assertResourceNames } from "@/lib/cloud/naming";
 /**
  * Deterministic infrastructure/DDL artifact generation.
  * Pure functions so the regression suite can diff their output byte-for-byte.
@@ -24,6 +25,7 @@ const TF_TYPE: Record<string, string> = {
 };
 
 export function buildTerraform(spec: ArtifactSpec): string {
+  assertResourceNames(spec, ["bucket", "database", "table"]);
   if (spec.provider === "aws") {
     return `terraform {
   required_providers {
@@ -107,7 +109,7 @@ provider "azurerm" {
 
 resource "azurerm_storage_account" "lake" {
   name                     = "${spec.bucket.replace(/-/g, "").slice(0, 24)}"
-  resource_group_name      = "${spec.database}-rg"
+  resource_group_name      = "${spec.database}rg"
   location                 = "${spec.region}"
   account_tier             = "Standard"
   account_replication_type = "LRS"
@@ -132,6 +134,7 @@ function bqType(t: string) {
 }
 
 export function buildBicep(spec: ArtifactSpec): string {
+  assertResourceNames(spec, ["bucket", "database", "table"]);
   const account = spec.bucket.replace(/-/g, "").slice(0, 24);
   return `param location string = '${spec.region}'
 
@@ -152,6 +155,7 @@ resource bronze 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-
 
 /** External/native table DDL over the landed bronze files, in the target dialect. */
 export function buildBronzeDdl(dialect: Dialect, spec: ArtifactSpec): string {
+  assertResourceNames(spec, ["bucket", "database", "table"]);
   const target = qualified(dialect, spec.database, spec.table);
   const cols = spec.columns
     .map((c) => `  ${quoteIdent(dialect, c.name)} ${sqlType(dialect, c.type)}`)
@@ -197,6 +201,7 @@ function sqlType(dialect: Dialect, t: string) {
 }
 
 export function buildAirflowDag(spec: ArtifactSpec): string {
+  assertResourceNames(spec, ["bucket", "database", "table"]);
   return `from datetime import datetime, timedelta
 from airflow import DAG
 from airflow.operators.empty import EmptyOperator

@@ -1,3 +1,5 @@
+import { resourceStem } from "@/lib/cloud/naming";
+import { assertDeployResourceNames } from "./resource-names";
 /**
  * YAML deployment output.
  *
@@ -62,7 +64,7 @@ export function toYaml(value: unknown, indent = 0): string {
 }
 
 function slug(name: string) {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "delta";
+  return resourceStem(name);
 }
 
 /* ---------------------------- cloud-native YAML --------------------------- */
@@ -101,6 +103,7 @@ function gcpManifest(spec: DeploySpec): Record<string, unknown> {
 /* -------------------------- GitHub Actions workflow ------------------------ */
 
 export function buildActionsWorkflow(spec: DeploySpec): string {
+  assertDeployResourceNames(spec);
   const name = deploymentName(spec);
   const common = {
     name: `Deploy ${spec.projectName} (${spec.provider.toUpperCase()})`,
@@ -169,7 +172,7 @@ export function buildActionsWorkflow(spec: DeploySpec): string {
   }
 
   const account = spec.azureAccount ?? slug(spec.projectName).replace(/-/g, "").slice(0, 24);
-  const rg = spec.azureResourceGroup ?? `${slug(spec.projectName)}-rg`;
+  const rg = spec.azureResourceGroup ?? `${slug(spec.projectName)}rg`;
   return toYaml({
     ...common,
     permissions: { contents: "read" },
@@ -211,6 +214,7 @@ export function buildActionsWorkflow(spec: DeploySpec): string {
 /* -------------------------------- assembly -------------------------------- */
 
 export function buildYamlProject(spec: DeploySpec): DeployFile[] {
+  assertDeployResourceNames(spec);
   const files: DeployFile[] = [];
   if (spec.provider === "aws") {
     files.push({ filename: "yaml/cloudformation.yaml", content: toYaml(buildCloudFormationTemplate(spec)) });

@@ -100,5 +100,6 @@ export const VERIFIED_OBJECTS = `
 - "Running a pipeline" only counts when the provider ran it: BigQuery/Athena jobs, or a Synapse pipeline run with a run id. If a step reports executed: false, state plainly that nothing ran in the user's account and why.
 - When a step cannot run because of a missing prerequisite (permission, resource, quota, expired secret), stop. Do not continue to later steps or retry the same call. Report the exact blocker and the fix.
 - On Azure, silver and gold are built by a Synapse pipeline. Before any Azure deployment, run checkAzureReadiness and report every Missing or No permission item with its fix command.
+- Never use hyphens in user-defined or generated Azure, AWS, or GCP resource names. Existing names containing hyphens are rejected, not silently renamed. Preserve provider-required GUIDs, project IDs, regions, URLs, paths and original dataset filenames.
 - Never invent resource names. Use the names in the tool results; global names (storage accounts, key vaults, Synapse workspaces, S3 buckets) are chosen and checked for availability by Delta and stored on the pipeline.
 `;

@@ -1,3 +1,4 @@
+import { assertResourceNames, CLOUD_RESOURCE_FIELDS } from "./naming";
 import { sanitizeBucket, sanitizeName, type ColumnDef, type LoadInput, type LoadResult } from "./types";
 import type { LoadTarget } from "./types";
 
@@ -102,6 +103,8 @@ function sqlType(t: ColumnDef["type"]) {
 }
 
 export async function prepareAzureStorageCredentials(credentials: Record<string, unknown>, target: LoadTarget) {
+  assertResourceNames(credentials, CLOUD_RESOURCE_FIELDS);
+  assertResourceNames(target, CLOUD_RESOURCE_FIELDS);
   if (credentials.storageAccount && credentials.storageAccountKey) return credentials;
   if (!credentials.tenantId || !credentials.clientId || !credentials.clientSecret || !credentials.subscriptionId) return credentials;
   const { resolveAzureTarget } = await import("./azure-target.server");

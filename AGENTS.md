@@ -16,3 +16,5 @@
 - Public dataset imports use private resumable part manifests and the shared source reader; original bytes and source provenance survive large downloads without whole-file acquisition buffers. Cloud byte-based loaders retain their existing memory constraints.
 - Agent failures are recorded via logAgentError (src/lib/agent-errors.server.ts) into admin-only agent_errors; admin server functions re-check the admin role server-side — the page guard alone protects nothing.
 - UI guidance stays in the presentation-only ui-guidance registry and HelpText controls; labels and result headers share explanations without changing stored keys or validation rules.
+
+- Cloud name guards live in cloud/naming.ts and deploy/resource-names.ts and run before cloud writes and package generation, so UI, agent, and exported deployment paths apply the same checks without rewriting identifiers.

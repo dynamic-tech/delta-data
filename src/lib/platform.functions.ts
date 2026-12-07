@@ -1,3 +1,4 @@
+import { assertResourceNames } from "@/lib/cloud/naming";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
@@ -104,6 +105,7 @@ export const createPipeline = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const ws = await requireWorkspaceWrite(context.supabase, context.userId);
+    assertResourceNames(data, ["silverDatabase", "goldDatabase"]);
     const { generatePipeline } = await import("@/lib/pipelines/runner.server");
     return generatePipeline({ userId: context.userId, workspaceId: ws.id, ...data });
   });
@@ -143,6 +145,7 @@ export const createPipelineFromDataset = createServerFn({ method: "POST" })
       const { isValidCron } = await import("@/lib/pipelines/cron");
       if (!isValidCron(data.scheduleCron)) throw new Error("Invalid schedule — use a 5-field cron expression.");
     }
+    assertResourceNames(data, ["bucket", "bronzeDatabase", "bronzeTable", "silverDatabase", "goldDatabase"]);
     const { generatePipelineFromDataset } = await import("@/lib/pipelines/runner.server");
     const pipeline = await generatePipelineFromDataset({ userId: context.userId, workspaceId: ws.id, ...data });
     return { id: pipeline.id as string, name: pipeline.name as string, provider: pipeline.provider as string };

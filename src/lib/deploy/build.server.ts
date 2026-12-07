@@ -139,7 +139,7 @@ export async function buildDeployPackageFor(
       provider,
       projectName: datasetName,
       region,
-      bucket: String(target["bucket"] ?? `delta-${bronze.table}`),
+      bucket: String(target["bucket"] ?? `delta${bronze.table.replace(/[^a-z0-9]/gi, "").toLowerCase()}`),
       prefix: String(target["prefix"] ?? "bronze"),
       bronze,
       silver,

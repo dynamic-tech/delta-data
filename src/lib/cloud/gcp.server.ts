@@ -1,3 +1,4 @@
+import { assertResourceNames, CLOUD_RESOURCE_FIELDS } from "./naming";
 import { sanitizeName, type ColumnDef, type LoadInput, type LoadResult } from "./types";
 import type { DeploySpec } from "@/lib/deploy/package";
 import { gcpTransferBody } from "./pipeline-defs";
@@ -175,6 +176,8 @@ export async function waitForBigQueryJob(token: string, reference: { projectId: 
 }
 
 export async function runGcpLoad(input: LoadInput): Promise<LoadResult> {
+  assertResourceNames(input.credentials, CLOUD_RESOURCE_FIELDS);
+  assertResourceNames(input.target, CLOUD_RESOURCE_FIELDS);
   validateCloudCsv(input, true);
   const c = input.credentials as Record<string, unknown>;
   const sa = (typeof c.serviceAccountJson === "string"

@@ -1,3 +1,4 @@
+import { assertResourceNames, CLOUD_RESOURCE_FIELDS } from "@/lib/cloud/naming";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
@@ -56,6 +57,8 @@ export const saveCredentials = createServerFn({ method: "POST" })
     for (const [k, v] of Object.entries(data.payload)) {
       if (typeof v === "string" && v.trim() !== "") merged[k] = v.trim();
     }
+
+    assertResourceNames(merged, CLOUD_RESOURCE_FIELDS);
 
     // Azure: remember the directory (tenant) and subscription this account belongs
     // to, and refuse a silent move to another directory on re-authentication.

@@ -377,7 +377,7 @@ export async function inspectDeployment(args: {
         const spec = (dep.validation as unknown as { awsSpec?: DeploySpec } | null)?.awsSpec;
         if (spec) {
           const { verifyAwsObjects } = await import("@/lib/cloud/aws-verify.server");
-          const verified = await verifyAwsObjects(awsCreds(cred, spec.region), { bucket: spec.bucket, workgroup: `${deploymentName(spec)}-wg`, databases: [...new Set([spec.bronze.database, ...spec.steps.map((step) => step.target.database)])], tables: [spec.bronze, ...spec.steps.map((step) => step.target)] });
+          const verified = await verifyAwsObjects(awsCreds(cred, spec.region), { bucket: spec.bucket, workgroup: `${deploymentName(spec)}wg`, databases: [...new Set([spec.bronze.database, ...spec.steps.map((step) => step.target.database)])], tables: [spec.bronze, ...spec.steps.map((step) => step.target)] });
           live.resources.push(...verified.map((resource) => ({ name: resource.id, type: resource.kind, state: resource.status === "created" ? "healthy" as const : resource.status === "missing" ? "missing" as const : "unknown" as const })));
           if (verified.some((resource) => resource.status !== "created")) live.status = "running";
         }

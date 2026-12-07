@@ -777,9 +777,9 @@ athena_query 'SELECT * FROM "${spec.bronze.database}"."${spec.bronze.table}" LIM
 ${spec.scheduleCron ? `if current_template=$(aws cloudformation get-template --region "$REGION" --stack-name "${deploymentName(spec)}" --query TemplateBody --output json 2>stack-error.log); then
   jq 'if type == "string" then fromjson else . end' <<< "$current_template" > current-stack.json
   jq -s '.[0].Resources += .[1].Resources | .[0].Outputs += (.[1].Outputs // {}) | .[0]' current-stack.json aws-schedule.json > merged-stack.json
-  aws cloudformation deploy --region "$REGION" --stack-name "${deploymentName(spec)}" --template-file merged-stack.json --capabilities CAPABILITY_IAM
+  aws cloudformation deploy --region "$REGION" --stack-name "${deploymentName(spec)}" --template-file merged-stack.json --capabilities CAPABILITY_NAMED_IAM
 elif grep -qi 'does not exist' stack-error.log; then
-  aws cloudformation deploy --region "$REGION" --stack-name "${deploymentName(spec)}automation" --template-file aws-schedule.json --capabilities CAPABILITY_IAM
+  aws cloudformation deploy --region "$REGION" --stack-name "${deploymentName(spec)}automation" --template-file aws-schedule.json --capabilities CAPABILITY_NAMED_IAM
 else
   cat stack-error.log >&2; exit 1
 fi` : ""}

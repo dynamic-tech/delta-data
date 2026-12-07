@@ -35,7 +35,7 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "lake" {
-  bucket = "delta-orders"
+  bucket = "deltaorders"
 }
 
 resource "aws_s3_bucket_versioning" "lake" {
@@ -53,7 +53,7 @@ resource "aws_glue_catalog_table" "orders" {
   table_type    = "EXTERNAL_TABLE"
 
   storage_descriptor {
-    location      = "s3://delta-orders/bronze/orders/"
+    location      = "s3://deltaorders/bronze/orders/"
     input_format  = "org.apache.hadoop.mapred.TextInputFormat"
     output_format = "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat"
 
@@ -120,7 +120,7 @@ provider "azurerm" {
 
 resource "azurerm_storage_account" "lake" {
   name                     = "deltaorders"
-  resource_group_name      = "delta_bronze-rg"
+  resource_group_name      = "delta_bronzerg"
   location                 = "eastus"
   account_tier             = "Standard"
   account_replication_type = "LRS"
@@ -171,7 +171,7 @@ provider "google" {
 }
 
 resource "google_storage_bucket" "lake" {
-  name                        = "delta-orders"
+  name                        = "deltaorders"
   location                    = "US"
   uniform_bucket_level_access = true
 }
@@ -254,7 +254,7 @@ exports[`regression · dataset 0 > generated SQL is stable · aws 1`] = `
   "unit_price" DOUBLE
 )
 ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
-LOCATION 's3://delta-orders/bronze/orders/'
+LOCATION 's3://deltaorders/bronze/orders/'
 TBLPROPERTIES ('skip.header.line.count'='1');",
   "gold": "CREATE OR REPLACE VIEW "delta_gold"."orders_agg" AS
 SELECT
@@ -350,7 +350,7 @@ exports[`regression · dataset 0 > generated SQL is stable · gcp 1`] = `
 OPTIONS (
   format = 'CSV',
   skip_leading_rows = 1,
-  uris = ['gs://delta-orders/bronze/orders/*']
+  uris = ['gs://deltaorders/bronze/orders/*']
 );",
   "gold": "CREATE OR REPLACE TABLE \`delta_gold.orders_agg\` AS
 SELECT
@@ -462,7 +462,7 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "lake" {
-  bucket = "delta-orders"
+  bucket = "deltaorders"
 }
 
 resource "aws_s3_bucket_versioning" "lake" {
@@ -480,7 +480,7 @@ resource "aws_glue_catalog_table" "orders" {
   table_type    = "EXTERNAL_TABLE"
 
   storage_descriptor {
-    location      = "s3://delta-orders/bronze/orders/"
+    location      = "s3://deltaorders/bronze/orders/"
     input_format  = "org.apache.hadoop.mapred.TextInputFormat"
     output_format = "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat"
 
@@ -547,7 +547,7 @@ provider "azurerm" {
 
 resource "azurerm_storage_account" "lake" {
   name                     = "deltaorders"
-  resource_group_name      = "delta_bronze-rg"
+  resource_group_name      = "delta_bronzerg"
   location                 = "eastus"
   account_tier             = "Standard"
   account_replication_type = "LRS"
@@ -598,7 +598,7 @@ provider "google" {
 }
 
 resource "google_storage_bucket" "lake" {
-  name                        = "delta-orders"
+  name                        = "deltaorders"
   location                    = "US"
   uniform_bucket_level_access = true
 }
@@ -681,7 +681,7 @@ exports[`regression · dataset 1 > generated SQL is stable · aws 1`] = `
   "unit_price" DOUBLE
 )
 ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
-LOCATION 's3://delta-orders/bronze/orders/'
+LOCATION 's3://deltaorders/bronze/orders/'
 TBLPROPERTIES ('skip.header.line.count'='1');",
   "gold": "CREATE OR REPLACE VIEW "delta_gold"."orders_agg" AS
 SELECT
@@ -777,7 +777,7 @@ exports[`regression · dataset 1 > generated SQL is stable · gcp 1`] = `
 OPTIONS (
   format = 'CSV',
   skip_leading_rows = 1,
-  uris = ['gs://delta-orders/bronze/orders/*']
+  uris = ['gs://deltaorders/bronze/orders/*']
 );",
   "gold": "CREATE OR REPLACE TABLE \`delta_gold.orders_agg\` AS
 SELECT
@@ -906,7 +906,7 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "lake" {
-  bucket = "delta-events"
+  bucket = "deltaevents"
 }
 
 resource "aws_s3_bucket_versioning" "lake" {
@@ -924,7 +924,7 @@ resource "aws_glue_catalog_table" "events" {
   table_type    = "EXTERNAL_TABLE"
 
   storage_descriptor {
-    location      = "s3://delta-events/bronze/events/"
+    location      = "s3://deltaevents/bronze/events/"
     input_format  = "org.apache.hadoop.mapred.TextInputFormat"
     output_format = "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat"
 
@@ -992,7 +992,7 @@ provider "azurerm" {
 
 resource "azurerm_storage_account" "lake" {
   name                     = "deltaevents"
-  resource_group_name      = "delta_bronze-rg"
+  resource_group_name      = "delta_bronzerg"
   location                 = "eastus"
   account_tier             = "Standard"
   account_replication_type = "LRS"
@@ -1043,7 +1043,7 @@ provider "google" {
 }
 
 resource "google_storage_bucket" "lake" {
-  name                        = "delta-events"
+  name                        = "deltaevents"
   location                    = "US"
   uniform_bucket_level_access = true
 }
@@ -1128,7 +1128,7 @@ exports[`regression · dataset 2 > generated SQL is stable · aws 1`] = `
   "duration_ms" DOUBLE
 )
 ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
-LOCATION 's3://delta-events/bronze/events/'
+LOCATION 's3://deltaevents/bronze/events/'
 TBLPROPERTIES ('skip.header.line.count'='1');",
   "gold": "CREATE OR REPLACE VIEW "delta_gold"."events_agg" AS
 SELECT
@@ -1228,7 +1228,7 @@ exports[`regression · dataset 2 > generated SQL is stable · gcp 1`] = `
 OPTIONS (
   format = 'CSV',
   skip_leading_rows = 1,
-  uris = ['gs://delta-events/bronze/events/*']
+  uris = ['gs://deltaevents/bronze/events/*']
 );",
   "gold": "CREATE OR REPLACE TABLE \`delta_gold.events_agg\` AS
 SELECT
@@ -1351,7 +1351,7 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "lake" {
-  bucket = "delta-iot"
+  bucket = "deltaiot"
 }
 
 resource "aws_s3_bucket_versioning" "lake" {
@@ -1369,7 +1369,7 @@ resource "aws_glue_catalog_table" "iot" {
   table_type    = "EXTERNAL_TABLE"
 
   storage_descriptor {
-    location      = "s3://delta-iot/bronze/iot/"
+    location      = "s3://deltaiot/bronze/iot/"
     input_format  = "org.apache.hadoop.mapred.TextInputFormat"
     output_format = "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat"
 
@@ -1435,7 +1435,7 @@ provider "azurerm" {
 
 resource "azurerm_storage_account" "lake" {
   name                     = "deltaiot"
-  resource_group_name      = "delta_bronze-rg"
+  resource_group_name      = "delta_bronzerg"
   location                 = "eastus"
   account_tier             = "Standard"
   account_replication_type = "LRS"
@@ -1486,7 +1486,7 @@ provider "google" {
 }
 
 resource "google_storage_bucket" "lake" {
-  name                        = "delta-iot"
+  name                        = "deltaiot"
   location                    = "US"
   uniform_bucket_level_access = true
 }
@@ -1567,7 +1567,7 @@ exports[`regression · dataset 3 > generated SQL is stable · aws 1`] = `
   "humidity_pct" DOUBLE
 )
 ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
-LOCATION 's3://delta-iot/bronze/iot/'
+LOCATION 's3://deltaiot/bronze/iot/'
 TBLPROPERTIES ('skip.header.line.count'='1');",
   "gold": "CREATE OR REPLACE VIEW "delta_gold"."iot_agg" AS
 SELECT
@@ -1659,7 +1659,7 @@ exports[`regression · dataset 3 > generated SQL is stable · gcp 1`] = `
 OPTIONS (
   format = 'CSV',
   skip_leading_rows = 1,
-  uris = ['gs://delta-iot/bronze/iot/*']
+  uris = ['gs://deltaiot/bronze/iot/*']
 );",
   "gold": "CREATE OR REPLACE TABLE \`delta_gold.iot_agg\` AS
 SELECT
@@ -1778,7 +1778,7 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "lake" {
-  bucket = "delta-finance"
+  bucket = "deltafinance"
 }
 
 resource "aws_s3_bucket_versioning" "lake" {
@@ -1796,7 +1796,7 @@ resource "aws_glue_catalog_table" "finance" {
   table_type    = "EXTERNAL_TABLE"
 
   storage_descriptor {
-    location      = "s3://delta-finance/bronze/finance/"
+    location      = "s3://deltafinance/bronze/finance/"
     input_format  = "org.apache.hadoop.mapred.TextInputFormat"
     output_format = "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat"
 
@@ -1863,7 +1863,7 @@ provider "azurerm" {
 
 resource "azurerm_storage_account" "lake" {
   name                     = "deltafinance"
-  resource_group_name      = "delta_bronze-rg"
+  resource_group_name      = "delta_bronzerg"
   location                 = "eastus"
   account_tier             = "Standard"
   account_replication_type = "LRS"
@@ -1914,7 +1914,7 @@ provider "google" {
 }
 
 resource "google_storage_bucket" "lake" {
-  name                        = "delta-finance"
+  name                        = "deltafinance"
   location                    = "US"
   uniform_bucket_level_access = true
 }
@@ -1997,7 +1997,7 @@ exports[`regression · dataset 4 > generated SQL is stable · aws 1`] = `
   "balance_after" DOUBLE
 )
 ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
-LOCATION 's3://delta-finance/bronze/finance/'
+LOCATION 's3://deltafinance/bronze/finance/'
 TBLPROPERTIES ('skip.header.line.count'='1');",
   "gold": "CREATE OR REPLACE VIEW "delta_gold"."finance_agg" AS
 SELECT
@@ -2093,7 +2093,7 @@ exports[`regression · dataset 4 > generated SQL is stable · gcp 1`] = `
 OPTIONS (
   format = 'CSV',
   skip_leading_rows = 1,
-  uris = ['gs://delta-finance/bronze/finance/*']
+  uris = ['gs://deltafinance/bronze/finance/*']
 );",
   "gold": "CREATE OR REPLACE TABLE \`delta_gold.finance_agg\` AS
 SELECT
@@ -2210,7 +2210,7 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "lake" {
-  bucket = "delta-wide_events"
+  bucket = "deltawide_events"
 }
 
 resource "aws_s3_bucket_versioning" "lake" {
@@ -2228,7 +2228,7 @@ resource "aws_glue_catalog_table" "wide_events" {
   table_type    = "EXTERNAL_TABLE"
 
   storage_descriptor {
-    location      = "s3://delta-wide_events/bronze/wide_events/"
+    location      = "s3://deltawide_events/bronze/wide_events/"
     input_format  = "org.apache.hadoop.mapred.TextInputFormat"
     output_format = "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat"
 
@@ -2306,7 +2306,7 @@ provider "azurerm" {
 
 resource "azurerm_storage_account" "lake" {
   name                     = "deltawide_events"
-  resource_group_name      = "delta_bronze-rg"
+  resource_group_name      = "delta_bronzerg"
   location                 = "eastus"
   account_tier             = "Standard"
   account_replication_type = "LRS"
@@ -2357,7 +2357,7 @@ provider "google" {
 }
 
 resource "google_storage_bucket" "lake" {
-  name                        = "delta-wide_events"
+  name                        = "deltawide_events"
   location                    = "US"
   uniform_bucket_level_access = true
 }
@@ -2462,7 +2462,7 @@ exports[`regression · dataset 5 > generated SQL is stable · aws 1`] = `
   "revenue_usd" DOUBLE
 )
 ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
-LOCATION 's3://delta-wide_events/bronze/wide_events/'
+LOCATION 's3://deltawide_events/bronze/wide_events/'
 TBLPROPERTIES ('skip.header.line.count'='1');",
   "gold": "CREATE OR REPLACE VIEW "delta_gold"."wide_events_agg" AS
 SELECT
@@ -2602,7 +2602,7 @@ exports[`regression · dataset 5 > generated SQL is stable · gcp 1`] = `
 OPTIONS (
   format = 'CSV',
   skip_leading_rows = 1,
-  uris = ['gs://delta-wide_events/bronze/wide_events/*']
+  uris = ['gs://deltawide_events/bronze/wide_events/*']
 );",
   "gold": "CREATE OR REPLACE TABLE \`delta_gold.wide_events_agg\` AS
 SELECT
@@ -2785,7 +2785,7 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "lake" {
-  bucket = "delta-iot"
+  bucket = "deltaiot"
 }
 
 resource "aws_s3_bucket_versioning" "lake" {
@@ -2803,7 +2803,7 @@ resource "aws_glue_catalog_table" "iot" {
   table_type    = "EXTERNAL_TABLE"
 
   storage_descriptor {
-    location      = "s3://delta-iot/bronze/iot/"
+    location      = "s3://deltaiot/bronze/iot/"
     input_format  = "org.apache.hadoop.mapred.TextInputFormat"
     output_format = "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat"
 
@@ -2869,7 +2869,7 @@ provider "azurerm" {
 
 resource "azurerm_storage_account" "lake" {
   name                     = "deltaiot"
-  resource_group_name      = "delta_bronze-rg"
+  resource_group_name      = "delta_bronzerg"
   location                 = "eastus"
   account_tier             = "Standard"
   account_replication_type = "LRS"
@@ -2920,7 +2920,7 @@ provider "google" {
 }
 
 resource "google_storage_bucket" "lake" {
-  name                        = "delta-iot"
+  name                        = "deltaiot"
   location                    = "US"
   uniform_bucket_level_access = true
 }
@@ -3001,7 +3001,7 @@ exports[`regression · dataset 6 > generated SQL is stable · aws 1`] = `
   "humidity_pct" DOUBLE
 )
 ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
-LOCATION 's3://delta-iot/bronze/iot/'
+LOCATION 's3://deltaiot/bronze/iot/'
 TBLPROPERTIES ('skip.header.line.count'='1');",
   "gold": "CREATE OR REPLACE VIEW "delta_gold"."iot_agg" AS
 SELECT
@@ -3093,7 +3093,7 @@ exports[`regression · dataset 6 > generated SQL is stable · gcp 1`] = `
 OPTIONS (
   format = 'CSV',
   skip_leading_rows = 1,
-  uris = ['gs://delta-iot/bronze/iot/*']
+  uris = ['gs://deltaiot/bronze/iot/*']
 );",
   "gold": "CREATE OR REPLACE TABLE \`delta_gold.iot_agg\` AS
 SELECT
@@ -3212,7 +3212,7 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "lake" {
-  bucket = "delta-finance"
+  bucket = "deltafinance"
 }
 
 resource "aws_s3_bucket_versioning" "lake" {
@@ -3230,7 +3230,7 @@ resource "aws_glue_catalog_table" "finance" {
   table_type    = "EXTERNAL_TABLE"
 
   storage_descriptor {
-    location      = "s3://delta-finance/bronze/finance/"
+    location      = "s3://deltafinance/bronze/finance/"
     input_format  = "org.apache.hadoop.mapred.TextInputFormat"
     output_format = "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat"
 
@@ -3297,7 +3297,7 @@ provider "azurerm" {
 
 resource "azurerm_storage_account" "lake" {
   name                     = "deltafinance"
-  resource_group_name      = "delta_bronze-rg"
+  resource_group_name      = "delta_bronzerg"
   location                 = "eastus"
   account_tier             = "Standard"
   account_replication_type = "LRS"
@@ -3348,7 +3348,7 @@ provider "google" {
 }
 
 resource "google_storage_bucket" "lake" {
-  name                        = "delta-finance"
+  name                        = "deltafinance"
   location                    = "US"
   uniform_bucket_level_access = true
 }
@@ -3431,7 +3431,7 @@ exports[`regression · dataset 7 > generated SQL is stable · aws 1`] = `
   "balance_after" DOUBLE
 )
 ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
-LOCATION 's3://delta-finance/bronze/finance/'
+LOCATION 's3://deltafinance/bronze/finance/'
 TBLPROPERTIES ('skip.header.line.count'='1');",
   "gold": "CREATE OR REPLACE VIEW "delta_gold"."finance_agg" AS
 SELECT
@@ -3527,7 +3527,7 @@ exports[`regression · dataset 7 > generated SQL is stable · gcp 1`] = `
 OPTIONS (
   format = 'CSV',
   skip_leading_rows = 1,
-  uris = ['gs://delta-finance/bronze/finance/*']
+  uris = ['gs://deltafinance/bronze/finance/*']
 );",
   "gold": "CREATE OR REPLACE TABLE \`delta_gold.finance_agg\` AS
 SELECT

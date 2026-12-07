@@ -25,7 +25,7 @@ const GLUE_TYPE: Record<string, string> = {
 };
 
 export function deploymentName(spec: DeploySpec) {
-  return `delta${resourceStem(spec.projectName).slice(0, 48)}`;
+  return `delta${resourceStem(spec.projectName).slice(0, 40)}`;
 }
 
 export function buildCloudFormationTemplate(spec: DeploySpec, reuse: { bucket?: boolean; databases?: string[]; bronzeTable?: boolean; workgroup?: boolean } = {}): Record<string, unknown> {

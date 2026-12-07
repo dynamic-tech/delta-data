@@ -97,4 +97,15 @@ describe("hyphen-free cloud resource names", () => {
     }
     expect(() => buildArmTemplate(spec("azure"), { storageAccount: "orderslake", keyVault: "orders-vault" })).toThrow("cannot contain hyphens");
   });
+
+  it("keeps derived IAM resource names inside AWS's 64-character limit", () => {
+    const name = deploymentName({ ...spec("aws"), projectName: "a".repeat(200) });
+    expect(`${name}schedulerpolicy`.length).toBeLessThanOrEqual(64);
+    expect(name).not.toContain("-");
+  });
+
+  it("uses named IAM deployment permission for explicitly named AWS roles", () => {
+    const script = buildDeploymentPackage(spec("aws"), "yaml").find((file) => file.filename === "deploy.sh")?.content;
+    expect(script).toContain("--capabilities CAPABILITY_NAMED_IAM");
+  });
 });

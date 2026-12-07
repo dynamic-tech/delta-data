@@ -16,9 +16,9 @@ exports[`deployment package > generates a complete Terraform project for aws 1`]
         "QueryExecutionContext": {
           "Database": "delta_silver"
         },
-        "WorkGroup": "delta-orders-medallion-wg",
+        "WorkGroup": "deltaordersmedallionwg",
         "ResultConfiguration": {
-          "OutputLocation": "s3://delta-orders/athena-results/"
+          "OutputLocation": "s3://deltaorders/athena-results/"
         }
       },
       "Next": "Step1"
@@ -33,9 +33,9 @@ exports[`deployment package > generates a complete Terraform project for aws 1`]
         "QueryExecutionContext": {
           "Database": "delta_gold"
         },
-        "WorkGroup": "delta-orders-medallion-wg",
+        "WorkGroup": "deltaordersmedallionwg",
         "ResultConfiguration": {
-          "OutputLocation": "s3://delta-orders/athena-results/"
+          "OutputLocation": "s3://deltaorders/athena-results/"
         }
       },
       "Next": "Step2"
@@ -50,9 +50,9 @@ exports[`deployment package > generates a complete Terraform project for aws 1`]
         "QueryExecutionContext": {
           "Database": "delta_bronze"
         },
-        "WorkGroup": "delta-orders-medallion-wg",
+        "WorkGroup": "deltaordersmedallionwg",
         "ResultConfiguration": {
-          "OutputLocation": "s3://delta-orders/athena-results/"
+          "OutputLocation": "s3://deltaorders/athena-results/"
         }
       },
       "Next": "Step3"
@@ -67,9 +67,9 @@ exports[`deployment package > generates a complete Terraform project for aws 1`]
         "QueryExecutionContext": {
           "Database": "delta_silver"
         },
-        "WorkGroup": "delta-orders-medallion-wg",
+        "WorkGroup": "deltaordersmedallionwg",
         "ResultConfiguration": {
-          "OutputLocation": "s3://delta-orders/athena-results/"
+          "OutputLocation": "s3://deltaorders/athena-results/"
         }
       },
       "Next": "Step4"
@@ -84,9 +84,9 @@ exports[`deployment package > generates a complete Terraform project for aws 1`]
         "QueryExecutionContext": {
           "Database": "delta_gold"
         },
-        "WorkGroup": "delta-orders-medallion-wg",
+        "WorkGroup": "deltaordersmedallionwg",
         "ResultConfiguration": {
-          "OutputLocation": "s3://delta-orders/athena-results/"
+          "OutputLocation": "s3://deltaorders/athena-results/"
         }
       },
       "End": true
@@ -119,7 +119,7 @@ variable "source_file" {
 
 variable "bucket_name" {
   type    = string
-  default = "delta-orders"
+  default = "deltaorders"
 }
 
 variable "bronze_database" {
@@ -217,7 +217,7 @@ resource "aws_glue_catalog_table" "bronze" {
 }
 
 resource "aws_athena_workgroup" "delta" {
-  name = "delta-orders-medallion-wg"
+  name = "deltaordersmedallionwg"
   configuration {
     result_configuration { output_location = "s3://\${local.lake_bucket}/athena-results/" }
   }
@@ -239,7 +239,7 @@ resource "terraform_data" "initial_pipeline" {
       set -euo pipefail
       REGION="\${var.region}"
       BUCKET="\${var.bucket_name}"
-      WORKGROUP="delta-orders-medallion-wg"
+      WORKGROUP="deltaordersmedallionwg"
       athena_query() {
   local query_id state
   query_id=$(aws athena start-query-execution --region "$REGION" --work-group "$WORKGROUP" --query-string "$1" --query-execution-context "Database=$2" --result-configuration "OutputLocation=s3://$BUCKET/athena-results/" --query QueryExecutionId --output text)
@@ -264,7 +264,7 @@ resource "terraform_data" "initial_pipeline" {
 }
 
 resource "aws_iam_role" "pipeline" {
-  name = "delta-orders-medallion-pipeline"
+  name = "deltaordersmedallionpipeline"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -276,6 +276,7 @@ resource "aws_iam_role" "pipeline" {
 }
 
 resource "aws_iam_role_policy" "pipeline" {
+  name = "deltaordersmedallionpipelinepolicy"
   role = aws_iam_role.pipeline.id
   policy = jsonencode({
     Version = "2012-10-17"
@@ -300,7 +301,7 @@ resource "aws_iam_role_policy" "pipeline" {
 }
 
 resource "aws_scheduler_schedule" "pipeline" {
-  name                = "delta-orders-medallion-schedule"
+  name                = "deltaordersmedallionschedule"
   schedule_expression = "cron(0 6 * * ? *)"
   flexible_time_window { mode = "OFF" }
 
@@ -313,13 +314,14 @@ resource "aws_scheduler_schedule" "pipeline" {
 }
 
 resource "aws_sfn_state_machine" "pipeline" {
-  name       = "delta-orders-medallion-pipeline"
+  name       = "deltaordersmedallionpipeline"
   role_arn   = aws_iam_role.pipeline.arn
   definition = file("\${path.module}/state-machine.json")
   depends_on = [aws_iam_role_policy.pipeline, aws_athena_workgroup.delta, aws_glue_catalog_table.bronze]
 }
 
 resource "aws_iam_role" "scheduler" {
+  name = "deltaordersmedallionscheduler"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{ Effect = "Allow", Principal = { Service = "scheduler.amazonaws.com" }, Action = "sts:AssumeRole" }]
@@ -327,6 +329,7 @@ resource "aws_iam_role" "scheduler" {
 }
 
 resource "aws_iam_role_policy" "scheduler" {
+  name = "deltaordersmedallionschedulerpolicy"
   role = aws_iam_role.scheduler.id
   policy = jsonencode({
     Version = "2012-10-17"
@@ -373,7 +376,7 @@ variable "region" {
 
 variable "resource_group" {
   type    = string
-  default = "delta-orders-rg"
+  default = "deltaordersrg"
 }
 
 variable "storage_account" {
@@ -383,12 +386,12 @@ variable "storage_account" {
 
 variable "bucket_name" {
   type    = string
-  default = "delta-orders"
+  default = "deltaorders"
 }
 
 variable "synapse_workspace" {
   type    = string
-  default = "orders-medallion-syn"
+  default = "ordersmedallionsyn"
 }
 
 variable "sql_admin_login" {
@@ -485,14 +488,14 @@ resource "terraform_data" "synapse_pipeline" {
     command     = <<-EOT
       set -e
       az synapse linked-service create --workspace-name "$SYNAPSE_WS" --name DeltaServerlessSql --file @synapse/linkedservice.json
-      az synapse pipeline create --workspace-name "$SYNAPSE_WS" --name delta_orders_medallion --file @synapse/pipeline.json
-      az synapse trigger create --workspace-name "$SYNAPSE_WS" --name delta_orders_medallion_trigger --file @synapse/trigger.json
-      az synapse trigger start --workspace-name "$SYNAPSE_WS" --name delta_orders_medallion_trigger
+      az synapse pipeline create --workspace-name "$SYNAPSE_WS" --name delta_ordersmedallion --file @synapse/pipeline.json
+      az synapse trigger create --workspace-name "$SYNAPSE_WS" --name delta_ordersmedallion_trigger --file @synapse/trigger.json
+      az synapse trigger start --workspace-name "$SYNAPSE_WS" --name delta_ordersmedallion_trigger
     EOT
   }
 }
 
-output "synapse_pipeline" { value = "delta_orders_medallion" }
+output "synapse_pipeline" { value = "delta_ordersmedallion" }
 
 --- outputs.tf
 output "storage_account" { value = azurerm_storage_account.lake.name }
@@ -546,7 +549,7 @@ variable "region" {
 
 variable "bucket_name" {
   type    = string
-  default = "delta-orders"
+  default = "deltaorders"
 }
 
 variable "bronze_database" {
@@ -602,7 +605,7 @@ resource "google_storage_bucket_object" "source" {
 }
 
 resource "google_bigquery_job" "bronze_load" {
-  job_id   = "orders-medallion-bronze-\${terraform_data.job_revision.id}"
+  job_id   = "ordersmedallionbronze\${replace(terraform_data.job_revision.id, "-", "")}"
   location = upper(var.region)
   load {
     source_uris = ["gs://\${google_storage_bucket.lake.name}/\${google_storage_bucket_object.source.name}"]
@@ -623,7 +626,7 @@ resource "terraform_data" "job_revision" {
 }
 
 resource "google_service_account" "pipeline" {
-  account_id   = "orders-medallion-pipeline"
+  account_id   = "ordersmedallionpipeline"
   display_name = "Delta pipeline runner"
 }
 
@@ -646,7 +649,7 @@ resource "google_storage_bucket_iam_member" "lake" {
 }
 
 resource "google_bigquery_job" "silver" {
-  job_id   = "orders-medallion-silver-\${terraform_data.job_revision.id}"
+  job_id   = "ordersmedallionsilver\${replace(terraform_data.job_revision.id, "-", "")}"
   location = upper(var.region)
 
   query {
@@ -658,7 +661,7 @@ resource "google_bigquery_job" "silver" {
 }
 
 resource "google_bigquery_job" "gold" {
-  job_id   = "orders-medallion-gold-\${terraform_data.job_revision.id}"
+  job_id   = "ordersmedalliongold\${replace(terraform_data.job_revision.id, "-", "")}"
   location = upper(var.region)
 
   query {
@@ -670,7 +673,7 @@ resource "google_bigquery_job" "gold" {
 }
 
 resource "google_bigquery_data_transfer_config" "scheduled" {
-  display_name           = "orders-medallion-scheduled"
+  display_name           = "ordersmedallionscheduled"
   location               = upper(var.region)
   data_source_id         = "scheduled_query"
   schedule               = "every day 06:00"
@@ -747,7 +750,7 @@ CREATE TABLE delta_silver.orders AS SELECT * FROM delta_bronze.orders
 CREATE TABLE delta_gold.orders_agg AS SELECT 1
 
 --- sql/pipeline.sql
-LOAD DATA OVERWRITE \`delta_bronze.orders\` (\`order_id\` STRING, \`amount\` FLOAT64, \`quantity\` INT64, \`is_paid\` BOOL, \`ordered_at\` TIMESTAMP) FROM FILES (format='CSV', uris=['gs://delta-orders/bronze/orders/orders.csv'], skip_leading_rows=1, allow_quoted_newlines=true);
+LOAD DATA OVERWRITE \`delta_bronze.orders\` (\`order_id\` STRING, \`amount\` FLOAT64, \`quantity\` INT64, \`is_paid\` BOOL, \`ordered_at\` TIMESTAMP) FROM FILES (format='CSV', uris=['gs://deltaorders/bronze/orders/orders.csv'], skip_leading_rows=1, allow_quoted_newlines=true);
 
 CREATE TABLE delta_silver.orders AS SELECT * FROM delta_bronze.orders;
 
@@ -762,10 +765,10 @@ exports[`deployment package > generates a runnable CLI script for aws 1`] = `
 set -euo pipefail
 
 REGION="us-east-1"
-BUCKET="delta-orders"
+BUCKET="deltaorders"
 PREFIX="bronze"
 TABLE="orders"
-WORKGROUP="delta-orders-medallion-wg"
+WORKGROUP="deltaordersmedallionwg"
 LOCAL_FILE="\${SOURCE_FILE:-orders.csv}"
 
 if bucket_error=$(aws s3api head-bucket --bucket "$BUCKET" --region "$REGION" 2>&1); then
@@ -826,12 +829,12 @@ athena_query() {
 athena_query "$(cat sql/silver_orders.sql)" "delta_silver"
 athena_query "$(cat sql/gold_orders_agg.sql)" "delta_gold"
 athena_query 'SELECT * FROM "delta_bronze"."orders" LIMIT 1' "delta_bronze"
-if current_template=$(aws cloudformation get-template --region "$REGION" --stack-name "delta-orders-medallion" --query TemplateBody --output json 2>stack-error.log); then
+if current_template=$(aws cloudformation get-template --region "$REGION" --stack-name "deltaordersmedallion" --query TemplateBody --output json 2>stack-error.log); then
   jq 'if type == "string" then fromjson else . end' <<< "$current_template" > current-stack.json
   jq -s '.[0].Resources += .[1].Resources | .[0].Outputs += (.[1].Outputs // {}) | .[0]' current-stack.json aws-schedule.json > merged-stack.json
-  aws cloudformation deploy --region "$REGION" --stack-name "delta-orders-medallion" --template-file merged-stack.json --capabilities CAPABILITY_IAM
+  aws cloudformation deploy --region "$REGION" --stack-name "deltaordersmedallion" --template-file merged-stack.json --capabilities CAPABILITY_NAMED_IAM
 elif grep -qi 'does not exist' stack-error.log; then
-  aws cloudformation deploy --region "$REGION" --stack-name "delta-orders-medallion-automation" --template-file aws-schedule.json --capabilities CAPABILITY_IAM
+  aws cloudformation deploy --region "$REGION" --stack-name "deltaordersmedallionautomation" --template-file aws-schedule.json --capabilities CAPABILITY_NAMED_IAM
 else
   cat stack-error.log >&2; exit 1
 fi
@@ -844,16 +847,16 @@ exports[`deployment package > generates a runnable CLI script for azure 1`] = `
 # Run top to bottom. Every value below comes from your completed load run.
 set -euo pipefail
 
-RG="delta-orders-rg"
+RG="deltaordersrg"
 REGION="eastus"
 ACCOUNT="deltaorders"
-CONTAINER="delta-orders"
+CONTAINER="deltaorders"
 PREFIX="bronze"
 BRONZE_DB="delta_bronze"
 SILVER_DB="delta_silver"
 TABLE="orders"
 LOCAL_FILE="orders.csv"
-SYNAPSE_WS="orders-medallion-syn"
+SYNAPSE_WS="ordersmedallionsyn"
 
 # 1. Resource group and storage
 az group create --name "$RG" --location "$REGION"
@@ -874,12 +877,12 @@ az synapse workspace firewall-rule create --name allowAll --workspace-name "$SYN
 
 # 4. Publish the medallion pipeline into Synapse Studio
 az synapse linked-service create --workspace-name "$SYNAPSE_WS" --name DeltaServerlessSql --file @synapse/linkedservice.json
-az synapse pipeline create --workspace-name "$SYNAPSE_WS" --name delta_orders_medallion --file @synapse/pipeline.json
-az synapse trigger create --workspace-name "$SYNAPSE_WS" --name delta_orders_medallion_trigger --file @synapse/trigger.json
-az synapse trigger start --workspace-name "$SYNAPSE_WS" --name delta_orders_medallion_trigger
+az synapse pipeline create --workspace-name "$SYNAPSE_WS" --name delta_ordersmedallion --file @synapse/pipeline.json
+az synapse trigger create --workspace-name "$SYNAPSE_WS" --name delta_ordersmedallion_trigger --file @synapse/trigger.json
+az synapse trigger start --workspace-name "$SYNAPSE_WS" --name delta_ordersmedallion_trigger
 
 # 5. Run it once so the silver/gold tables are built
-az synapse pipeline create-run --workspace-name "$SYNAPSE_WS" --name delta_orders_medallion
+az synapse pipeline create-run --workspace-name "$SYNAPSE_WS" --name delta_ordersmedallion
 "
 `;
 
@@ -891,7 +894,7 @@ set -euo pipefail
 
 PROJECT="\${GCP_PROJECT:-delta-demo}"
 REGION="\${GCP_LOCATION:-us}"
-BUCKET="delta-orders"
+BUCKET="deltaorders"
 PREFIX="bronze"
 BRONZE_DS="delta_bronze"
 SILVER_DS="delta_silver"

@@ -41,7 +41,7 @@ describe("provider credential specs", () => {
       clientId: "22222222-2222-2222-2222-222222222222",
       clientSecret: "s",
       subscriptionId: "33333333-3333-3333-3333-333333333333",
-      resourceGroup: "rg-delta",
+      resourceGroup: "rgdelta",
     };
     expect(cap("azure", full, "deploy").ready).toBe(true);
     expect(assessCredentials("azure", full).warnings).toEqual([]);

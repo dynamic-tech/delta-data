@@ -180,7 +180,7 @@ async function applyAws(spec: DeploySpec, cred: Cred, log: Log, hooks: { landSou
     Action: "CreateStack",
     StackName: stackName,
     TemplateBody: template,
-    "Capabilities.member.1": "CAPABILITY_IAM",
+    "Capabilities.member.1": "CAPABILITY_NAMED_IAM",
     OnFailure: "DO_NOTHING",
     ClientRequestToken: crypto.randomUUID(),
   });
@@ -192,7 +192,7 @@ async function applyAws(spec: DeploySpec, cred: Cred, log: Log, hooks: { landSou
       Action: "UpdateStack",
       StackName: stackName,
       TemplateBody: template,
-      "Capabilities.member.1": "CAPABILITY_IAM",
+      "Capabilities.member.1": "CAPABILITY_NAMED_IAM",
       ClientRequestToken: crypto.randomUUID(),
     });
     text = await bodyText(res);

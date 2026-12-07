@@ -96,7 +96,7 @@ export const CREDENTIAL_SPECS: Record<Provider, ProviderSpec> = {
           {
             key: "bucket",
             label: "Default S3 bucket",
-            help: "Optional. Delta creates one named after your plan when this is empty.",
+            help: "Optional. Use a name without hyphens, such as deltalakeprod. Delta creates one when this is empty.",
           },
         ],
       },
@@ -155,7 +155,7 @@ export const CREDENTIAL_SPECS: Record<Provider, ProviderSpec> = {
           {
             key: "bucket",
             label: "Default Cloud Storage bucket",
-            help: "Optional. Delta creates one when this is empty.",
+            help: "Optional. Use a name without hyphens, such as deltalakeprod. Delta creates one when this is empty.",
           },
         ],
       },
@@ -206,7 +206,7 @@ export const CREDENTIAL_SPECS: Record<Provider, ProviderSpec> = {
           {
             key: "container",
             label: "Default container",
-            help: "Optional. Delta creates one when this is empty.",
+            help: "Optional. Use a name without hyphens, such as bronze. Delta creates one when this is empty.",
           },
         ],
       },
@@ -256,7 +256,7 @@ export const CREDENTIAL_SPECS: Record<Provider, ProviderSpec> = {
             label: "Resource group",
             required: true,
             placeholder: "rgdeltaanalytics",
-            help: "The resource group the service principal has Contributor on. Delta deploys into it.",
+            help: "Use a resource group name without hyphens. The service principal needs Contributor on this group; Delta deploys into it. Existing groups are not renamed automatically.",
           },
           {
             key: "servicePrincipalObjectId",
